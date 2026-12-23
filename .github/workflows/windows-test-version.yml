@@ -19,8 +19,25 @@ jobs:
       with:
         lfs: true
 
+    # The build folder of the last build, so only what changed is compiled again: most of the time goes to the
+    # libraries Diffractor carries. A checkout dates every source file now, so Diffractor's own are always compiled.
+    # A change to what the build fetches or how starts afresh.
+    - name: Bring back the last build
+      uses: actions/cache/restore@v4
+      with:
+        path: tmp/win-build-x64
+        key: windows-test-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**', 'tools/dd.py') }}-${{ github.sha }}
+        restore-keys: windows-test-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**', 'tools/dd.py') }}-
+
     - name: Build
       run: python tools/dd.py build --config Release --arch x64
+
+    # Before the tests, so a failing test does not cost the next build its start.
+    - name: Keep this build for the next
+      uses: actions/cache/save@v4
+      with:
+        path: tmp/win-build-x64
+        key: windows-test-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**', 'tools/dd.py') }}-${{ github.sha }}
 
     # As windows.yml runs them: through cmd.exe, which waits and passes the exit code on.
     - name: Run tests
