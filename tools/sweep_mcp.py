@@ -268,7 +268,7 @@ class Sweep:
                     ("command_run", {"command": "view_fullscreen"})]
 
         items = [("navigate", {"to": self.collection})]
-        tasks = ["tool_sync", "tool_import", "tool_locate", "tool_tag", "tool_rename", "tool_convert",
+        tasks = ["tool_sync", "tool_import", "tool_locate", "tool_rename", "tool_convert",
                  "tool_edit_metadata", "tool_adjust_date", "tool_edit", "tool_movie", "options"]
         return ([("items, nothing selected", items + [("select", {"none": True})]),
                  ("items, a photo selected", items + [("select", {"names": [PHOTO]})]),

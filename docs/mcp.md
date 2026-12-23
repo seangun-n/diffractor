@@ -218,10 +218,11 @@ as Export face data and Import face data do without their file pickers. Face sea
 
 ## 6. Tasks
 
-The task views - Sync, Import, Locate, Tags, Rename, Convert, Metadata and Adjust Date, and Edit, Movie and Options -
+The task views - Sync, Import, Locate, Rename, Convert, Metadata and Adjust Date, and Edit, Movie and Options -
 each show a panel of settings beside their work. `command_run` opens one by its command: `tool_sync`, `tool_import`,
-`tool_locate`, `tool_tag`, `tool_rename`, `tool_convert`, `tool_edit_metadata`, `tool_adjust_date`, `tool_edit`,
-`tool_movie` or `options`; a task that works on the selection works on what `select` chose.
+`tool_locate`, `tool_rename`, `tool_convert`, `tool_edit_metadata`, `tool_adjust_date`, `tool_edit`,
+`tool_movie` or `options`; a task that works on the selection works on what `select` chose. `tool_tag` opens a dialog
+instead, which `dialog_respond` answers.
 
 `task_state` reads the task shown: its title, its commands and whether each can run now - and if not, why, and the tier
 it needs - its status line and progress, and its panel's text, check boxes and fields. A field is named by its own name,

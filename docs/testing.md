@@ -492,9 +492,9 @@ them in a folder; a tune; a Markdown document; and a CSV file. Where a build tre
 portrait, the collection holds it too and face search is turned on, so the Faces view is swept with a face in it;
 otherwise the sweep notes that the Faces view is swept empty.
 
-**The states.** Nineteen: Items with nothing, one picture and all selected; the picture, the tune and the document
+**The states.** Eighteen: Items with nothing, one picture and all selected; the picture, the tune and the document
 shown; the Explore and Faces views; and each task with the picture selected - `tool_sync`, `tool_import`,
-`tool_locate`, `tool_tag`, `tool_rename`, `tool_convert`, `tool_edit_metadata`, `tool_adjust_date`, `tool_edit`,
+`tool_locate`, `tool_rename`, `tool_convert`, `tool_edit_metadata`, `tool_adjust_date`, `tool_edit`,
 `tool_movie` and `options`. In each, the sweep runs every command not run in an earlier state, chooses every row of
 every menu and context menu, and works every control `ui_controls` lists: it types into an edit, drags a slider, and
 presses, wheels, right-clicks and double-clicks a content area. Of the parts an element shows many of, it works the

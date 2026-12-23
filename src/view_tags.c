@@ -7,11 +7,13 @@
 
 // Purpose: Tagging workflow view. Previews the resulting tags for every selected item and
 // applies the add/remove actions using the shared run and progress model, completing each tag typed from the tags the
-// collection holds, which the tag review's new name is completed from too.
+// collection holds, which the tag review's new name is completed from too. The Tag command's small window is here as
+// well: it does the same over Items or Fullscreen, leaving what plays playing.
 
 #include "view_tags.h"
 #include "app.h"
 #include "app_command_ids.h"
+#include "app_command_status.h"
 #include "app_commands.h"
 #include "app_settings.h"
 #include "app_text.h"
@@ -19,6 +21,7 @@
 #include "model.h"
 #include "model_index.h"
 #include "model_tokenizer.h"
+#include "ui_dialog.h"
 #include "util_top.h"
 #include "view_tag_review.h"
 #include "libdesktop/text/compare.h"
@@ -788,13 +791,13 @@ static void tags_sync_word_chips(void)
 	}
 }
 
-static void tags_populate_words(df_view_state* s)
+/* The favourite tags, as chips. Returns how many. UI thread. */
+static uint32_t fill_favorite_chips(df_tag_word_chip* chips)
 {
-	/* Favorite tags */
-	state.block.fav_repeat.count = 0;
+	uint32_t count = 0;
 	dd_string favs = df_cs(df_setting()->favorite_tags);
 	size_t i = 0;
-	while (i < favs.len && state.block.fav_repeat.count < DF_TAGS_MAX_WORDS)
+	while (i < favs.len && count < DF_TAGS_MAX_WORDS)
 	{
 		while (i < favs.len && is_tag_sep(favs.p[i]))
 		{
@@ -808,14 +811,17 @@ static void tags_populate_words(df_view_state* s)
 		if (i > start)
 		{
 			dd_string part = df_intern((dd_string){favs.p + start, i - start});
-			df_tag_word_chip* chip = &state.block.fav_chips[state.block.fav_repeat.count++];
+			df_tag_word_chip* chip = &chips[count++];
 			(void)df_text_copy(dd_slice_of(chip->label, sizeof chip->label), part);
 		}
 	}
-	ui_show(&state.block.view, ID_TAGS_FAV_TITLE, state.block.fav_repeat.count > 0);
-	ui_show(&state.block.view, ID_TAGS_FAV_REPEAT, state.block.fav_repeat.count > 0);
+	return count;
+}
 
-	/* Common tags */
+/* The tags the collection holds most, the recent ones first, leaving out the favourites. UI thread. */
+static uint32_t fill_common_chips(const df_view_state* s, const df_tag_word_chip* favs, uint32_t fav_count,
+                                  df_tag_word_chip* chips)
+{
 	df_text_word_counts common_counts;
 	df_text_word_counts_init(&common_counts);
 	df_array distinct;
@@ -832,14 +838,14 @@ static void tags_populate_words(df_view_state* s)
 	df_array common_top;
 	df_array_init(&common_top, sizeof(dd_string));
 	(void)df_top_strings(&common_counts, DF_TAGS_RECOMMENDED_LIMIT, &common_top);
-	state.block.common_repeat.count = 0;
-	for (size_t j = 0; j < common_top.count && state.block.common_repeat.count < DF_TAGS_MAX_WORDS; ++j)
+	uint32_t count = 0;
+	for (size_t j = 0; j < common_top.count && count < DF_TAGS_MAX_WORDS; ++j)
 	{
 		dd_string w = *(const dd_string*)df_array_at(&common_top, j);
 		bool is_fav = false;
-		for (uint32_t k = 0; k < state.block.fav_repeat.count; ++k)
+		for (uint32_t k = 0; k < fav_count; ++k)
 		{
-			if (txt_icmp(w, df_cs(state.block.fav_chips[k].label)) == 0)
+			if (txt_icmp(w, df_cs(favs[k].label)) == 0)
 			{
 				is_fav = true;
 				break;
@@ -847,29 +853,44 @@ static void tags_populate_words(df_view_state* s)
 		}
 		if (!is_fav)
 		{
-			df_tag_word_chip* chip = &state.block.common_chips[state.block.common_repeat.count++];
+			df_tag_word_chip* chip = &chips[count++];
 			(void)df_text_copy(dd_slice_of(chip->label, sizeof chip->label), w);
 		}
 	}
 	df_array_free(&common_top);
 	df_text_word_counts_free(&common_counts);
-	ui_show(&state.block.view, ID_TAGS_COMMON_TITLE, state.block.common_repeat.count > 0);
-	ui_show(&state.block.view, ID_TAGS_COMMON_REPEAT, state.block.common_repeat.count > 0);
+	return count;
+}
 
-	/* Existing tags on selection */
+/* The tags on the selected items. UI thread. */
+static uint32_t fill_existing_chips(const df_view_state* s, df_tag_word_chip* chips)
+{
 	df_array existing_counts;
 	df_array_init(&existing_counts, sizeof(df_text_word_count));
 	(void)df_view_state_selected_tags(s, &existing_counts);
-	state.block.existing_repeat.count = 0;
-	for (size_t j = 0; j < existing_counts.count && state.block.existing_repeat.count < DF_TAGS_MAX_WORDS &&
-	                   state.block.existing_repeat.count < DF_TAGS_RECOMMENDED_LIMIT;
-	     ++j)
+	uint32_t count = 0;
+	for (size_t j = 0; j < existing_counts.count && count < DF_TAGS_RECOMMENDED_LIMIT; ++j)
 	{
 		const df_text_word_count* wc = (const df_text_word_count*)df_array_at(&existing_counts, j);
-		df_tag_word_chip* chip = &state.block.existing_chips[state.block.existing_repeat.count++];
+		df_tag_word_chip* chip = &chips[count++];
 		(void)df_text_copy(dd_slice_of(chip->label, sizeof chip->label), wc->word);
 	}
 	df_array_free(&existing_counts);
+	return count;
+}
+
+static void tags_populate_words(df_view_state* s)
+{
+	state.block.fav_repeat.count = fill_favorite_chips(state.block.fav_chips);
+	ui_show(&state.block.view, ID_TAGS_FAV_TITLE, state.block.fav_repeat.count > 0);
+	ui_show(&state.block.view, ID_TAGS_FAV_REPEAT, state.block.fav_repeat.count > 0);
+
+	state.block.common_repeat.count = fill_common_chips(s, state.block.fav_chips, state.block.fav_repeat.count,
+	                                                    state.block.common_chips);
+	ui_show(&state.block.view, ID_TAGS_COMMON_TITLE, state.block.common_repeat.count > 0);
+	ui_show(&state.block.view, ID_TAGS_COMMON_REPEAT, state.block.common_repeat.count > 0);
+
+	state.block.existing_repeat.count = fill_existing_chips(s, state.block.existing_chips);
 	ui_show(&state.block.view, ID_TAGS_EXISTING_TITLE, state.block.existing_repeat.count > 0);
 	ui_show(&state.block.view, ID_TAGS_EXISTING_REPEAT, state.block.existing_repeat.count > 0);
 
@@ -975,11 +996,12 @@ static void tags_refresh_inner(df_view_state* s)
 	                         DF_VIEW_INVALID_COMMAND_STATE);
 }
 
-static void tags_toggle_action(df_view_state* s, dd_string tag, bool positive)
+/* Puts the tag into the text as an add or a remove, or takes it out when the text already says so. */
+static void toggle_action_text(dd_slice_u8 text, dd_string tag, bool positive)
 {
 	df_array actions;
 	df_array_init(&actions, sizeof(df_tag_action));
-	(void)df_parse_tag_actions(df_cs(state.block.tags_buf), &actions);
+	(void)df_parse_tag_actions(df_text_of((dd_view_u8){text.p, text.len}), &actions);
 
 	size_t found_idx = actions.count;
 	for (size_t i = 0; i < actions.count; ++i)
@@ -1014,10 +1036,13 @@ static void tags_toggle_action(df_view_state* s, dd_string tag, bool positive)
 		}
 	}
 
-	(void)df_serialize_tag_actions((df_tag_action_view){(const df_tag_action*)actions.p, actions.count},
-	                               dd_slice_of(state.block.tags_buf, sizeof state.block.tags_buf));
+	(void)df_serialize_tag_actions((df_tag_action_view){(const df_tag_action*)actions.p, actions.count}, text);
 	df_array_free(&actions);
+}
 
+static void tags_toggle_action(df_view_state* s, dd_string tag, bool positive)
+{
+	toggle_action_text(dd_slice_of(state.block.tags_buf, sizeof state.block.tags_buf), tag, positive);
 	ui_update(&state.block.view, ID_TAGS_EDIT);
 	tags_refresh_inner(s);
 }
@@ -1370,6 +1395,461 @@ const df_view_ops df_view_tags_ops = {
 	.context_menu = tags_context_menu,
 };
 
+/* ---- Tag window ---------------------------------------------------------------------------------------------- */
+
+/* Old Diffractor's Add or remove tags: a small window over Items or Fullscreen. The view beneath stays as it is, so a
+   video goes on playing in sight while it is tagged. */
+
+enum
+{
+	TW_ID_ROOT = 1,
+	TW_ID_ICON,
+	TW_ID_TITLE,
+	TW_ID_INFO,
+	TW_ID_EDIT,
+	TW_ID_SCROLL,
+	TW_ID_FAV_TITLE,
+	TW_ID_FAV_REPEAT,
+	TW_ID_FAV_BTN,
+	TW_ID_COMMON_TITLE,
+	TW_ID_COMMON_REPEAT,
+	TW_ID_COMMON_BTN,
+	TW_ID_EXISTING_TITLE,
+	TW_ID_EXISTING_REPEAT,
+	TW_ID_EXISTING_BTN,
+	TW_ID_ACCEPT,
+	TW_ID_CANCEL,
+	TW_ID_CLOSE
+};
+
+typedef struct tw_block
+{
+	ui_view view;
+	ui_box_state root;
+	ui_icon_state icon;
+	ui_label_state title;
+	ui_label_state info;
+	char info_buf[DF_LINE_CAP];
+	ui_label_state edit_label;
+	ui_edit_state edit;
+	char edit_buf[DF_TAGS_TEXT_CAP];
+	char edit_undo[DF_TAGS_TEXT_CAP];
+	ui_label_state help;
+	ui_scroll_state scroll;
+	ui_label_state fav_title;
+	ui_repeat_state fav_repeat;
+	df_tag_word_chip fav_chips[DF_TAGS_MAX_WORDS];
+	ui_label_state common_title;
+	ui_repeat_state common_repeat;
+	df_tag_word_chip common_chips[DF_TAGS_MAX_WORDS];
+	ui_label_state existing_title;
+	ui_repeat_state existing_repeat;
+	df_tag_word_chip existing_chips[DF_TAGS_MAX_WORDS];
+	ui_button_state accept_btn;
+	ui_button_state cancel_btn;
+	ui_button_state close_btn;
+} tw_block;
+
+/* UI thread. items is what was selected as the window opened: what plays next may select something else before the
+   tags are accepted, and they are meant for what was on screen when they were asked for. */
+static struct
+{
+	bool open;
+	df_view_state* s;
+	df_item_set items;
+	df_array vocab;                   /* df_tag_vocab_entry */
+	char last_tags[DF_TAGS_TEXT_CAP]; /* as last accepted, offered again the next time */
+	tw_block block;
+} tw;
+
+#define TW_CHIPS(title_id, repeat_id, button_id, label_text, title_member, repeat_member, chips_member)                \
+	{.kind = UI_LABEL, .id = (title_id), .label = (label_text), .state = offsetof(tw_block, title_member)},            \
+		{.kind = UI_REPEAT,                                                                                            \
+	     .children = 1,                                                                                                \
+	     .id = (repeat_id),                                                                                            \
+	     .state = offsetof(tw_block, repeat_member),                                                                   \
+	     .extra = offsetof(tw_block, chips_member),                                                                    \
+	     .extra_capacity = sizeof(((tw_block*)0)->chips_member),                                                       \
+	     .stride = sizeof(df_tag_word_chip),                                                                           \
+	     .style = UI_REPEAT_ROW,                                                                                       \
+	     .flags = UI_WRAP,                                                                                             \
+	     .gap = 4},                                                                                                    \
+	{                                                                                                                  \
+		.kind = UI_BUTTON, .id = (button_id),                                                                          \
+		.state = offsetof(tw_block, chips_member) + offsetof(df_tag_word_chip, btn),                                   \
+		.buffer = offsetof(tw_block, chips_member) + offsetof(df_tag_word_chip, label),                                \
+		.capacity = sizeof(((df_tag_word_chip*)0)->label), .style = UI_BUTTON_TOGGLE                                   \
+	}
+
+static const ui_def tw_def[] = {
+	{.kind = UI_DOCK,
+     .id = TW_ID_ROOT,
+     .children = 2,
+     .pad = 12,
+     .gap = 8,
+     .flags = UI_CAPTION,
+     .state = offsetof(tw_block, root)},
+	DF_DIALOG_CONTENT(6, 8),
+	{.kind = UI_ROW, .children = 2, .gap = 10, .align = UI_ALIGN_START},
+	{.kind = UI_ICON,
+     .id = TW_ID_ICON,
+     .icon = DF_ICON_TAG,
+     .width = 24,
+     .height = 24,
+     .state = offsetof(tw_block, icon)},
+	{.kind = UI_COLUMN, .children = 2, .grow = 1, .gap = 2},
+	{.kind = UI_LABEL,
+     .id = TW_ID_TITLE,
+     .label = DF_T_TAG_ADD_REMOVE,
+     .style = UI_TEXT_HEADING,
+     .state = offsetof(tw_block, title)},
+	{.kind = UI_LABEL,
+     .id = TW_ID_INFO,
+     .flags = UI_WRAP,
+     .state = offsetof(tw_block, info),
+     .buffer = offsetof(tw_block, info_buf),
+     .capacity = sizeof(((tw_block*)0)->info_buf)},
+	{.kind = UI_LABEL, .label = DF_T_TAG_ADD_OR_REMOVE_LABEL, .state = offsetof(tw_block, edit_label)},
+	{.kind = UI_EDIT,
+     .id = TW_ID_EDIT,
+     .style = UI_EDIT_PATH, /* completions asked for as it is typed */
+     .flags = UI_FOCUSABLE,
+     .state = offsetof(tw_block, edit),
+     .buffer = offsetof(tw_block, edit_buf),
+     .capacity = sizeof(((tw_block*)0)->edit_buf),
+     .extra = offsetof(tw_block, edit_undo),
+     .extra_capacity = sizeof(((tw_block*)0)->edit_undo)},
+	{.kind = UI_LABEL, .label = DF_T_HELP_TAG_ADD_REMOVE, .flags = UI_WRAP, .state = offsetof(tw_block, help)},
+	{.kind = UI_SCROLL,
+     .id = TW_ID_SCROLL,
+     .children = 1,
+     .max_height = 260,
+     .grow = 1,
+     .style = UI_SCROLL_VERTICAL,
+     .state = offsetof(tw_block, scroll)},
+	{.kind = UI_COLUMN, .children = 6, .gap = 6},
+	TW_CHIPS(TW_ID_FAV_TITLE, TW_ID_FAV_REPEAT, TW_ID_FAV_BTN, DF_T_TAGS_FAVORITE_LABEL, fav_title, fav_repeat,
+             fav_chips),
+	TW_CHIPS(TW_ID_COMMON_TITLE, TW_ID_COMMON_REPEAT, TW_ID_COMMON_BTN, DF_T_TAGS_COMMON_LABEL, common_title,
+             common_repeat, common_chips),
+	TW_CHIPS(TW_ID_EXISTING_TITLE, TW_ID_EXISTING_REPEAT, TW_ID_EXISTING_BTN, DF_T_TAGS_REMOVE_LABEL, existing_title,
+             existing_repeat, existing_chips),
+	{.kind = UI_ROW, .children = 3, .gap = 8, .align = UI_JUSTIFY_END},
+	{.kind = UI_SPACER, .grow = 1},
+	{.kind = UI_BUTTON,
+     .id = TW_ID_ACCEPT,
+     .label = DF_T_BUTTON_TAG,
+     .flags = UI_FOCUSABLE | UI_PRIMARY,
+     .state = offsetof(tw_block, accept_btn)},
+	{.kind = UI_BUTTON,
+     .id = TW_ID_CANCEL,
+     .label = DF_T_BUTTON_CANCEL,
+     .flags = UI_FOCUSABLE | UI_CANCEL,
+     .state = offsetof(tw_block, cancel_btn)},
+	DF_DIALOG_CLOSE(tw_block, close_btn, TW_ID_CLOSE, 0),
+};
+
+/* Whether the text adds the tag (positive) or takes it off. */
+static bool tw_says(const df_array* actions, dd_string tag, bool positive)
+{
+	for (size_t i = 0; i < actions->count; ++i)
+	{
+		const df_tag_action* a = (const df_tag_action*)df_array_at(actions, i);
+		if (a->positive == positive && txt_icmp(a->tag, tag) == 0)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Presses in the chips whose tags the text holds. */
+static void tw_sync_chips(void)
+{
+	df_array actions;
+	df_array_init(&actions, sizeof(df_tag_action));
+	(void)df_parse_tag_actions(df_cs(tw.block.edit_buf), &actions);
+	for (uint32_t i = 0; i < tw.block.fav_repeat.count; ++i)
+	{
+		df_tag_word_chip* chip = &tw.block.fav_chips[i];
+		chip->btn.checked = tw_says(&actions, df_cs(chip->label), true) ? 1 : 0;
+	}
+	for (uint32_t i = 0; i < tw.block.common_repeat.count; ++i)
+	{
+		df_tag_word_chip* chip = &tw.block.common_chips[i];
+		chip->btn.checked = tw_says(&actions, df_cs(chip->label), true) ? 1 : 0;
+	}
+	for (uint32_t i = 0; i < tw.block.existing_repeat.count; ++i)
+	{
+		df_tag_word_chip* chip = &tw.block.existing_chips[i];
+		chip->btn.checked = tw_says(&actions, df_cs(chip->label), false) ? 1 : 0;
+	}
+	df_array_free(&actions);
+	ui_update_view(&tw.block.view);
+}
+
+/* A chip pressed: its tag goes into the edit or out of it, and the keyboard returns there for the next one. */
+static void tw_toggle(ui_view* view, dd_string tag, bool positive)
+{
+	char text[DF_TAGS_TEXT_CAP];
+	(void)df_text_copy(dd_slice_of(text, sizeof text), df_cs(tw.block.edit_buf));
+	toggle_action_text(dd_slice_of(text, sizeof text), tag, positive);
+	if (text[0] != 0)
+	{
+		(void)df_text_append(dd_slice_of(text, sizeof text), df_cs(" ")); /* the next tag typed is one of its own */
+	}
+	(void)ui_set_text(view, TW_ID_EDIT, df_cs(text));
+	tw_sync_chips();
+	(void)ui_focus(view, TW_ID_EDIT);
+}
+
+/* The edit's text with the tag being typed at the caret completed, one row for each tag that may be meant. */
+static void tw_complete(dd_string text, ui_reply* reply)
+{
+	size_t caret = tw.block.edit.line.caret;
+	if (caret > text.len)
+	{
+		caret = text.len;
+	}
+	size_t start = 0;
+	df_array offers;
+	df_array_init(&offers, sizeof(dd_string));
+	(void)df_complete_tag_at(text, caret, (df_tag_vocab_view){(const df_tag_vocab_entry*)tw.vocab.p, tw.vocab.count},
+	                         &start, &offers);
+	for (size_t i = 0; i < offers.count; ++i)
+	{
+		char whole[DF_TAGS_TEXT_CAP];
+		const dd_slice_u8 out = dd_slice_of(whole, sizeof whole);
+		(void)df_text_copy(out, (dd_string){text.p, start});
+		(void)df_text_append(out, *(const dd_string*)df_array_at(&offers, i));
+		(void)df_text_append(out, (dd_string){text.p + caret, text.len - caret});
+		const ui_choice c = {.text = df_cs(whole), .item = i + 1};
+		(void)ui_reply_choice(reply, &c);
+	}
+	df_array_free(&offers);
+}
+
+static void tw_release(void)
+{
+	tw.open = false;
+	tw.s = NULL;
+	df_item_set_free(&tw.items);
+	df_array_free(&tw.vocab);
+}
+
+/* Writes the tags to the items the window opened for. A failure is told once the write ends. */
+static void tw_apply(df_view_state* s, const df_item_set* items, const df_array* actions)
+{
+	const dd_allocator* alloc = df_alloc();
+	df_metadata_edits* edits = dd_alloc(alloc, sizeof *edits);
+	if (edits == NULL)
+	{
+		df_log(df_cs("Tags"), df_cs("could not allocate metadata edits"));
+		return;
+	}
+	df_metadata_edits_init(edits);
+	for (size_t i = 0; i < actions->count; ++i)
+	{
+		const df_tag_action* a = (const df_tag_action*)df_array_at(actions, i);
+		(void)df_tag_set_append(a->positive ? &edits->add_tags : &edits->remove_tags, (dd_view_string){&a->tag, 1});
+	}
+
+	const dd_string title = df_tt(DF_T_TAG_ADD_REMOVE);
+	df_command_status* status = df_command_status_create(DF_ICON_TAG, title, df_item_set_count(items),
+	                                                     df_string_empty(), NULL, NULL);
+	const df_results results = df_command_status_results(status);
+	df_view_state_modify_items(s, status != NULL ? &results : NULL, DF_ICON_TAG, title, items, edits);
+	df_command_status_release(status);
+	df_metadata_edits_free(edits);
+	dd_free(alloc, edits, sizeof *edits);
+
+	for (size_t i = 0; i < actions->count; ++i)
+	{
+		const df_tag_action* a = (const df_tag_action*)df_array_at(actions, i);
+		if (a->positive)
+		{
+			df_recent_state_add(&s->recent_tags, a->tag);
+		}
+	}
+}
+
+static void tw_accept(void)
+{
+	if (!tw.open)
+	{
+		return;
+	}
+	df_array actions;
+	df_array_init(&actions, sizeof(df_tag_action));
+	(void)df_parse_tag_actions(df_cs(tw.block.edit_buf), &actions);
+	(void)df_text_copy(dd_slice_of(tw.last_tags, sizeof tw.last_tags), txt_str_trim(df_cs(tw.block.edit_buf)));
+
+	/* The window goes first, as closing it frees what it holds and the write shows a window of its own. */
+	df_view_state* s = tw.s;
+	df_item_set items = tw.items;
+	df_item_set_init(&tw.items);
+	ui_view_close(&tw.block.view);
+	if (actions.count > 0)
+	{
+		tw_apply(s, &items, &actions);
+	}
+	df_item_set_free(&items);
+	df_array_free(&actions);
+}
+
+static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
+{
+	(void)app;
+	switch (e->type)
+	{
+	case UI_EV_CHANGE:
+		if (e->id == TW_ID_EDIT)
+		{
+			tw_sync_chips();
+			return UI_DONE;
+		}
+		return UI_DEFAULT;
+
+	case UI_EV_COMMIT:
+		/* Not the edit's commit as the keyboard leaves it (via none): only Enter accepts. */
+		if (e->id == TW_ID_EDIT && e->via != UI_VIA_NONE)
+		{
+			tw_accept();
+			return UI_DONE;
+		}
+		return UI_DEFAULT;
+
+	case UI_EV_TOGGLE:
+		if (e->id == TW_ID_FAV_BTN && e->item < tw.block.fav_repeat.count)
+		{
+			tw_toggle(view, df_cs(tw.block.fav_chips[e->item].label), true);
+			return UI_DONE;
+		}
+		if (e->id == TW_ID_COMMON_BTN && e->item < tw.block.common_repeat.count)
+		{
+			tw_toggle(view, df_cs(tw.block.common_chips[e->item].label), true);
+			return UI_DONE;
+		}
+		if (e->id == TW_ID_EXISTING_BTN && e->item < tw.block.existing_repeat.count)
+		{
+			tw_toggle(view, df_cs(tw.block.existing_chips[e->item].label), false);
+			return UI_DONE;
+		}
+		return UI_DEFAULT;
+
+	case UI_Q_COMPLETIONS:
+		if (e->id == TW_ID_EDIT)
+		{
+			tw_complete(e->in.text, reply);
+			return UI_ANSWERED;
+		}
+		return UI_DEFAULT;
+
+	case UI_EV_PRESS:
+		if (e->id == TW_ID_ACCEPT)
+		{
+			tw_accept();
+			return UI_DONE;
+		}
+		if (e->id == TW_ID_CANCEL || e->id == TW_ID_CLOSE)
+		{
+			ui_view_close(view);
+			return UI_DONE;
+		}
+		return UI_DEFAULT;
+
+	case UI_EV_CANCEL: ui_view_close(view); return UI_DONE;
+
+	case UI_EV_CLOSED:
+		df_dialog_untrack(view);
+		tw_release();
+		df_frame_invalidate_view(DF_VIEW_INVALID_COMMAND_STATE); /* the commands were off while it showed */
+		return UI_DONE;
+
+	default: return UI_DEFAULT;
+	}
+}
+
+void df_tag_window_invoke(df_view_state* s)
+{
+	if (s == NULL)
+	{
+		return;
+	}
+	if (tw.open)
+	{
+		(void)ui_focus(&tw.block.view, TW_ID_EDIT);
+		return;
+	}
+	const df_item_set* selected = df_view_state_selected_items(s);
+	const df_process_result can = df_view_state_can_process_items_and_mark_errors(s, selected,
+	                                                                              DF_PROCESS_CAN_SAVE_METADATA);
+	const dd_string title = df_tt(DF_T_TAG_ADD_REMOVE);
+	if (df_process_result_fail(&can))
+	{
+		char text[DF_MESSAGE_CAP];
+		(void)df_dialog_message(DF_ICON_ERROR, title, df_process_result_to_string(&can, dd_slice_of(text, sizeof text)),
+		                        NULL, NULL);
+		return;
+	}
+	ui_window* w = df_dialog_window();
+	if (w == NULL)
+	{
+		return;
+	}
+
+	df_item_set_init(&tw.items);
+	if (df_item_set_copy(&tw.items, selected) != DD_OK)
+	{
+		df_item_set_free(&tw.items);
+		df_log(df_cs("Tags"), df_cs("could not hold the selection"));
+		return;
+	}
+	df_array_init(&tw.vocab, sizeof(df_tag_vocab_entry));
+	(void)df_collection_tag_vocabulary(s, df_string_empty(), &tw.vocab);
+
+	memset(&tw.block, 0, sizeof tw.block);
+	tw.block.view.def = tw_def;
+	tw.block.view.count = (uint32_t)(sizeof tw_def / sizeof tw_def[0]);
+	tw.block.view.size = (uint32_t)sizeof tw.block;
+	tw.block.view.name = df_cs("tag_window");
+	tw.s = s;
+	tw.open = true;
+	(void)df_format_plural_named(DF_P_TAG_INFO_FMT, df_item_set_first_name(&tw.items),
+	                             (int64_t)df_item_set_count(&tw.items), 0, 0,
+	                             dd_slice_of(tw.block.info_buf, sizeof tw.block.info_buf));
+	(void)df_text_copy(dd_slice_of(tw.block.edit_buf, sizeof tw.block.edit_buf), df_cs(tw.last_tags));
+	tw.block.fav_repeat.count = fill_favorite_chips(tw.block.fav_chips);
+	tw.block.common_repeat.count = fill_common_chips(s, tw.block.fav_chips, tw.block.fav_repeat.count,
+	                                                 tw.block.common_chips);
+	tw.block.existing_repeat.count = fill_existing_chips(s, tw.block.existing_chips);
+
+	const ui_dialog_desc desc = {
+		.title = title,
+		.size = {440.0f, 0.0f},
+		.flags = UI_DIALOG_MODAL | UI_DIALOG_DRAWN_CAPTION,
+	};
+	if (ui_dialog_show(w, &tw.block.view, tw_fn, NULL, &desc) != DD_OK)
+	{
+		tw_release();
+		return;
+	}
+	df_dialog_track(&tw.block.view, false);
+	ui_view* view = &tw.block.view;
+	ui_show(view, TW_ID_FAV_TITLE, tw.block.fav_repeat.count > 0);
+	ui_show(view, TW_ID_FAV_REPEAT, tw.block.fav_repeat.count > 0);
+	ui_show(view, TW_ID_COMMON_TITLE, tw.block.common_repeat.count > 0);
+	ui_show(view, TW_ID_COMMON_REPEAT, tw.block.common_repeat.count > 0);
+	ui_show(view, TW_ID_EXISTING_TITLE, tw.block.existing_repeat.count > 0);
+	ui_show(view, TW_ID_EXISTING_REPEAT, tw.block.existing_repeat.count > 0);
+	tw_sync_chips();
+	(void)ui_focus(view, TW_ID_EDIT);
+	tw.block.edit.line.anchor = 0; /* the last tags are selected: typing replaces them, Enter uses them again */
+	tw.block.edit.line.caret = tw.block.edit.line.len;
+}
+
+/* ---- For tests ------------------------------------------------------------------------------------------------ */
+
 void df_tags_reset(void)
 {
 	df_array_free(&state.adds);
@@ -1383,6 +1863,7 @@ void df_tags_reset(void)
 	state.block.tags_buf[0] = 0;
 	state.block.tags_undo[0] = 0;
 	state.title[0] = 0;
+	tw.last_tags[0] = 0;
 	df_tag_review_reset();
 }
 

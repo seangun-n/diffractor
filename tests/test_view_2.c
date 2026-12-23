@@ -8135,6 +8135,221 @@ static void should_close_the_folder_picker_on_escape(dd_test* t)
 	dd_free(t->alloc, storage, sizeof *storage);
 }
 
+/* Copies the sample video into folder as name. */
+static void copy_test_video(dd_test* t, dd_string folder, dd_string name)
+{
+	uint8_t files_buf[DF_PATH_CAP];
+	uint8_t src_buf[DF_PATH_CAP];
+	uint8_t dst_buf[DF_PATH_CAP];
+	const dd_string files = df_test_files_folder(dd_slice_of(files_buf, sizeof files_buf));
+	const dd_string src = df_path_combine(files, df_cs("gizmo.mp4"), dd_slice_of(src_buf, sizeof src_buf));
+	const dd_string dst = df_path_combine(folder, name, dd_slice_of(dst_buf, sizeof dst_buf));
+	dd_arena scratch;
+	dd_arena_init_growable(&scratch, t->alloc, 4096);
+	sys_transfer_result tr;
+	DD_EXPECT_OK(t, sys_copy_file(src, dst, NULL, &scratch, &tr, NULL));
+	dd_arena_free(&scratch);
+}
+
+/* Whether the file's own metadata names the tag. */
+static bool file_has_tag(dd_string folder, const char* name, const char* tag)
+{
+	uint8_t path_buf[DF_PATH_CAP];
+	const dd_string path = df_path_combine(folder, df_cs(name), dd_slice_of(path_buf, sizeof path_buf));
+	df_files ff;
+	(void)df_files_init(&ff);
+	df_file_scan_result scan = df_ff_scan_file(&ff, path, df_string_empty());
+	df_item_metadata md = df_item_metadata_empty();
+	df_file_scan_result_to_props(&scan, &md);
+	df_file_scan_result_free(&scan);
+	df_files_free(&ff);
+	df_tag_set tags;
+	df_tag_set_init(&tags);
+	(void)df_tag_set_parse(&tags, md.tags);
+	bool found = false;
+	for (size_t i = 0; i < tags.tags.count; ++i)
+	{
+		found = found || txt_icmp(*(const dd_string*)df_array_at(&tags.tags, i), df_cs(tag)) == 0;
+	}
+	df_tag_set_free(&tags);
+	return found;
+}
+
+typedef struct tag_window_test
+{
+	uint8_t root_buf[DF_PATH_CAP];
+	dd_string root;
+	df_test_fixture* fx;
+	dlg_test_window dw;
+	df_av_session* session;
+} tag_window_test;
+
+/* Items browsing a folder of two videos, the first selected and playing. */
+static bool tag_window_test_begin(dd_test* t, tag_window_test* tt, const char* name)
+{
+	memset(tt, 0, sizeof *tt);
+	tt->root = df_test_temps_next_folder(df_cs(name), dd_slice_of(tt->root_buf, sizeof tt->root_buf));
+	copy_test_photo(t, tt->root, df_cs("still.jpg")); /* makes the folder */
+	copy_test_video(t, tt->root, df_cs("first.mp4"));
+	copy_test_video(t, tt->root, df_cs("second.mp4"));
+	tt->fx = df_test_fixture_create(t, DF_ASYNC_DEFERRED);
+	if (!DD_EXPECT(t, tt->fx != NULL))
+	{
+		return false;
+	}
+	df_view_state* s = &tt->fx->state;
+	df_tags_reset();
+	bool ready = DD_EXPECT(t, df_test_fixture_browse(tt->fx, tt->root));
+	df_view_state_select_by_name(s, df_cs("first.mp4"), false);
+	df_view_state_update_selection(s);
+	ready = ready && DD_EXPECT_EQ_U64(t, 1, df_item_set_count(&s->selected)) && DD_EXPECT(t, s->display != NULL);
+	if (ready)
+	{
+		uint8_t path_buf[DF_PATH_CAP];
+		const dd_string path = df_path_combine(tt->root, df_cs("first.mp4"), dd_slice_of(path_buf, sizeof path_buf));
+		tt->session = df_make_test_session(NULL, NULL, NULL, NULL);
+		ready = DD_EXPECT(t, tt->session != NULL) &&
+		        DD_EXPECT(t, df_av_session_open(tt->session, path, df_files_file_type_from_name(path), 0.0, true, -1, -1,
+		                                        false, false, false, false, NULL, NULL, NULL));
+	}
+	if (ready)
+	{
+		df_av_session_mark_audio_output_unavailable(tt->session, df_av_now());
+		df_display_state_update_av_session(s->display, s, tt->session);
+		ready = DD_EXPECT(t, df_display_state_is_playing_media(s->display)) &&
+		        dlg_window_open_with_tables(t, &tt->dw, df_ui_app());
+	}
+	if (!ready)
+	{
+		if (tt->session != NULL)
+		{
+			df_av_session_close(tt->session, false);
+			df_av_session_release(tt->session);
+		}
+		df_test_fixture_destroy(tt->fx);
+	}
+	return ready;
+}
+
+static void tag_window_test_end(dd_test* t, tag_window_test* tt)
+{
+	/* The window first: a dialog still showing hears it close while the view state it holds lives. */
+	dlg_window_close(t, &tt->dw);
+	df_tags_reset();
+	df_av_session_close(tt->session, false);
+	df_av_session_release(tt->session);
+	df_test_fixture_destroy(tt->fx);
+}
+
+// Tag, T, opens a small window over what plays, as it did up to 1.26: the video stays in sight and goes on playing
+// while its tags are typed. As a page of its own it stopped the video and covered it. The tags go to the clip T was
+// pressed for, though the next one may have begun by the time Enter is.
+static void should_tag_a_video_while_it_plays(dd_test* t)
+{
+	tag_window_test tt;
+	if (!tag_window_test_begin(t, &tt, "tag-while-playing"))
+	{
+		return;
+	}
+	df_view_state* s = &tt.fx->state;
+	df_expect_bool_eq(t, true, df_commands_run(DF_CMD_TOOL_TAG, 0), "Tag is taken", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, df_dialog_is_open(), "it opens a window", __FILE__, __LINE__);
+	df_expect_i32_eq(t, (int32_t)DF_VIEW_TYPE_ITEMS, (int32_t)s->view_mode, "over the view that shows the video",
+	                 __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, df_display_state_is_playing_media(s->display), "which plays on", __FILE__, __LINE__);
+
+	dlg_type(tt.dw.w, "holiday \"north beach\"");
+	df_expect_bool_eq(t, true, df_display_state_is_playing_media(s->display), "as the tags are typed", __FILE__,
+	                  __LINE__);
+	df_view_state_select_by_name(s, df_cs("second.mp4"), false);
+	df_view_state_update_selection(s);
+
+	dlg_key(tt.dw.w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
+	df_expect_bool_eq(t, false, df_dialog_is_open(), "Enter closes it and the tags are written", __FILE__, __LINE__);
+	df_expect_i32_eq(t, (int32_t)DF_VIEW_TYPE_ITEMS, (int32_t)s->view_mode, "the view never changed", __FILE__,
+	                 __LINE__);
+	df_expect_bool_eq(t, true, file_has_tag(tt.root, "first.mp4", "holiday"), "the clip T was pressed for is tagged",
+	                  __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, file_has_tag(tt.root, "first.mp4", "north beach"), "with each tag typed", __FILE__,
+	                  __LINE__);
+	df_expect_bool_eq(t, false, file_has_tag(tt.root, "second.mp4", "holiday"), "and the clip after it is not",
+	                  __FILE__, __LINE__);
+	tag_window_test_end(t, &tt);
+}
+
+// The tag window from Fullscreen leaves Fullscreen up, and closing it with Escape, or leaving its edit, tags nothing.
+static void should_leave_a_video_untagged_when_the_tag_window_is_cancelled(dd_test* t)
+{
+	tag_window_test tt;
+	if (!tag_window_test_begin(t, &tt, "tag-cancelled"))
+	{
+		return;
+	}
+	df_view_state* s = &tt.fx->state;
+	df_view_state_set_view_mode(s, DF_VIEW_TYPE_MEDIA);
+	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	df_expect_i32_eq(t, (int32_t)DF_VIEW_TYPE_MEDIA, (int32_t)s->view_mode, "Fullscreen stays", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, df_display_state_is_playing_media(s->display), "its video playing", __FILE__, __LINE__);
+	dlg_type(tt.dw.w, "holiday");
+	dlg_key(tt.dw.w, UI_KEY_TAB);
+	df_expect_bool_eq(t, true, df_dialog_is_open(), "leaving the edit does not accept", __FILE__, __LINE__);
+	df_test_invalidate_count_begin(DF_VIEW_INVALID_COMMAND_STATE);
+	dlg_key(tt.dw.w, UI_KEY_ESCAPE);
+	const uint32_t commands_looked_at = df_test_invalidate_count_end();
+	(void)df_async_drain(1024);
+	df_expect_bool_eq(t, false, df_dialog_is_open(), "Escape closes the window", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, commands_looked_at > 0,
+	                  "the commands it turned off are looked at again", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, df_display_state_is_playing_media(s->display), "the video plays on", __FILE__, __LINE__);
+	df_expect_bool_eq(t, false, file_has_tag(tt.root, "first.mp4", "holiday"), "and nothing was written", __FILE__,
+	                  __LINE__);
+	tag_window_test_end(t, &tt);
+}
+
+// Choosing a completion fills the tag in and leaves the window open for the next one; Enter again accepts. The tags
+// last used are offered the next time, and one on the clip is taken off with a minus.
+static void should_complete_and_remember_tags_in_the_tag_window(dd_test* t)
+{
+	tag_window_test tt;
+	if (!tag_window_test_begin(t, &tt, "tag-completed"))
+	{
+		return;
+	}
+	df_view_state* s = &tt.fx->state;
+	df_recent_state_add(&s->recent_tags, df_cs("holiday"));
+	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	dlg_type(tt.dw.w, "sunset hol");
+	dlg_key(tt.dw.w, UI_KEY_DOWN);
+	dlg_key(tt.dw.w, UI_KEY_ENTER);
+	df_expect_bool_eq(t, true, df_dialog_is_open(), "choosing a completion does not accept", __FILE__, __LINE__);
+	dlg_key(tt.dw.w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
+	df_expect_bool_eq(t, false, df_dialog_is_open(), "Enter then does", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, file_has_tag(tt.root, "first.mp4", "holiday"), "the tag is completed", __FILE__,
+	                  __LINE__);
+	df_expect_bool_eq(t, true, file_has_tag(tt.root, "first.mp4", "sunset"), "beside the one before it", __FILE__,
+	                  __LINE__);
+
+	df_view_state_select_by_name(s, df_cs("second.mp4"), false);
+	df_view_state_update_selection(s);
+	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	dlg_key(tt.dw.w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
+	df_expect_bool_eq(t, true, file_has_tag(tt.root, "second.mp4", "sunset"), "the last tags are offered again",
+	                  __FILE__, __LINE__);
+
+	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	dlg_type(tt.dw.w, "-sunset");
+	dlg_key(tt.dw.w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
+	df_expect_bool_eq(t, false, file_has_tag(tt.root, "second.mp4", "sunset"), "typing replaces them; a minus removes",
+	                  __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, file_has_tag(tt.root, "second.mp4", "holiday"), "only the tag it names", __FILE__,
+	                  __LINE__);
+	tag_window_test_end(t, &tt);
+}
+
 typedef struct dialog_answers
 {
 	uint32_t calls;
@@ -9159,6 +9374,10 @@ static const dd_test_case view_2_cases[] = {
      should_list_the_recent_application_first_and_forget_one_that_fails},
 	{"Should copy to the recent folder stepped to", should_copy_to_the_recent_folder_stepped_to},
 	{"Should close the folder picker on Escape", should_close_the_folder_picker_on_escape},
+	{"Should tag a video while it plays", should_tag_a_video_while_it_plays},
+	{"Should leave a video untagged when the tag window is cancelled",
+     should_leave_a_video_untagged_when_the_tag_window_is_cancelled},
+	{"Should complete and remember tags in the tag window", should_complete_and_remember_tags_in_the_tag_window},
 	{"Should answer Escape as a dialog's Cancel", should_answer_escape_as_a_dialog_s_cancel},
 	{"Should close Photo Edit only after a confirmed copy", should_close_photo_edit_only_after_a_confirmed_copy},
 	{"Should dismiss drawn dialogs from an inset Close", should_dismiss_drawn_dialogs_from_an_inset_close},

@@ -4328,7 +4328,7 @@ bool df_commands_run(df_command id, uint64_t item)
 	case DF_CMD_TOOL_SCAN: df_scan_invoke(s); return true;
 	case DF_CMD_TOOL_SHARE: df_share_invoke(s); return true;
 	case DF_CMD_TOOL_SYNC: df_view_state_set_view_mode(s, DF_VIEW_TYPE_SYNC); return true;
-	case DF_CMD_TOOL_TAG: df_view_state_set_view_mode(s, DF_VIEW_TYPE_TAGS); return true;
+	case DF_CMD_TOOL_TAG: df_tag_window_invoke(s); return true;
 
 	case DF_CMD_VERBOSE_METADATA:
 		setting_toggle(&st->verbose_metadata);

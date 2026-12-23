@@ -7,7 +7,7 @@
 
 // Purpose: Tagging workflow view. Adds and removes tags across the visibly selected set
 // using the same selector, preview, run and results steps as the other task views, completing each tag typed from
-// the tags the collection holds.
+// the tags the collection holds. The Tag command's small window does the same without leaving Items or Fullscreen.
 
 #ifndef DF_VIEW_TAGS_H
 #define DF_VIEW_TAGS_H
@@ -71,6 +71,10 @@ dd_status df_tags_completing(dd_string typed, df_tag_vocab_view known, df_array*
    appending quoted completion strings (dd_string, interned) to out_offers. Any thread. */
 dd_status df_complete_tag_at(dd_string text, size_t caret, df_tag_vocab_view known, size_t* out_start,
                              df_array* out_offers);
+
+/* Opens the small Add or remove tags window over the view showing, for the selected items. The view stays, so a video
+   playing plays on. The tags go to what was selected as it opened. UI thread. */
+void df_tag_window_invoke(struct df_view_state* s);
 
 /* Whether Tags has a valid selection and at least one add/remove action ready to run. UI thread. */
 bool df_tags_can_run(void);

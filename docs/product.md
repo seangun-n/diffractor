@@ -881,6 +881,14 @@ resized in a format Diffractor does not write goes as a JPEG. Sources are never 
 The editor beneath **Tags to add or remove** completes the tag being typed at the end of the field -
 one being taken off, after its `-`, too. It offers matches from the collection's tags, the most used
 first, then the favourite and recent ones, quoting a tag that holds a space as the field needs.
+
+Tag (T) works on the selection in a small window over Items or Fullscreen, not in a view of its own, so a video
+goes on playing in sight while it is tagged. The window has that editor in one line, where choosing a completion
+fills in the tag and Enter accepts, and the favourite, common and present tags as buttons that put a tag into the
+editor or take it out. The tags last accepted are there again the next time, selected, so typing replaces them.
+What it writes goes to the items selected as it opened, although the next may be playing by then. Escape and
+Cancel write nothing. The Tags view reviews a tag renamed or removed everywhere.
+
 **Configure favourite tags** opens with the cursor in the wrapping editor. Enter starts a new line;
 OK saves the list and Cancel leaves it unchanged.
 
@@ -1136,7 +1144,7 @@ disable control. Aggregate feature-use diagnostics contain no stable user ID or 
   its writes, and `df_view_state_run_bulk_change` and `df_view_state_undo_bulk_change`.
 - [view_locate.c](../src/view_locate.c): Locate's Places from nearby photos, whose places
   [app.c](../src/app.c) reopens for Undo too.
-- [view_tags.c](../src/view_tags.c): completing a tag typed in Tags, and the new name of a tag renamed everywhere,
+- [view_tags.c](../src/view_tags.c): the window Tag opens (`df_tag_window_invoke`); completing a tag typed in it, and the new name of a tag renamed everywhere,
   from `df_collection_tag_vocabulary`.
 - [app_search.c](../src/app_search.c): the folders Copy to folder and Move to folder offer and their order
   (`df_destination_completer_search`); [app_dialogs.c](../src/app_dialogs.c): their dialog and Open with's.
