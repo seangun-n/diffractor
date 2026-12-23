@@ -1,0 +1,67 @@
+# Purpose: Check a finished Windows test version with Microsoft Defender, from the branch scan-test-version alone.
+# It scans the very file that is downloaded, by its checksum, and first proves that the scanner finds a harmless test virus.
+
+name: Scan test version
+
+on:
+  push:
+    branches: [ "scan-test-version" ]
+
+permissions:
+  actions: read
+
+jobs:
+  scan:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
+    env:
+      ARTIFACT: "17715654009"
+      SHA256: "fc71ee5bcb04bc4e0e72f60d38779fc70655f34fe6949ba89c3ae1d95e9e9129"
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+    - name: Fetch the file and check it is the same one
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory C:\scan\file, C:\scan\control | Out-Null
+        curl.exe -sSfL -H "Authorization: Bearer $env:GH_TOKEN" -o C:\scan\file\test-version.zip "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ARTIFACT/zip"
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        $hash = (Get-FileHash C:\scan\file\test-version.zip -Algorithm SHA256).Hash
+        "SHA256 $hash"
+        if ($hash -ne $env:SHA256) { 'Not the same file'; exit 1 }
+        Expand-Archive C:\scan\file\test-version.zip C:\scan\file\unpacked
+        Get-ChildItem C:\scan\file -Recurse -File | ForEach-Object { '{0,10} {1} {2}' -f $_.Length, (Get-FileHash $_.FullName).Hash, $_.FullName }
+
+    - name: Scan
+      shell: pwsh
+      run: |
+        $mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
+        if (-not $mp) { $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
+        "Scanner: $mp"
+        Set-Service WinDefend -StartupType Automatic -ErrorAction SilentlyContinue
+        Start-Service WinDefend -ErrorAction SilentlyContinue
+        # The machines come with whole drives left out of scanning.
+        $p = Get-MpPreference
+        "Left out before: $($p.ExclusionPath -join ', ')"
+        foreach ($x in $p.ExclusionPath) { Remove-MpPreference -ExclusionPath $x }
+        & $mp -SignatureUpdate
+        "Update exit code $LASTEXITCODE"
+        Get-MpComputerStatus | Format-List AMServiceEnabled, AntivirusEnabled, AMEngineVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated
+        "Left out now: $((Get-MpPreference).ExclusionPath -join ', ')"
+
+        # The standard harmless test file every scanner is meant to report.
+        $test = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'
+        [IO.File]::WriteAllText('C:\scan\control\test.com', $test)
+        & $mp -Scan -ScanType 3 -File C:\scan\control -DisableRemediation
+        $control = $LASTEXITCODE
+        "CONTROL exit code $control (2 means found, as it should be)"
+
+        & $mp -Scan -ScanType 3 -File C:\scan\file -DisableRemediation
+        $real = $LASTEXITCODE
+        "TEST VERSION exit code $real (0 means nothing found)"
+        Get-ChildItem C:\scan -Recurse -File | Select-Object -ExpandProperty FullName
+        Get-MpThreatDetection | Format-List ThreatID, Resources
+        Get-MpThreat | Format-List ThreatName, Resources
+        if ($control -ne 2) { 'The scanner did not find the test virus, so the result means nothing'; exit 1 }
+        if ($real -ne 0) { exit 1 }
+        exit 0
