@@ -864,6 +864,11 @@ static const ui_command cmd_table[DF_COMMAND_COUNT] = {
 		.name = DD_STR("sort_last_played"), .flags = UI_COMMAND_RADIO,
 		.group = DF_CMD_GROUP_SORT_BY, .tier = UI_AGENT_TIER_READ
 	},
+	[DF_CMD_SORT_TAG_COUNT] = {
+		.id = DF_CMD_SORT_TAG_COUNT, .label = DF_T_COMMAND_SORT_TAG_COUNT,
+		.name = DD_STR("sort_tag_count"), .flags = UI_COMMAND_RADIO,
+		.group = DF_CMD_GROUP_SORT_BY, .tier = UI_AGENT_TIER_READ
+	},
 	[DF_CMD_SORT_DATES_ASCENDING] = {
 		.id = DF_CMD_SORT_DATES_ASCENDING, .label = DF_T_COMMAND_SORT_DATES_ASCENDING,
 		.name = DD_STR("sort_dates_ascending"), .flags = UI_COMMAND_RADIO,
@@ -1387,6 +1392,7 @@ static const ui_menu_entry menu_group_entries[] = {
 	{.command = DF_CMD_SORT_DATE_ORIGINAL},
 	{.command = DF_CMD_SORT_DATE_MODIFIED},
 	{.command = DF_CMD_SORT_LAST_PLAYED},
+	{.command = DF_CMD_SORT_TAG_COUNT},
 	{.kind = UI_MENU_SEPARATOR},
 	{.command = DF_CMD_SORT_DATES_DESCENDING},
 	{.command = DF_CMD_SORT_NAMES_DESCENDING},
@@ -1403,6 +1409,7 @@ static const ui_menu_entry menu_sort_entries[] = {
 	{.command = DF_CMD_SORT_DATE_ORIGINAL},
 	{.command = DF_CMD_SORT_DATE_MODIFIED},
 	{.command = DF_CMD_SORT_LAST_PLAYED},
+	{.command = DF_CMD_SORT_TAG_COUNT},
 };
 
 static const ui_menu_entry menu_playback_entries[] = {
@@ -1587,6 +1594,10 @@ static const ui_menu_entry menu_description_links_entries[] = {
 	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_DESCRIPTION_LINKS},
 };
 
+static const ui_menu_entry menu_tag_links_entries[] = {
+	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_TAG_LINKS},
+};
+
 static const ui_menu menus_table[] = {
 	{.id = DF_MENU_MAIN,
 	 .label = DF_T_COMMAND_VIEW_MENU,
@@ -1594,10 +1605,6 @@ static const ui_menu menus_table[] = {
 	 .entry_count = (uint32_t)(sizeof menu_main_entries / sizeof menu_main_entries[0])},
 	{.id = DF_MENU_ITEMS,
 	 .entries = menu_items_entries,
-static const ui_menu_entry menu_tag_links_entries[] = {
-	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_TAG_LINKS},
-};
-
 	 .entry_count = (uint32_t)(sizeof menu_items_entries / sizeof menu_items_entries[0])},
 	{.id = DF_MENU_ITEMS_SPACE,
 	 .entries = menu_items_space_entries,
@@ -1689,6 +1696,9 @@ static const ui_menu_entry menu_tag_links_entries[] = {
 	{.id = DF_MENU_DESCRIPTION_LINKS,
 	 .entries = menu_description_links_entries,
 	 .entry_count = 1},
+	{.id = DF_MENU_TAG_LINKS,
+	 .entries = menu_tag_links_entries,
+	 .entry_count = 1},
 };
 
 static ui_app_def app_def = {
@@ -1696,9 +1706,6 @@ static ui_app_def app_def = {
 	.command_count = DF_COMMAND_COUNT - 1,
 	.commands = &cmd_table[1],
 	.command_states = &cmd_states[1],
-	{.id = DF_MENU_TAG_LINKS,
-	 .entries = menu_tag_links_entries,
-	 .entry_count = 1},
 	.menus = menus_table,
 	.menu_count = (uint32_t)(sizeof menus_table / sizeof menus_table[0]),
 };
@@ -2312,6 +2319,7 @@ void df_commands_update_state(void)
 	set_cmd_enable(DF_CMD_SORT_DATE_ORIGINAL, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SORT_DATE_MODIFIED, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SORT_LAST_PLAYED, is_media_or_items_view);
+	set_cmd_enable(DF_CMD_SORT_TAG_COUNT, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SORT_DATES_ASCENDING, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SORT_DATES_DESCENDING, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SORT_NAMES_ASCENDING, is_media_or_items_view);
@@ -2605,6 +2613,7 @@ void df_commands_update_state(void)
 	set_cmd_checked(DF_CMD_SORT_DATE_ORIGINAL, s->sort_order == DF_SORT_BY_DATE_ORIGINAL);
 	set_cmd_checked(DF_CMD_SORT_DATE_MODIFIED, s->sort_order == DF_SORT_BY_DATE_MODIFIED);
 	set_cmd_checked(DF_CMD_SORT_LAST_PLAYED, s->sort_order == DF_SORT_BY_LAST_PLAYED);
+	set_cmd_checked(DF_CMD_SORT_TAG_COUNT, s->sort_order == DF_SORT_BY_TAG_COUNT);
 
 	set_cmd_checked(DF_CMD_ENGLISH, dd_string_eq(dd_string_cstr(st->language), df_cs("en")));
 	set_cmd_checked(DF_CMD_PLAYBACK_VOLUME200, st->media_volume == DF_MEDIA_VOLUME_BOOST);
@@ -4172,6 +4181,7 @@ bool df_commands_run(df_command id, uint64_t item)
 	case DF_CMD_SORT_DATE_ORIGINAL: df_view_state_choose_sort(s, DF_SORT_BY_DATE_ORIGINAL); return true;
 	case DF_CMD_SORT_DATE_MODIFIED: df_view_state_choose_sort(s, DF_SORT_BY_DATE_MODIFIED); return true;
 	case DF_CMD_SORT_LAST_PLAYED: df_view_state_choose_sort(s, DF_SORT_BY_LAST_PLAYED); return true;
+	case DF_CMD_SORT_TAG_COUNT: df_view_state_choose_sort(s, DF_SORT_BY_TAG_COUNT); return true;
 	case DF_CMD_SORT_DEF: df_view_state_choose_sort(s, DF_SORT_BY_DEF); return true;
 	case DF_CMD_SORT_NAME: df_view_state_choose_sort(s, DF_SORT_BY_NAME); return true;
 	case DF_CMD_SORT_SIZE: df_view_state_choose_sort(s, DF_SORT_BY_SIZE); return true;

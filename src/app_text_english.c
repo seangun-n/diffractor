@@ -1472,6 +1472,8 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Save && close"),
 	DD_STR("Sort by Last played"),
 	DD_STR("Last played"),
+	DD_STR("Sort by Number of tags"),
+	DD_STR("Number of tags"),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -2935,6 +2937,8 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("command_save_and_close"),
 	DD_STR("command_sort_last_played"),
 	DD_STR("sort_by_last_played"),
+	DD_STR("command_sort_tag_count"),
+	DD_STR("sort_by_tag_count"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

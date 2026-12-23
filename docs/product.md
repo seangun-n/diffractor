@@ -261,8 +261,8 @@ result refresh is in flight.
 
 Name sorts from A to Z and size largest first unless Show names from Z to A or Show smallest items first
 is ticked, in the grouping menu or Options: each sort keeps its own direction, as dates keep theirs in
-Show newest items first. Choosing the sort already in use again reverses its direction, last played and Default
-included. Default takes the direction of what it sorts by - dates, sizes or, for most groupings, names - and an album,
+Show newest items first. Choosing the sort already in use again reverses its direction, last played, number of
+tags and Default included. Default takes the direction of what it sorts by - dates, sizes or, for most groupings, names - and an album,
 artist, genre or resolution grouping, which has an order of its own, is not reversed. A direction orders the items within each group, the groups keeping their order,
 and a related search and a shuffle keep their own. Size groups, and the items in them, follow the size
 direction, as date and year groups follow the date direction. The end of the listing offers the other
@@ -633,6 +633,9 @@ date falls into years; 29 February finds only 29 February. It is there only once
 has items. Related's On this day group is a sample of the same search. Options' Leave out of On this day names folders,
 each with the folders in it, and people: its count, the link's search - as `-c:\folder\**` and `-person: "Name"` - and
 the Related group leave them out, and a search typed never does.
+
+**Sort by Number of tags** lists what holds the most tags first and what holds none last, in a tie by name. It shares
+size's direction: with smallest items first, what is still to be tagged leads.
 
 **Sort by Last played** lists the videos that most recently reached their end first, or last with oldest dates
 first; a video that never did follows them all either way. Reaching the end is what counts, skipping ahead on the way

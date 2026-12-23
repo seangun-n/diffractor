@@ -3432,6 +3432,7 @@ static bool* sort_direction(df_group_by group, df_sort_by order)
 	switch (order)
 	{
 	case DF_SORT_BY_NAME: return &st->sort_names_descending;
+	case DF_SORT_BY_TAG_COUNT:
 	case DF_SORT_BY_SIZE: return &st->sort_sizes_ascending;
 	case DF_SORT_BY_DATE_CREATED:
 	case DF_SORT_BY_DATE_MODIFIED:

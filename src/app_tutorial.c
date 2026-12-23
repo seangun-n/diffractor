@@ -330,6 +330,7 @@ static const named_command named_commands[] = {
 	{DD_STR("sort-taken"), DF_CMD_SORT_DATE_ORIGINAL},
 	{DD_STR("sort-size"), DF_CMD_SORT_SIZE},
 	{DD_STR("sort-last-played"), DF_CMD_SORT_LAST_PLAYED},
+	{DD_STR("sort-tag-count"), DF_CMD_SORT_TAG_COUNT},
 	{DD_STR("filter-photos"), DF_CMD_FILTER_PHOTOS},
 	{DD_STR("filter-videos"), DF_CMD_FILTER_VIDEOS},
 	{DD_STR("filter-audio"), DF_CMD_FILTER_AUDIO},

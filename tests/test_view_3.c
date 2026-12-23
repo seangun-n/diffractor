@@ -1063,6 +1063,7 @@ static void should_reverse_a_sort_chosen_again(dd_test* t)
 		{DF_SORT_BY_DATE_ORIGINAL, &st->sort_dates_descending, "date taken"},
 		{DF_SORT_BY_DATE_MODIFIED, &st->sort_dates_descending, "date modified"},
 		{DF_SORT_BY_LAST_PLAYED, &st->sort_dates_descending, "last played"},
+		{DF_SORT_BY_TAG_COUNT, &st->sort_sizes_ascending, "number of tags"},
 		{DF_SORT_BY_DEF, &st->sort_names_descending, "the default, by name"},
 	};
 	df_view_state_set_group_order(s, true, DF_GROUP_BY_FILE_TYPE, true, DF_SORT_BY_DEF);
@@ -1090,6 +1091,54 @@ static void should_reverse_a_sort_chosen_again(dd_test* t)
 	st->sort_dates_descending = dates;
 	st->sort_names_descending = names;
 	st->sort_sizes_ascending = sizes;
+	df_test_fixture_destroy(fx);
+}
+
+// Sort by Number of tags lists what holds the most tags first and what has none last, a tag of two words one tag, items
+// with as many by name; smallest first turns it around, so what is still to be tagged leads.
+static void should_sort_by_the_number_of_tags(dd_test* t)
+{
+	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_INLINE);
+	if (!DD_EXPECT(t, fx != NULL))
+	{
+		return;
+	}
+	df_view_state_set_view_mode(&fx->state, DF_VIEW_TYPE_ITEMS);
+	const bool ascending = df_setting()->sort_sizes_ascending;
+	const struct
+	{
+		const char* name;
+		const char* tags;
+	} clips[] = {{"none.mp4", ""},
+	             {"two.mp4", "beach \"slow motion\""},
+	             {"four.mp4", "beach gym neon pink"},
+	             {"also two.mp4", "gym neon"}};
+	df_item_set items;
+	df_item_set_init(&items);
+	for (size_t i = 0; i < sizeof clips / sizeof clips[0]; ++i)
+	{
+		df_item_metadata md;
+		memset(&md, 0, sizeof md);
+		md.tags = df_intern(df_cs(clips[i].tags));
+		(void)add_test_item_to_set(&items, df_cs("c:"), df_cs(clips[i].name), &md, 100);
+	}
+	df_setting()->sort_sizes_ascending = false;
+	df_view_state_set_group_order(&fx->state, true, DF_GROUP_BY_FILE_TYPE, true, DF_SORT_BY_TAG_COUNT);
+	df_view_state_append_items(&fx->state, &items, (dd_view_string){NULL, 0}, true, true);
+	df_item_set_free(&items);
+	df_view_state_update_item_groups(&fx->state);
+
+	uint8_t buf[256];
+	df_expect_text_ieq(t, df_cs("four.mp4,also two.mp4,two.mp4,none.mp4"),
+	                   listing_order_names(&fx->state.listing, dd_slice_of(buf, sizeof buf)), "the most tags first",
+	                   __FILE__, __LINE__);
+	df_setting()->sort_sizes_ascending = true;
+	df_view_state_update_item_groups(&fx->state);
+	df_expect_text_ieq(t, df_cs("none.mp4,also two.mp4,two.mp4,four.mp4"),
+	                   listing_order_names(&fx->state.listing, dd_slice_of(buf, sizeof buf)), "the fewest first",
+	                   __FILE__, __LINE__);
+
+	df_setting()->sort_sizes_ascending = ascending;
 	df_test_fixture_destroy(fx);
 }
 
@@ -9369,6 +9418,7 @@ static const dd_test_case view_3_cases[] = {
 	{"Should order shows and albums by number", should_order_shows_and_albums_by_number},
 	{"Should keep each sort's own direction", should_keep_each_sorts_own_direction},
 	{"Should reverse a sort chosen again", should_reverse_a_sort_chosen_again},
+	{"Should sort by the number of tags", should_sort_by_the_number_of_tags},
 	{"Should group by year, artist and genre", should_group_by_year_artist_and_genre},
 	{"Issue #271: Should group by size in the size direction", should_group_by_size_in_the_size_direction},
 	{"Should sort and size a detail group from its headings", should_sort_and_size_a_detail_group_from_its_headings},

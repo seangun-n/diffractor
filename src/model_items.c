@@ -388,6 +388,7 @@ df_sort_by df_sort_order_older_builds_understand(df_sort_by order)
 	{
 	case DF_SORT_BY_DATE_ORIGINAL: return DF_SORT_BY_DATE_CREATED;
 	case DF_SORT_BY_LAST_PLAYED: return DF_SORT_BY_DATE_MODIFIED;
+	case DF_SORT_BY_TAG_COUNT: return DF_SORT_BY_SIZE;
 	case DF_SORT_BY_DEF:
 	case DF_SORT_BY_NAME:
 	case DF_SORT_BY_SIZE:
@@ -1584,6 +1585,7 @@ bool df_item_update(df_item* item, const df_index_folder* folder, const df_index
 	const int64_t prev_modified = item->modified;
 	const int64_t prev_created = item->file_created;
 	const int64_t prev_played = item->last_played;
+	const uint64_t prev_tag_count = item->tag_count;
 	const int64_t prev_media_created = item->media_created;
 	const df_item_metadata* prev_md = df_item_metadata_of(item);
 	const df_duplicate_info prev_dups = item->file != NULL ? item->file->duplicates
@@ -1663,6 +1665,7 @@ bool df_item_update(df_item* item, const df_index_folder* folder, const df_index
 	item->rating = md != NULL ? md->rating : 0;
 	item->duration_ms = md != NULL ? (int64_t)md->duration * 1000 : 0;
 	item->title = md != NULL ? df_library_caption(md) : df_string_empty();
+	item->tag_count = md != NULL ? txt_str_split_count(md->tags, true, NULL) : 0;
 	item->media_created = df_item_calc_media_created(item);
 
 	if (txt_str_ends(item->name, df_cs(".lnk")))
@@ -1688,10 +1691,11 @@ bool df_item_update(df_item* item, const df_index_folder* folder, const df_index
 	const bool changed = !dd_string_eq(prev_name, item->name) || prev_key != item->key || prev_ft != item->ft ||
 	                     prev_size != item->size || prev_modified != item->modified ||
 	                     prev_created != item->file_created || prev_played != item->last_played ||
-	                     prev_media_created != item->media_created || prev_md != md ||
-	                     !df_duplicate_info_eq(prev_dups, file->duplicates) || prev_crc != item->crc32c ||
-	                     prev_online != item->online_status || prev_ro != ((item->flags & DF_ITEM_READ_ONLY) != 0) ||
-	                     prev_w != item->width || prev_h != item->height || prev_orient != item->orientation;
+	                     prev_tag_count != item->tag_count || prev_media_created != item->media_created ||
+	                     prev_md != md || !df_duplicate_info_eq(prev_dups, file->duplicates) ||
+	                     prev_crc != item->crc32c || prev_online != item->online_status ||
+	                     prev_ro != ((item->flags & DF_ITEM_READ_ONLY) != 0) || prev_w != item->width ||
+	                     prev_h != item->height || prev_orient != item->orientation;
 
 	return changed;
 }
@@ -3246,6 +3250,8 @@ typedef enum item_sort_kind
 	SORT_KIND_FILE_CREATED,
 	SORT_KIND_CREATED,
 	SORT_KIND_LAST_PLAYED,
+	SORT_KIND_TAGS_DESC,
+	SORT_KIND_TAGS_ASC,
 	SORT_KIND_NAME_ASC,
 	SORT_KIND_NAME_DESC,
 	SORT_KIND_PIXEL,
@@ -3348,6 +3354,14 @@ static int32_t cmp_items_core(item_sort_kind kind, const df_item* l, const df_it
 	case SORT_KIND_CREATED: return cmp_i64_desc(l->media_created, r->media_created, l->name, r->name);
 
 	case SORT_KIND_LAST_PLAYED: return cmp_i64_desc(l->last_played, r->last_played, l->name, r->name);
+
+	case SORT_KIND_TAGS_DESC:
+	case SORT_KIND_TAGS_ASC:
+		if (l->tag_count != r->tag_count)
+		{
+			return (l->tag_count < r->tag_count) == (kind == SORT_KIND_TAGS_ASC) ? -1 : 1;
+		}
+		return txt_natural_cmp(l->name, r->name);
 
 	case SORT_KIND_NAME_ASC: return txt_natural_cmp(l->name, r->name);
 
@@ -3602,6 +3616,7 @@ static item_sort_kind choose_sort_kind(df_group_by group_mode, df_sort_by sort_o
 	case DF_SORT_BY_DATE_CREATED: return SORT_KIND_FILE_CREATED;
 	case DF_SORT_BY_DATE_ORIGINAL: return SORT_KIND_CREATED;
 	case DF_SORT_BY_LAST_PLAYED: return SORT_KIND_LAST_PLAYED;
+	case DF_SORT_BY_TAG_COUNT: return df_setting()->sort_sizes_ascending ? SORT_KIND_TAGS_ASC : SORT_KIND_TAGS_DESC;
 	case DF_SORT_BY_NAME: return df_setting()->sort_names_descending ? SORT_KIND_NAME_DESC : SORT_KIND_NAME_ASC;
 	case DF_SORT_BY_DEF: break;
 	}
@@ -3979,6 +3994,7 @@ dd_string df_format_items_summary(df_group_by grouping, df_sort_by order, const 
 	case DF_SORT_BY_DATE_ORIGINAL: sort_text = df_tt(DF_T_PROP_NAME_ORIGINAL); break;
 	case DF_SORT_BY_DATE_MODIFIED: sort_text = df_tt(DF_T_PROP_NAME_MODIFIED); break;
 	case DF_SORT_BY_LAST_PLAYED: sort_text = df_tt(DF_T_SORT_BY_LAST_PLAYED); break;
+	case DF_SORT_BY_TAG_COUNT: sort_text = df_tt(DF_T_SORT_BY_TAG_COUNT); break;
 	}
 
 	const df_count_and_size total_items = df_file_group_histogram_total_items(summary);
