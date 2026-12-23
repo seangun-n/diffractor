@@ -43,6 +43,7 @@
 #include "model_index_internal.h"
 #include "model_items.h"
 #include "model_locations.h"
+#include "model_played.h"
 #include "model_property.h"
 #include "model_related.h"
 #include "model_search.h"
@@ -1172,6 +1173,141 @@ static void should_hold_a_saved_playback_position_in_the_index(dd_test* t)
 	df_location_cache_free(&storage->locations);
 	df_async_set_mode(prev_mode);
 	dd_free(t->alloc, storage, sizeof *storage);
+}
+
+static int64_t last_played_of(df_index_state* index, dd_string path)
+{
+	df_index_file f;
+	return df_index_state_find_item(index, path, &f) ? f.last_played : -1;
+}
+
+/* When the folder's own file says name was last played; 0: it does not. */
+static int64_t stored_played_time(dd_test* t, dd_string folder, const char* name)
+{
+	df_array entries;
+	df_array_init(&entries, sizeof(df_played_entry));
+	DD_EXPECT_OK(t, df_played_read(folder, &entries));
+	int64_t played = 0;
+	for (size_t i = 0; i < entries.count; ++i)
+	{
+		const df_played_entry* entry = (const df_played_entry*)df_array_at(&entries, i);
+		played = dd_string_eq(entry->name, df_cs(name)) ? entry->played : played;
+	}
+	df_array_free(&entries);
+	return played;
+}
+
+// When a video was last played is kept in a hidden file in its own folder, so the time goes wherever the folder goes
+// and an index that never saw the video play reads it there. The video's own file is not touched, so its date
+// modified stays, and the hidden file is never an item, with hidden files shown or not.
+static void should_keep_when_a_video_was_last_played_in_its_folder(dd_test* t)
+{
+	struct
+	{
+		uint8_t root_buf[DF_PATH_CAP];
+		uint8_t moved_buf[DF_PATH_CAP];
+		df_location_cache locations;
+		df_index_state index;
+		df_index_state other;
+	}* storage = dd_alloc(t->alloc, sizeof *storage);
+	if (!DD_EXPECT(t, storage != NULL))
+	{
+		return;
+	}
+	uint8_t buf[DF_PATH_CAP];
+	const dd_slice_u8 room = dd_slice_of(buf, sizeof buf);
+	const dd_string root = df_test_temps_next_folder(df_cs("last-played"),
+	                                                 dd_slice_of(storage->root_buf, sizeof storage->root_buf));
+	const dd_string path = df_intern(combine_path(root, df_cs("played one.mp4"), room));
+	const dd_string unplayed = df_intern(combine_path(root, df_cs("other.mp4"), room));
+	const dd_string own = df_intern(combine_path(root, df_cs(DF_PLAYED_FILE_NAME), room));
+	const dd_string src = df_intern(combine_path(df_intern(df_test_files_folder(room)), df_cs("gizmo.mp4"), room));
+	(void)copy_file_test(src, path);
+	(void)copy_file_test(src, unplayed);
+	sys_file_info before;
+	DD_EXPECT_OK(t, sys_path_info(path, &before, NULL));
+
+	const bool show_hidden = df_setting()->show_hidden;
+	df_setting()->show_hidden = true;
+	const df_async_mode prev_mode = df_async_mode_now();
+	df_async_set_mode(DF_ASYNC_INLINE);
+	df_location_cache_init(&storage->locations);
+	df_index_state_init(&storage->index, &storage->locations);
+	df_index_state_init(&storage->other, &storage->locations);
+
+	df_index_folder_release(df_index_state_validate_folder(&storage->index, root, true, sys_utc_now()).folder);
+	df_expect_i64_eq(t, 0, last_played_of(&storage->index, path), "never played", __FILE__, __LINE__);
+
+	const int64_t start = sys_utc_now();
+	df_index_state_record_played(&storage->index, path);
+	df_expect_bool_eq(t, true, last_played_of(&storage->index, path) >= start, "the index has the time at once",
+	                  __FILE__, __LINE__);
+	df_expect_i64_eq(t, 0, last_played_of(&storage->index, unplayed), "for the video that played alone", __FILE__,
+	                 __LINE__);
+	df_index_file unused;
+	df_expect_bool_eq(t, false, df_index_state_find_item(&storage->index, own, &unused),
+	                  "the file that keeps it is not an item", __FILE__, __LINE__);
+	sys_file_info info;
+	DD_EXPECT_OK(t, sys_path_info(own, &info, NULL));
+	df_expect_bool_eq(t, true, (info.attributes & SYS_ATTR_HIDDEN) != 0, "and is hidden", __FILE__, __LINE__);
+	DD_EXPECT_OK(t, sys_path_info(path, &info, NULL));
+	df_expect_i64_eq(t, before.modified, info.modified, "the video itself is not written", __FILE__, __LINE__);
+
+	/* The folder goes elsewhere, and another index reads it. */
+	const int64_t played = last_played_of(&storage->index, path);
+	const dd_string moved = df_test_temps_next_path(df_cs(""), dd_slice_of(storage->moved_buf, sizeof storage->moved_buf));
+	DD_EXPECT_OK(t, sys_path_rename(root, moved, NULL));
+	df_index_folder_release(df_index_state_validate_folder(&storage->other, moved, true, sys_utc_now()).folder);
+	df_expect_i64_eq(t, played,
+	                 last_played_of(&storage->other, combine_path(moved, df_cs("played one.mp4"),
+	                                                              room)),
+	                 "the time went with the folder", __FILE__, __LINE__);
+
+	df_index_state_free(&storage->other);
+	df_index_state_free(&storage->index);
+	df_location_cache_free(&storage->locations);
+	df_async_set_mode(prev_mode);
+	df_setting()->show_hidden = show_hidden;
+	dd_free(t->alloc, storage, sizeof *storage);
+}
+
+// Videos renamed or moved take their times along, two that swap names swapping times, and a file of times this version
+// cannot read is left as it is rather than written over.
+static void should_move_last_played_times_with_their_videos(dd_test* t)
+{
+	uint8_t buf[DF_PATH_CAP];
+	const dd_slice_u8 room = dd_slice_of(buf, sizeof buf);
+	const dd_string root = df_intern(df_test_temps_next_folder(df_cs("last-played-moves"), room));
+	const dd_string dest = df_intern(combine_path(root, df_cs("dest"), room));
+	DD_EXPECT_OK(t, sys_dir_create_chain(dest, NULL));
+	const dd_string a = df_intern(combine_path(root, df_cs("a.mp4"), room));
+	const dd_string b = df_intern(combine_path(root, df_cs("b.mp4"), room));
+	const dd_string c = df_intern(combine_path(root, df_cs("c.mp4"), room));
+	const dd_string to = df_intern(combine_path(dest, df_cs("renamed.mp4"), room));
+	DD_EXPECT_OK(t, df_played_record(a, 100));
+	DD_EXPECT_OK(t, df_played_record(b, 200));
+	DD_EXPECT_OK(t, df_played_record(c, 300));
+	DD_EXPECT_OK(t, df_played_record(a, 150));
+
+	const df_folder_move moves[] = {{a, b}, {b, a}, {c, to}};
+	bool changed = false;
+	DD_EXPECT_OK(t, df_played_move((df_folder_move_view){moves, 3}, &changed));
+	df_expect_bool_eq(t, true, changed, "times moved", __FILE__, __LINE__);
+	df_expect_i64_eq(t, 200, stored_played_time(t, root, "a.mp4"), "a has b's time", __FILE__, __LINE__);
+	df_expect_i64_eq(t, 150, stored_played_time(t, root, "b.mp4"), "and b has a's, its latest", __FILE__, __LINE__);
+	df_expect_i64_eq(t, 0, stored_played_time(t, root, "c.mp4"), "c left this folder", __FILE__, __LINE__);
+	df_expect_i64_eq(t, 300, stored_played_time(t, dest, "renamed.mp4"), "for the other, renamed", __FILE__, __LINE__);
+
+	const dd_string own = df_intern(combine_path(root, df_cs(DF_PLAYED_FILE_NAME), room));
+	const char* later = "Diffractor last played 9\nunknown\n";
+	DD_EXPECT(t, df_test_write_file(own, dd_view_of(later, strlen(later))));
+	DD_EXPECT_STATUS(t, DD_UNSUPPORTED, df_played_record(a, 400));
+	df_array bytes;
+	df_array_init(&bytes, 1);
+	DD_EXPECT_OK(t, df_test_read_file(own, &bytes));
+	df_expect_text_eq(t, df_cs(later), dd_string_make((const uint8_t*)bytes.p, bytes.count),
+	                  "a later version's file is kept", __FILE__, __LINE__);
+	df_array_free(&bytes);
 }
 
 static int32_t sid_duration_of(df_index_state* index, dd_string path)
@@ -6900,6 +7036,8 @@ static const dd_test_case cases[] = {
 	{"Should store item properties", should_store_item_properties},
 	// Concurrency review #11 - a rescan wrote the position loaded at startup over a saved one.
 	{"Should hold a saved playback position in the index", should_hold_a_saved_playback_position_in_the_index},
+	{"Should keep when a video was last played in its folder", should_keep_when_a_video_was_last_played_in_its_folder},
+	{"Should move last played times with their videos", should_move_last_played_times_with_their_videos},
 	{"Should keep a SID tune's measured length in the index", should_keep_a_sid_tunes_measured_length_in_the_index},
 	{"Should invalidate cached metadata from an older build",
      should_invalidate_cached_metadata_written_by_an_older_build},

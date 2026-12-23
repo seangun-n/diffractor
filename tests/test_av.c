@@ -25,6 +25,7 @@
 #include "model.h"
 #include "model_display.h"
 #include "model_faces.h"
+#include "model_played.h"
 #include "model_property.h"
 #include "model_search.h"
 
@@ -36,6 +37,7 @@
 #include "libdesktop/sys/path.h"
 #include "libdesktop/sys/sync.h"
 #include "libdesktop/sys/thread.h"
+#include "libdesktop/sys/transfer.h"
 #include "libdesktop/text/date.h"
 #include "libdesktop/text/strings.h"
 
@@ -2759,6 +2761,118 @@ static void present_session_at_target(dd_test* t, df_av_session* session, draw_t
 	                  "the sought frame is presented", __FILE__, __LINE__);
 }
 
+static dd_string shown_order(const df_listing* listing, dd_slice_u8 out)
+{
+	out.p[0] = 0;
+	for (size_t i = 0; i < listing->order.count; ++i)
+	{
+		const df_item* item = df_listing_at_order(listing, i);
+		if (item != NULL)
+		{
+			(void)df_text_append(out, i > 0 ? df_cs(" ") : df_string_empty());
+			(void)df_text_append(out, item->name);
+		}
+	}
+	return df_text_of((dd_view_u8){out.p, out.len});
+}
+
+// Sort by Last played puts the video that most recently reached its end first and what never did last, whichever way
+// the dates run. Only reaching the end counts: a video stopped part way is not played, and one skipped ahead in is.
+static void should_sort_by_the_videos_last_played_to_their_end(dd_test* t)
+{
+	uint8_t root_buf[DF_PATH_CAP];
+	uint8_t src_buf[DF_PATH_CAP];
+	uint8_t path_buf[DF_PATH_CAP];
+	const dd_string root = df_test_temps_next_folder(df_cs("sort-last-played"), dd_slice_of(root_buf, sizeof root_buf));
+	DD_EXPECT_OK(t, sys_dir_create_chain(root, NULL));
+	const dd_string src = test_file_path(df_cs("gizmo.mp4"), dd_slice_of(src_buf, sizeof src_buf));
+	const char* names[] = {"a.mp4", "b.mp4", "c.mp4", "d.mp4"};
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i)
+	{
+		const dd_string dst = df_path_combine(root, df_cs(names[i]), dd_slice_of(path_buf, sizeof path_buf));
+		dd_arena scratch;
+		dd_arena_init_growable(&scratch, t->alloc, 4096);
+		sys_transfer_result tr;
+		DD_EXPECT_OK(t, sys_copy_file(src, dst, NULL, &scratch, &tr, NULL));
+		dd_arena_free(&scratch);
+	}
+	/* Played long ago, by this folder's own account. */
+	DD_EXPECT_OK(t, df_played_record(df_path_combine(root, df_cs("d.mp4"), dd_slice_of(path_buf, sizeof path_buf)), 1000));
+
+	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_DEFERRED);
+	if (!DD_EXPECT(t, fx != NULL))
+	{
+		return;
+	}
+	const bool auto_play = df_setting()->auto_play;
+	const bool auto_advance = df_setting()->auto_advance;
+	const bool descending = df_setting()->sort_dates_descending;
+	const df_repeat_mode repeat = df_setting()->repeat;
+	df_setting()->auto_play = true;
+	df_setting()->auto_advance = false;
+	df_setting()->sort_dates_descending = true;
+	df_setting()->repeat = DF_REPEAT_NONE;
+	df_view_state* s = &fx->state;
+	DD_EXPECT(t, df_test_fixture_browse(fx, root));
+
+	/* b is stopped part way; c is skipped ahead in and plays out. */
+	for (size_t i = 1; i <= 2; ++i)
+	{
+		df_view_state_select_by_name(s, df_cs(names[i]), false);
+		df_view_state_update_selection(s);
+		df_av_session* session = df_make_test_session(NULL, NULL, NULL, NULL);
+		const dd_string path = df_path_combine(root, df_cs(names[i]), dd_slice_of(path_buf, sizeof path_buf));
+		if (DD_EXPECT(t, session != NULL && s->display != NULL))
+		{
+			DD_EXPECT(t, df_av_session_open(session, path, df_files_file_type_from_name(path), 0.0, true, -1, -1, false,
+			                                false, false, false, NULL, NULL, NULL));
+			double now = df_av_now();
+			df_av_session_mark_audio_output_unavailable(session, now);
+			df_display_state_update_av_session(s->display, s, session);
+			df_view_state_tick(s, now + 0.1);
+			if (i == 2)
+			{
+				df_av_session_seek(session, df_av_session_end_time(session) - 1.0, false, false);
+				for (int32_t step = 0; step < 300 && df_av_session_is_playing(session); ++step)
+				{
+					df_av_session_process_io(session, no_wake, NULL, no_wake, NULL);
+					(void)df_av_session_process_video(session, no_wake, NULL, INT32_MAX);
+					now += 0.02;
+					(void)df_av_session_update_for_present(session, now, NULL);
+					df_view_state_tick(s, now);
+				}
+			}
+			else
+			{
+				df_view_state_stop(s);
+			}
+			df_av_session_close(session, false);
+		}
+		if (session != NULL)
+		{
+			df_av_session_release(session);
+		}
+		(void)df_async_drain(1024);
+	}
+
+	char order_buf[DF_LINE_CAP];
+	const dd_slice_u8 order = dd_slice_of(order_buf, sizeof order_buf);
+	df_view_state_set_group_order(s, true, DF_GROUP_BY_FILE_TYPE, true, DF_SORT_BY_LAST_PLAYED);
+	DD_EXPECT(t, df_test_fixture_browse(fx, root));
+	df_expect_text_eq(t, df_cs("c.mp4 d.mp4 a.mp4 b.mp4"), shown_order(&s->listing, order),
+	                  "the latest to reach its end first, then what never did", __FILE__, __LINE__);
+	df_setting()->sort_dates_descending = false;
+	df_view_state_update_item_groups(s);
+	df_expect_text_eq(t, df_cs("d.mp4 c.mp4 a.mp4 b.mp4"), shown_order(&s->listing, order),
+	                  "oldest first, what was never played still last", __FILE__, __LINE__);
+
+	df_setting()->auto_play = auto_play;
+	df_setting()->auto_advance = auto_advance;
+	df_setting()->sort_dates_descending = descending;
+	df_setting()->repeat = repeat;
+	df_test_fixture_destroy(fx);
+}
+
 // A playing video hides its controls, which then draw at alpha 0. Repainting the whole view whenever the
 // elapsed time or the bar moved changed no pixels, and cost a scene build and a present each time.
 static void should_repaint_the_scrubber_only_while_the_controls_show(dd_test* t)
@@ -5386,6 +5500,7 @@ static const dd_test_case av_cases[] = {
 	 should_seek_to_the_same_position_after_playback_has_advanced},
 	{"Should refresh paused media time after seeking", should_refresh_paused_media_time_after_seeking},
 	{"Should remember Play and Pause as Autoplay", should_remember_play_and_pause_as_autoplay},
+	{"Should sort by the videos last played to their end", should_sort_by_the_videos_last_played_to_their_end},
 	{"Should repaint the scrubber only while the controls show",
 	 should_repaint_the_scrubber_only_while_the_controls_show},
 	{"Should make only the latest of the waiting seeks", should_make_only_the_latest_of_the_waiting_seeks},

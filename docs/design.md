@@ -45,6 +45,7 @@ route a task by this table, then by that comment.
 | `model.c`, `model.h`, `model_display.c`, `model_selection.c`, `model_internal.h` | The view state: what is listed, selected, shown and loading |
 | `model_items.c` | Items, listings and the thumbnail store |
 | `model_index*.c` | The index: scanning, the summary, duplicates |
+| `model_played.c` | When each video last played to its end, in its folder's hidden file |
 | `model_search*.c`, `model_postings.c`, `model_tokenizer.c`, `model_related.c` | Search, the search index, and related items' nearest matches |
 | `model_db*.c`, `model_tile_cache.c` | SQLite: the index's database and its packed properties, the face book, the map tile cache |
 | `model_property.c`, `model_property_ids.h`, `model_dates.c`, `model_tags.c` | Properties, the date pack, tags |

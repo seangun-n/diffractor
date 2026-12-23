@@ -630,6 +630,14 @@ has items. Related's On this day group is a sample of the same search. Options' 
 each with the folders in it, and people: its count, the link's search - as `-c:\folder\**` and `-person: "Name"` - and
 the Related group leave them out, and a search typed never does.
 
+**Sort by Last played** lists the videos that most recently reached their end first, or last with oldest dates
+first; a video that never did follows them all either way. Reaching the end is what counts, skipping ahead on the way
+or not; stopping part way does not. The times are in one hidden file, `.diffractor-played`, in each folder a video was
+played in: text, a line for each video. So they go wherever the folder goes, they are read by any Diffractor that
+opens it, and no video file is written to keep them. A video renamed or moved in Diffractor takes its time along; one
+renamed elsewhere starts again. A folder that cannot be written keeps no times, and a file a later version wrote is
+left alone.
+
 Play controls the displayed audio or video and is remembered as Autoplay, the choice the Playback menu and Options show:
 pausing turns it off, so the next file opens paused, and playing turns it on, so the next plays. Slideshow walks the
 visible photos, videos and audio from the focused item, holding photos for the configured delay and playing timed media
@@ -1144,6 +1152,8 @@ disable control. Aggregate feature-use diagnostics contain no stable user ID or 
   its writes, and `df_view_state_run_bulk_change` and `df_view_state_undo_bulk_change`.
 - [view_locate.c](../src/view_locate.c): Locate's Places from nearby photos, whose places
   [app.c](../src/app.c) reopens for Undo too.
+- [model_played.c](../src/model_played.c): the hidden file of last played times, written after
+  `df_view_state_tick` sees a video end and read by `df_index_state_validate_folder`.
 - [view_tags.c](../src/view_tags.c): the window Tag opens (`df_tag_window_invoke`); completing a tag typed in it, and the new name of a tag renamed everywhere,
   from `df_collection_tag_vocabulary`.
 - [app_search.c](../src/app_search.c): the folders Copy to folder and Move to folder offer and their order

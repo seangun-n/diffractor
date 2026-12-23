@@ -777,6 +777,8 @@ typedef struct df_view_state
 
 	double playback_end;
 	double playback_end_last_position;
+	uint64_t ended_key; /* the video that last played to its end, and when that was recorded: sys time, UTC */
+	int64_t ended_recorded;
 
 	bool has_pending_edit_crop;
 	df_pending_edit_crop pending_edit_crop;

@@ -432,6 +432,14 @@ static void should_store_an_order_an_older_build_can_read(dd_test* t)
 	df_expect_i32_eq(t, (int32_t)DF_SORT_BY_DATE_CREATED,
 	                 (int32_t)df_sort_order_older_builds_understand(DF_SORT_BY_DATE_ORIGINAL),
 	                 "and the same for sorting", __FILE__, __LINE__);
+	df_expect_i32_eq(t, (int32_t)DF_SORT_BY_DATE_MODIFIED,
+	                 (int32_t)df_sort_order_older_builds_understand(DF_SORT_BY_LAST_PLAYED),
+	                 "Last played stands in as date modified", __FILE__, __LINE__);
+	df_expect_i32_eq(
+		t, (int32_t)DF_SORT_BY_LAST_PLAYED,
+		(int32_t)df_resolve_stored_sort_order((uint32_t)df_sort_order_older_builds_understand(DF_SORT_BY_LAST_PLAYED),
+		                                      (uint32_t)DF_SORT_BY_LAST_PLAYED, true),
+		"and comes back as itself", __FILE__, __LINE__);
 
 	// A round trip through both keys returns the real order, stand-in or not.
 	df_expect_i32_eq(

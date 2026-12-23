@@ -85,12 +85,13 @@ typedef enum df_sort_by
 	DF_SORT_BY_SIZE,
 	DF_SORT_BY_DATE_MODIFIED,
 	DF_SORT_BY_DATE_CREATED,
-	DF_SORT_BY_DATE_ORIGINAL
+	DF_SORT_BY_DATE_ORIGINAL,
+	DF_SORT_BY_LAST_PLAYED
 } df_sort_by;
 
 enum
 {
-	DF_SORT_BY_COUNT = 6
+	DF_SORT_BY_COUNT = 7
 };
 
 /* The value an older build understands, kept under the long-standing settings key (see the C++'s comment: an order
@@ -286,6 +287,7 @@ typedef struct df_index_file
 	int64_t file_created;         /* sys time, UTC; 0: unknown */
 	int64_t file_modified;        /* sys time, UTC */
 	int64_t metadata_scanned;     /* sys time, UTC: when the metadata was read; 0: never */
+	int64_t last_played;          /* sys time, UTC: when a video last reached its end (model_played.h); 0: never */
 	df_duplicate_info duplicates; /* its set of copies */
 	uint32_t exact_duplicate_group;
 	uint32_t crc32c; /* 0: not computed */
@@ -379,6 +381,7 @@ typedef struct df_item
 	uint64_t size;
 	int64_t file_created;  /* sys time, UTC */
 	int64_t modified;      /* sys time, UTC */
+	int64_t last_played;   /* sys time, UTC: when it last played to its end; 0: never */
 	int64_t media_created; /* the wall clock the item was taken or made: metadata, else the file's, as local time */
 	int64_t thumbnail_timestamp;
 	uint64_t thumbnail_request_generation;

@@ -985,6 +985,13 @@ bool df_index_state_scan_folder_path(df_index_state* self, dd_string folder_path
 /* ---- Saves and publications -------------------------------------------------------------------------------------- */
 
 void df_index_state_save_media_position(df_index_state* self, dd_string id, double media_position);
+
+/* Records that the video at path played to its end now, in its folder's hidden file (model_played.h), and brings the
+   folder's items up to date. The disk is written on a worker. Any thread. */
+void df_index_state_record_played(df_index_state* self, dd_string path);
+
+/* Takes the times of files renamed or moved along with them, as df_index_state_record_played writes them. */
+void df_index_state_move_played(df_index_state* self, df_folder_move_view files);
 void df_index_state_save_sid_tune_length(df_index_state* self, uint64_t item_key, dd_string id,
                                          df_index_file_revision revision, int32_t song, double seconds);
 void df_index_state_save_crc(df_index_state* self, dd_string id, df_index_file_revision revision, uint32_t crc);

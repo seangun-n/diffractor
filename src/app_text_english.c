@@ -1470,6 +1470,8 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Include subfolders"),
 	DD_STR("Read .nfo metadata"),
 	DD_STR("Save && close"),
+	DD_STR("Sort by Last played"),
+	DD_STR("Last played"),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -2931,6 +2933,8 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("options_subfolders_check"),
 	DD_STR("options_read_nfo_check"),
 	DD_STR("command_save_and_close"),
+	DD_STR("command_sort_last_played"),
+	DD_STR("sort_by_last_played"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

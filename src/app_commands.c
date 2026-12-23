@@ -859,6 +859,11 @@ static const ui_command cmd_table[DF_COMMAND_COUNT] = {
 		.name = DD_STR("sort_date_modified"), .flags = UI_COMMAND_RADIO,
 		.group = DF_CMD_GROUP_SORT_BY, .tier = UI_AGENT_TIER_READ
 	},
+	[DF_CMD_SORT_LAST_PLAYED] = {
+		.id = DF_CMD_SORT_LAST_PLAYED, .label = DF_T_COMMAND_SORT_LAST_PLAYED,
+		.name = DD_STR("sort_last_played"), .flags = UI_COMMAND_RADIO,
+		.group = DF_CMD_GROUP_SORT_BY, .tier = UI_AGENT_TIER_READ
+	},
 	[DF_CMD_SORT_DATES_ASCENDING] = {
 		.id = DF_CMD_SORT_DATES_ASCENDING, .label = DF_T_COMMAND_SORT_DATES_ASCENDING,
 		.name = DD_STR("sort_dates_ascending"), .flags = UI_COMMAND_RADIO,
@@ -1381,6 +1386,7 @@ static const ui_menu_entry menu_group_entries[] = {
 	{.command = DF_CMD_SORT_DATE_CREATED},
 	{.command = DF_CMD_SORT_DATE_ORIGINAL},
 	{.command = DF_CMD_SORT_DATE_MODIFIED},
+	{.command = DF_CMD_SORT_LAST_PLAYED},
 	{.kind = UI_MENU_SEPARATOR},
 	{.command = DF_CMD_SORT_DATES_DESCENDING},
 	{.command = DF_CMD_SORT_NAMES_DESCENDING},
@@ -1396,6 +1402,7 @@ static const ui_menu_entry menu_sort_entries[] = {
 	{.command = DF_CMD_SORT_DATE_CREATED},
 	{.command = DF_CMD_SORT_DATE_ORIGINAL},
 	{.command = DF_CMD_SORT_DATE_MODIFIED},
+	{.command = DF_CMD_SORT_LAST_PLAYED},
 };
 
 static const ui_menu_entry menu_playback_entries[] = {
@@ -2297,6 +2304,7 @@ void df_commands_update_state(void)
 	set_cmd_enable(DF_CMD_SORT_DATE_CREATED, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SORT_DATE_ORIGINAL, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SORT_DATE_MODIFIED, is_media_or_items_view);
+	set_cmd_enable(DF_CMD_SORT_LAST_PLAYED, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SORT_DATES_ASCENDING, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SORT_DATES_DESCENDING, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SORT_NAMES_ASCENDING, is_media_or_items_view);
@@ -2589,6 +2597,7 @@ void df_commands_update_state(void)
 	set_cmd_checked(DF_CMD_SORT_DATE_CREATED, s->sort_order == DF_SORT_BY_DATE_CREATED);
 	set_cmd_checked(DF_CMD_SORT_DATE_ORIGINAL, s->sort_order == DF_SORT_BY_DATE_ORIGINAL);
 	set_cmd_checked(DF_CMD_SORT_DATE_MODIFIED, s->sort_order == DF_SORT_BY_DATE_MODIFIED);
+	set_cmd_checked(DF_CMD_SORT_LAST_PLAYED, s->sort_order == DF_SORT_BY_LAST_PLAYED);
 
 	set_cmd_checked(DF_CMD_ENGLISH, dd_string_eq(dd_string_cstr(st->language), df_cs("en")));
 	set_cmd_checked(DF_CMD_PLAYBACK_VOLUME200, st->media_volume == DF_MEDIA_VOLUME_BOOST);
@@ -4165,6 +4174,9 @@ bool df_commands_run(df_command id, uint64_t item)
 		return true;
 	case DF_CMD_SORT_DATE_MODIFIED:
 		df_view_state_set_group_order(s, false, 0, true, DF_SORT_BY_DATE_MODIFIED);
+		return true;
+	case DF_CMD_SORT_LAST_PLAYED:
+		df_view_state_set_group_order(s, false, 0, true, DF_SORT_BY_LAST_PLAYED);
 		return true;
 	case DF_CMD_SORT_DEF: df_view_state_set_group_order(s, false, 0, true, DF_SORT_BY_DEF); return true;
 	case DF_CMD_SORT_NAME: df_view_state_set_group_order(s, false, 0, true, DF_SORT_BY_NAME); return true;

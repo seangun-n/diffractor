@@ -27,6 +27,7 @@
 #include "model_faces_book.h"
 #include "model_faces_search.h"
 #include "model_locations.h"
+#include "model_played.h"
 #include "model_property.h"
 #include "model_search_index.h"
 #include "platform_media_shell.h"
@@ -1660,6 +1661,7 @@ static void populate_df_item_from_file(df_item* item, uint64_t key, const df_ind
 		item->size = file->size;
 		item->file_created = file->file_created;
 		item->modified = file->file_modified;
+		item->last_played = file->last_played;
 		item->media_created = df_index_file_created(file);
 		item->crc32c = file->crc32c;
 		item->duplicates = file->duplicates;
@@ -3407,6 +3409,7 @@ void df_index_state_paths_moved_files(df_index_state* self, df_folder_move_view 
 	if (files.len > 0)
 	{
 		df_face_book_moved_files(&self->faces->book, (df_file_move_view){(const df_file_move*)files.p, files.len});
+		df_index_state_move_played(self, files);
 	}
 }
 
@@ -4001,6 +4004,52 @@ static void add_sidecar_pair(df_array* sidecars, dd_string stem, dd_string name)
 	}
 }
 
+/* Gives a folder's videos the times its hidden file holds. Returns whether any differs from what the index held. A file
+   that cannot be read changes nothing, so a drive that stumbles does not lose the times. Index workers. */
+static bool take_played_times(dd_string folder_path, df_array* files)
+{
+	bool has_video = false;
+	for (size_t i = 0; i < files->count && !has_video; ++i)
+	{
+		const df_index_file* file = (const df_index_file*)df_array_at(files, i);
+		has_video = file->ft != NULL && file->ft->group == &df_file_group_video;
+	}
+	if (!has_video)
+	{
+		return false;
+	}
+
+	df_array times;
+	df_array_init(&times, sizeof(df_played_entry));
+	df_hash by_name;
+	df_hash_init(&by_name);
+	dd_status st = df_played_read(folder_path, &times);
+	for (size_t i = 0; st == DD_OK && i < times.count; ++i)
+	{
+		const df_played_entry* entry = (const df_played_entry*)df_array_at(&times, i);
+		st = df_hash_put(&by_name, df_hash_string_nocase(entry->name), (uint64_t)entry->played);
+	}
+
+	bool changed = false;
+	for (size_t i = 0; st == DD_OK && i < files->count; ++i)
+	{
+		df_index_file* file = (df_index_file*)df_array_at(files, i);
+		uint64_t played = 0;
+		if (file->ft != NULL && file->ft->group == &df_file_group_video)
+		{
+			(void)df_hash_get(&by_name, df_hash_string_nocase(file->name), &played);
+		}
+		if (file->last_played != (int64_t)played)
+		{
+			file->last_played = (int64_t)played;
+			changed = true;
+		}
+	}
+	df_hash_free(&by_name);
+	df_array_free(&times);
+	return changed;
+}
+
 df_validate_folder_result df_index_state_validate_folder(df_index_state* self, dd_string folder_path,
                                                          bool refresh_from_file_system, int64_t timestamp)
 {
@@ -4057,7 +4106,7 @@ df_validate_folder_result df_index_state_validate_folder(df_index_state* self, d
 	for (size_t i = 0; i < entry_count; ++i)
 	{
 		const dd_string ename = sys_listing_name(listing_block, &entries[i]);
-		if (ename.len == 0)
+		if (ename.len == 0 || df_played_is_own_file(ename))
 		{
 			continue;
 		}
@@ -4488,6 +4537,11 @@ df_validate_folder_result df_index_state_validate_folder(df_index_state* self, d
 			{
 				f->search_presence |= DF_PRESENCE_CRC32C;
 			}
+		}
+
+		if (take_played_times(folder_path, &updated_files))
+		{
+			changes_detected = true;
 		}
 
 		if (!changes_detected)

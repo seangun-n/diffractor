@@ -21,6 +21,7 @@
 #include "model_db.h"
 #include "model_faces_book.h"
 #include "model_faces_search.h"
+#include "model_played.h"
 #include "model_property.h"
 #include "platform_media_shell.h"
 #include "util_crash_files_db.h"
@@ -926,6 +927,106 @@ void df_index_state_save_media_position(df_index_state* self, dd_string id, doub
 	write.has_media_position = true;
 	write.media_position = media_position;
 	df_index_state_enqueue_db_write(self, &write);
+}
+
+typedef struct df_played_payload
+{
+	df_index_state* self;
+	dd_string path; /* interned */
+	int64_t when;
+} df_played_payload;
+
+static void record_played_task(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(df_played_payload))
+	{
+		return;
+	}
+	const df_played_payload* p = (const df_played_payload*)payload.p;
+	const dd_status st = df_played_record(p->path, p->when);
+	if (st != DD_OK)
+	{
+		df_log(df_cs("last played"), dd_status_name(st));
+		return;
+	}
+	df_index_state_queue_deferred_validation(p->self, sys_path_folder(p->path), false);
+}
+
+void df_index_state_record_played(df_index_state* self, dd_string path)
+{
+	const df_played_payload p = {self, df_intern(path), sys_utc_now()};
+	const dd_status st = df_async_post(DF_QUEUE_WORK, record_played_task, DF_PAYLOAD(p));
+	if (st != DD_OK && !df_app_is_closing())
+	{
+		df_log(df_cs("last played"), dd_status_name(st));
+	}
+}
+
+typedef struct df_move_played_msg
+{
+	df_index_state* self;
+	df_array files; /* df_folder_move, its paths interned */
+} df_move_played_msg;
+
+static void move_played_msg_release(void* block)
+{
+	df_move_played_msg* msg = (df_move_played_msg*)block;
+	df_array_free(&msg->files);
+	dd_free(df_alloc(), msg, sizeof *msg);
+}
+
+static void move_played_task(void* block)
+{
+	df_move_played_msg* msg = (df_move_played_msg*)block;
+	bool changed = false;
+	const dd_status st = df_played_move((df_folder_move_view){(const df_folder_move*)msg->files.p, msg->files.count},
+	                                    &changed);
+	if (st != DD_OK)
+	{
+		df_log(df_cs("last played"), dd_status_name(st));
+	}
+	dd_string last = df_string_empty();
+	for (size_t i = 0; changed && i < msg->files.count; ++i)
+	{
+		const dd_string folder = sys_path_folder(((const df_folder_move*)df_array_at(&msg->files, i))->to);
+		if (!dd_string_eq(folder, last)) /* files that went to one folder come together */
+		{
+			df_index_state_queue_deferred_validation(msg->self, folder, false);
+			last = folder;
+		}
+	}
+	move_played_msg_release(msg);
+}
+
+void df_index_state_move_played(df_index_state* self, df_folder_move_view files)
+{
+	df_move_played_msg* msg = (df_move_played_msg*)dd_alloc(df_alloc(), sizeof *msg);
+	if (msg == NULL)
+	{
+		return;
+	}
+	msg->self = self;
+	df_array_init(&msg->files, sizeof(df_folder_move));
+	for (size_t i = 0; i < files.len; ++i)
+	{
+		const df_file_type_ref ft = df_files_file_type_from_name(files.p[i].to);
+		if (ft == NULL || ft->group != &df_file_group_video)
+		{
+			continue;
+		}
+		df_folder_move* move = (df_folder_move*)df_array_push(&msg->files);
+		if (move != NULL)
+		{
+			move->from = df_intern(files.p[i].from);
+			move->to = df_intern(files.p[i].to);
+		}
+	}
+	if (msg->files.count == 0)
+	{
+		move_played_msg_release(msg);
+		return;
+	}
+	(void)df_async_post_owned(DF_QUEUE_WORK, move_played_task, msg, move_played_msg_release);
 }
 
 typedef struct df_save_sid_ctx

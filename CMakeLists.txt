@@ -273,6 +273,7 @@ set(DIFFRACTOR_SOURCES
         src/model_location.c
         src/model_locations.c
         src/model_movie.c
+        src/model_played.c
         src/model_postings.c
         src/model_property.c
         src/model_related.c

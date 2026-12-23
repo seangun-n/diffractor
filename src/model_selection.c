@@ -3811,6 +3811,22 @@ void df_view_state_tick(df_view_state* self, double time_now)
 			}
 			const bool is_photo_end = !held && photo_ended;
 
+			if (is_media_end && display_item != NULL && display_type->group == &df_file_group_video &&
+			    self->item_index != NULL)
+			{
+				/* A short video that repeats is recorded once a minute, not each time around: nothing has played since,
+				   so the order is the same. */
+				const int64_t now = sys_utc_now();
+				if (display_item->key != self->ended_key || now - self->ended_recorded >= INT64_C(600000000))
+				{
+					uint8_t path_buf[DF_PATH_CAP];
+					self->ended_key = display_item->key;
+					self->ended_recorded = now;
+					df_index_state_record_played(self->item_index,
+					                             df_item_path(display_item, dd_slice_of(path_buf, sizeof path_buf)));
+				}
+			}
+
 			if (is_media_end && d->session != NULL)
 			{
 				const double start = d->player_media_info.start;
