@@ -1,0 +1,59 @@
+# Purpose: Build a Windows version to try, from the branch windows-test-version alone. The finished program is kept
+# only once its tests pass, as a folder that runs in place with a profile of its own beside it.
+
+name: Windows test version
+
+on:
+  push:
+    branches: [ "windows-test-version" ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        lfs: true
+
+    - name: Build
+      run: python tools/dd.py build --config Release --arch x64
+
+    # As windows.yml runs them: through cmd.exe, which waits and passes the exit code on.
+    - name: Run tests
+      working-directory: ${{ github.workspace }}\exe
+      run: |
+        cmd /c ".\diffractor64-tests.exe /test > test.log 2>&1"
+        $code = $LASTEXITCODE
+        Get-Content test.log
+        if ($code -ne 0) { exit $code }
+
+    - name: Keep the test log
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-log
+        path: exe/test.log
+        if-no-files-found: ignore
+
+    - name: Gather the program
+      run: |
+        New-Item -ItemType Directory out | Out-Null
+        Copy-Item exe\diffractor64.exe, exe\location-*.txt, exe\diffractor-tools.json, LICENSE out
+        Copy-Item exe\languages, exe\dictionaries out -Recurse
+        Get-ChildItem exe\*.dll | Copy-Item -Destination out
+        Set-Content -Encoding ascii "out\Start test version.cmd" @(
+          '@echo off'
+          'if not exist "%~dp0profile" mkdir "%~dp0profile"'
+          'start "" "%~dp0diffractor64.exe" "-profile:%~dp0profile"'
+        )
+        Get-ChildItem out
+
+    - name: Keep the program
+      uses: actions/upload-artifact@v4
+      with:
+        name: Diffractor-test-version
+        path: out
