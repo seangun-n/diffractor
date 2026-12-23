@@ -1594,6 +1594,10 @@ static const ui_menu menus_table[] = {
 	 .entry_count = (uint32_t)(sizeof menu_main_entries / sizeof menu_main_entries[0])},
 	{.id = DF_MENU_ITEMS,
 	 .entries = menu_items_entries,
+static const ui_menu_entry menu_tag_links_entries[] = {
+	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_TAG_LINKS},
+};
+
 	 .entry_count = (uint32_t)(sizeof menu_items_entries / sizeof menu_items_entries[0])},
 	{.id = DF_MENU_ITEMS_SPACE,
 	 .entries = menu_items_space_entries,
@@ -1692,6 +1696,9 @@ static ui_app_def app_def = {
 	.command_count = DF_COMMAND_COUNT - 1,
 	.commands = &cmd_table[1],
 	.command_states = &cmd_states[1],
+	{.id = DF_MENU_TAG_LINKS,
+	 .entries = menu_tag_links_entries,
+	 .entry_count = 1},
 	.menus = menus_table,
 	.menu_count = (uint32_t)(sizeof menus_table / sizeof menus_table[0]),
 };

@@ -412,6 +412,20 @@ static void test_ui_host_destroy(dd_test* t, test_ui_host_ctx* hc)
 	}
 }
 
+static void left_click(ui_window* w, const ui_snapshot_node* node, uint8_t clicks)
+{
+	ui_input in = {.kind = UI_IN_POINTER_MOVE,
+	               .surface = node->surface,
+	               .at = {(float)node->x + 8.0f, (float)node->y + 8.0f}};
+	(void)ui_window_input(w, &in);
+	in.kind = UI_IN_POINTER_DOWN;
+	in.button = UI_POINTER_LEFT;
+	in.clicks = clicks;
+	(void)ui_window_input(w, &in);
+	in.kind = UI_IN_POINTER_UP;
+	(void)ui_window_input(w, &in);
+}
+
 static void context_click(ui_window* w, ld_pointf at)
 {
 	ui_input in = {.kind = UI_IN_POINTER_MOVE, .at = at};
@@ -8257,6 +8271,67 @@ static void should_leave_the_view_to_full_screen_when_a_video_is_opened(dd_test*
 	tag_window_test_end(t, &tt);
 }
 
+// Every tag of the selected item shows below its other facts, however many, as one text: a double-click and Ctrl+C take
+// it, quoted as the Tags editor reads it, and what is selected stays so as the facts are made again, as they are while
+// a video plays. The icon before it lists the tags, each a way to the items that hold it.
+static void should_show_every_tag_as_text_to_copy(dd_test* t)
+{
+	tile_paint_fixture* p = tile_paint_open(t, "tagtext");
+	if (p == NULL)
+	{
+		return;
+	}
+	df_view_state* s = &p->fx->state;
+	df_index_file* file = df_index_folder_files_to_fill(p->folders[0]);
+	file->has_metadata = true;
+	file->metadata.tags = df_intern(df_cs("abs beach bikini gym neon outside pink ponytail r&b \"slow motion\""));
+	df_item* item = df_listing_at_order(&s->listing, 0);
+	(void)df_item_update(item, p->folders[0], file);
+	df_view_state_select_item(s, item->key, false, false, false);
+	df_view_state_update_selection(s);
+	df_view_items_ops.display_changed(s);
+
+	const dd_string all = df_cs("abs beach bikini gym neon outside pink ponytail r&b \"slow motion\"");
+	ui_frame frame = {0};
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		const ui_snapshot_node* text = sidebar_named_node(shown, UI_ROLE_TEXT, all);
+		const ui_snapshot_node* icon = sidebar_named_node(shown, UI_ROLE_BUTTON, df_tt(DF_T_TAGS_TITLE));
+		if (DD_EXPECT(t, text != NULL) && DD_EXPECT(t, icon != NULL))
+		{
+			left_click(p->w, text, 2);
+			df_view_items_ops.display_changed(s);
+			(void)ui_window_input(p->w, &(ui_input){.kind = UI_IN_KEY_DOWN, .key = 'C', .mods = UI_MOD_CTRL});
+			df_expect_text_eq(t, all, dd_string_make((const uint8_t*)p->hc.clipboard, p->hc.clipboard_len),
+			                  "the tags are copied", __FILE__, __LINE__);
+
+			left_click(p->w, icon, 1);
+			(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+			const ui_snapshot* menu = NULL;
+			if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &menu)))
+			{
+				DD_EXPECT(t, sidebar_named_node(menu, UI_ROLE_MENU_ITEM, df_cs("abs")) != NULL);
+				const ui_snapshot_node* last = sidebar_named_node(menu, UI_ROLE_MENU_ITEM, df_cs("slow motion"));
+				if (DD_EXPECT(t, last != NULL))
+				{
+					left_click(p->w, last, 1);
+					(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+					uint8_t buf[256];
+					df_expect_text_eq(t, df_cs("#\"slow motion\""),
+					                  df_search_text(&s->search, dd_slice_of(buf, sizeof buf)),
+					                  "and one chosen is searched for", __FILE__, __LINE__);
+				}
+				dd_block_free(&menu->block, t->alloc);
+			}
+		}
+		dd_block_free(&shown->block, t->alloc);
+	}
+	tile_paint_close(t, p);
+}
+
 // The slider at the bottom sizes the tiles as it moves, before the list is made again, and the wheel over the tiles
 // moves the slider.
 static void should_size_the_tiles_as_the_size_slider_moves(dd_test* t)
@@ -9423,6 +9498,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should tag a video while it plays", should_tag_a_video_while_it_plays},
 	{"Should leave the view to full screen when a video is opened",
      should_leave_the_view_to_full_screen_when_a_video_is_opened},
+	{"Should show every tag as text to copy", should_show_every_tag_as_text_to_copy},
 	{"Should size the tiles as the size slider moves", should_size_the_tiles_as_the_size_slider_moves},
 	{"Should leave a video untagged when the tag window is cancelled",
      should_leave_a_video_untagged_when_the_tag_window_is_cancelled},

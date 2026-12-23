@@ -90,6 +90,9 @@ enum
 	ID_VIDEO_SCRUBBER,
 	ID_SELECTION_FORM_TITLE,
 	ID_SELECTION_PROPS,
+	ID_SELECTION_TAGS,
+	ID_SELECTION_TAG_LINKS,
+	ID_SELECTION_TAG_TEXT,
 	ID_COMPARISON_TABLE,
 	ID_COMPARE_ACTIONS,
 	ID_COMPARE_PIN_A,
@@ -171,6 +174,7 @@ enum
 	DF_MAX_SELECTION_ACTIONS = 16,
 	DF_MAX_GRADING_ACTIONS = 6,
 	DF_DESC_OPEN_LINK = 0x10000,
+	DF_TAG_OPEN_SEARCH = 0x10001,
 	DF_COLLAGE_PADDING = 8,   /* dips around the collage: the C++ panel's content padding */
 	DF_COLLAGE_MIN_CELLS = 6, /* the cells a collage offers however small its area */
 	DF_THUMB_CACHE_SLOTS = 512,
@@ -318,6 +322,9 @@ typedef struct df_items_view_block
 	ui_label_state selection_form_title;
 	char selection_form_title_buf[128];
 	ui_properties_state selection_props;
+	ui_box_state selection_tags;
+	ui_button_state selection_tag_links;
+	ui_label_state selection_tag_text;
 	ui_button_state selection_folder;
 	char selection_folder_buf[DF_PATH_CAP];
 	ui_table_state comparison_table;
@@ -425,6 +432,10 @@ typedef struct df_items_view_state
 	uint64_t minimap_pending_item; /* Only the current tooltip's requested thumbnail. */
 	bool minimap_picture_ready;
 	df_array sel_props;     /* df_selection_prop_record */
+	df_array tags;          /* dd_string, interned: the shown item's */
+	df_array tag_text;      /* uint8_t: the tags as the Tags editor reads them, borrowed by their label */
+	uint64_t tag_item;      /* whose tags show; 0: none */
+	uint32_t tag_generation;
 	df_array compare_rows;  /* df_selection_row */
 	df_array verbose_rows;  /* df_verbose_row */
 	df_array verbose_bytes; /* uint8_t */
@@ -556,7 +567,7 @@ static const ui_def items_def[] =
       .state = offsetof(df_items_view_block, media_c64_controls)},
 
      {.kind = UI_COLUMN,
-      .children = 8,
+      .children = 9,
       .id = ID_SELECTION_PANEL,
       .pad = 8,
       .gap = 4,
@@ -679,6 +690,27 @@ static const ui_def items_def[] =
       .style = UI_PROPERTIES_INLINE,
       .flags = UI_HIDDEN,
       .state = offsetof(df_items_view_block, selection_props)},
+     /* The tags are text to select and copy, which a fact is not: their icon lists them as links. */
+     {.kind = UI_ROW,
+      .children = 2,
+      .id = ID_SELECTION_TAGS,
+      .gap = 4,
+      .flags = UI_HIDDEN,
+      .state = offsetof(df_items_view_block, selection_tags)},
+     {.kind = UI_BUTTON,
+      .id = ID_SELECTION_TAG_LINKS,
+      .label = DF_T_TAGS_TITLE,
+      .width = 24,
+      .style = UI_BUTTON_ICON,
+      .icon = DF_ICON_TAG,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .state = offsetof(df_items_view_block, selection_tag_links)},
+     {.kind = UI_LABEL,
+      .id = ID_SELECTION_TAG_TEXT,
+      .grow = 1,
+      .align = UI_ALIGN_CENTRE,
+      .flags = UI_WRAP | UI_SELECTABLE | UI_FOCUSABLE,
+      .state = offsetof(df_items_view_block, selection_tag_text)},
      {.kind = UI_BUTTON,
       .id = ID_SELECTION_FOLDER,
       .style = UI_BUTTON_LINK,
@@ -4288,6 +4320,60 @@ static dd_string selected_result_folder(const df_view_state* s, const df_item* i
 	return parent.len < path.len ? parent : df_string_empty();
 }
 
+/* Purpose: shows an item's tags as one text, a tag that holds a space in quotes so the text pastes into the Tags
+   editor as it is. The same tags of the same item stay bound, keeping what is selected. */
+static void sync_selection_tags(uint64_t item, const df_array* tags)
+{
+	ui_view* view = &state.block.view;
+	const dd_view_string shown = {(const dd_string*)state.tags.p, state.tags.count};
+	const dd_view_string next = {(const dd_string*)tags->p, tags->count};
+	bool same = item == state.tag_item && shown.len == next.len;
+	for (size_t i = 0; same && i < next.len; ++i)
+	{
+		same = dd_string_eq(shown.p[i], next.p[i]);
+	}
+	if (same)
+	{
+		return;
+	}
+	ui_unbind(view, ID_SELECTION_TAG_TEXT);
+	state.tag_item = 0;
+	state.tag_generation += 1;
+	df_array_free(&state.tags);
+	df_array_free(&state.tag_text);
+	df_array_init(&state.tags, sizeof(dd_string));
+	df_array_init(&state.tag_text, 1);
+	dd_status result = DD_OK;
+	if (next.len != 0)
+	{
+		result = df_array_append(&state.tags, df_array_bytes(tags));
+		size_t length = 0;
+		if (result == DD_OK)
+		{
+			(void)txt_str_combine(next, df_cs(" "), true, (dd_slice_u8){NULL, 0}, &length);
+			result = df_array_reserve(&state.tag_text, length);
+		}
+		if (result == DD_OK)
+		{
+			result = txt_str_combine(next, df_cs(" "), true, (dd_slice_u8){state.tag_text.p, length}, &length);
+		}
+		if (result == DD_OK)
+		{
+			result = ui_bind_text(view, ID_SELECTION_TAG_TEXT, dd_string_make(state.tag_text.p, length),
+			                      state.tag_generation);
+		}
+		if (result == DD_OK)
+		{
+			state.tag_item = item;
+		}
+		else
+		{
+			df_log(df_cs("selection tags"), dd_status_name(result));
+		}
+	}
+	ui_show(view, ID_SELECTION_TAGS, state.tag_item != 0);
+}
+
 static void sync_selection_properties(df_view_state* s)
 {
 	if (state.sel_props.stride == 0)
@@ -4334,6 +4420,8 @@ static void sync_selection_properties(df_view_state* s)
 
 	df_array rows;
 	df_array_init(&rows, sizeof(df_selection_row));
+	df_array tags;
+	df_array_init(&tags, sizeof(dd_string));
 	const bool comparing = df_display_is_comparison(s->display);
 	ui_unbind(&state.block.view, ID_COMPARISON_TABLE);
 	df_array_free(&state.compare_rows);
@@ -4391,6 +4479,16 @@ static void sync_selection_properties(df_view_state* s)
 				ui_update(&state.block.view, ID_SELECTION_FORM_TITLE);
 				continue;
 			}
+			if (one && r->command == DF_CMD_TOOL_TAG && r->value.len != 0)
+			{
+				dd_string* tag = df_array_push(&tags);
+				if (tag == NULL)
+				{
+					break;
+				}
+				*tag = r->value;
+				continue;
+			}
 			if (r->command != DF_CMD_NONE && r->label.len == 0 && r->value.len == 0)
 			{
 				if (one && selection_is_viewing_action(r->command))
@@ -4424,6 +4522,8 @@ static void sync_selection_properties(df_view_state* s)
 		}
 	}
 	df_array_free(&rows);
+	sync_selection_tags(tags.count != 0 ? s->display->item1_key : 0, &tags);
+	df_array_free(&tags);
 	if (result != DD_OK)
 	{
 		df_log(df_cs("selection properties"), dd_status_name(result));
@@ -5004,6 +5104,15 @@ static void sync_description(const df_view_state* s)
 	}
 }
 
+/* Purpose: lists what holds a tag. */
+static void open_tag_search(df_view_state* s, dd_string tag)
+{
+	df_search link;
+	df_search_init(&link);
+	(void)df_search_add_prop_text(&link, DF_PROP_TAG, tag);
+	df_view_state_open(s, &link, (dd_view_string){NULL, 0});
+}
+
 static void open_description_link(dd_string url, uint16_t via)
 {
 	if (via == UI_VIA_AGENT)
@@ -5023,14 +5132,17 @@ static void open_description_link(dd_string url, uint16_t via)
 	}
 }
 
-static dd_status reply_description_links(ui_reply* reply, const df_items_view_block* b)
+/* Purpose: answers a menu with a choice for each of texts, a list of dd_string: its item is the generation above its
+   place from 1. */
+static dd_status reply_link_choices(ui_reply* reply, const df_array* texts, df_icon icon, uint32_t command,
+                                    uint32_t generation)
 {
 	df_array label;
 	df_array_init(&label, 1);
 	dd_status result = DD_OK;
-	for (size_t i = 0; i < b->desc_links.count && result == DD_OK; ++i)
+	for (size_t i = 0; i < texts->count && result == DD_OK; ++i)
 	{
-		const dd_string url = *(const dd_string*)df_array_at(&b->desc_links, i);
+		const dd_string url = *(const dd_string*)df_array_at(texts, i);
 		dd_string title = url;
 		if (memchr(url.p, '&', url.len) != NULL)
 		{
@@ -5052,9 +5164,9 @@ static dd_status reply_description_links(ui_reply* reply, const df_items_view_bl
 			title = dd_string_make(label.p, length);
 		}
 		const ui_choice choice = {.text = title,
-		                          .icon = DF_ICON_LINK,
-		                          .command = DF_DESC_OPEN_LINK,
-		                          .item = ((uint64_t)b->desc_generation << 32) | (uint64_t)(i + 1)};
+		                          .icon = (uint32_t)icon,
+		                          .command = command,
+		                          .item = ((uint64_t)generation << 32) | (uint64_t)(i + 1)};
 		result = ui_reply_choice(reply, &choice);
 	}
 	df_array_free(&label);
@@ -5749,6 +5861,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			ui_unbind(view, ID_SELECTION_PROPS);
 		}
 		df_array_free(&state.sel_props);
+		ui_unbind(view, ID_SELECTION_TAG_TEXT);
+		df_array_free(&state.tags);
+		df_array_free(&state.tag_text);
+		state.tag_item = 0;
+		ui_show(view, ID_SELECTION_TAGS, false);
 		state.selection_folder_key = 0;
 		for (uint32_t i = 0; i < DF_DESC_FIELDS; ++i)
 		{
@@ -5782,16 +5899,36 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == DF_MENU_DESCRIPTION_LINKS && e->in.value == DF_DYN_MENU_DESCRIPTION_LINKS &&
 		    e->item == state.block.desc_generation)
 		{
-			const dd_status result = reply_description_links(reply, &state.block);
+			const dd_status result = reply_link_choices(reply, &state.block.desc_links, DF_ICON_LINK, DF_DESC_OPEN_LINK,
+			                                            state.block.desc_generation);
 			if (result != DD_OK)
 			{
 				df_log(df_cs("description links menu"), dd_status_name(result));
 			}
 			return UI_ANSWERED;
 		}
+		if (e->id == DF_MENU_TAG_LINKS && e->in.value == DF_DYN_MENU_TAG_LINKS && e->item == state.tag_generation)
+		{
+			const dd_status result = reply_link_choices(reply, &state.tags, DF_ICON_TAG, DF_TAG_OPEN_SEARCH,
+			                                            state.tag_generation);
+			if (result != DD_OK)
+			{
+				df_log(df_cs("tag links menu"), dd_status_name(result));
+			}
+			return UI_ANSWERED;
+		}
 		return df_frame_common_event(view, e, reply);
 
 	case UI_EV_COMMAND:
+		if (e->id == DF_TAG_OPEN_SEARCH)
+		{
+			const uint32_t index = (uint32_t)e->item;
+			if (s != NULL && (e->item >> 32) == state.tag_generation && index > 0 && index <= state.tags.count)
+			{
+				open_tag_search(s, *(const dd_string*)df_array_at(&state.tags, index - 1));
+			}
+			return UI_DONE;
+		}
 		if (e->id == DF_DESC_OPEN_LINK)
 		{
 			const uint32_t index = (uint32_t)e->item;
@@ -6289,6 +6426,20 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			const uint32_t index = e->id - ID_DESC_TOGGLE;
 			description_set_open(&state.block, index, state.block.desc_rows[index].toggle.icon != DF_ICON_DOWN);
+			return UI_DONE;
+		}
+		if (e->id == ID_SELECTION_TAG_LINKS)
+		{
+			if (state.tags.count > 0)
+			{
+				const ld_rectf r = state.block.selection_tag_links.control.bounds;
+				const dd_status result = ui_menu_show(view, DF_MENU_TAG_LINKS, e->id, state.tag_generation,
+				                                      (ld_pointf){r.x, r.y + r.height});
+				if (result != DD_OK)
+				{
+					df_log(df_cs("tag links menu"), dd_status_name(result));
+				}
+			}
 			return UI_DONE;
 		}
 		if (e->id == ID_DESC_URLS)

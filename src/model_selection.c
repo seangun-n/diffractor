@@ -631,7 +631,7 @@ static dd_status add_copyright_rows(const df_item_metadata* md, df_search_result
 	return add_prop_link(DF_ICON_COPYRIGHT, DF_PROP_COPYRIGHT_URL, md->copyright_url, sr, out_rows);
 }
 
-static dd_status add_tag_rows(const df_item_metadata* md, df_search_result sr, bool bounded, df_array* out_rows)
+static dd_status add_tag_rows(const df_item_metadata* md, df_search_result sr, df_array* out_rows)
 {
 	if (md == NULL || md->tags.len == 0)
 	{
@@ -644,14 +644,8 @@ static dd_status add_tag_rows(const df_item_metadata* md, df_search_result sr, b
 		df_tag_set_free(&tags);
 		return DD_NO_MEMORY;
 	}
-	enum
-	{
-		MAX_TAGS = 6
-	};
-	const size_t total = df_tag_set_size(&tags);
-	const size_t limit = bounded && total > MAX_TAGS ? MAX_TAGS : total;
 	dd_status st = DD_OK;
-	for (size_t i = 0; i < limit; ++i)
+	for (size_t i = 0; i < df_tag_set_size(&tags); ++i)
 	{
 		const dd_string t = df_tag_set_at(&tags, i);
 		df_search link;
@@ -663,13 +657,6 @@ static dd_status add_tag_rows(const df_item_metadata* md, df_search_result sr, b
 		{
 			break;
 		}
-	}
-	if (st == DD_OK && bounded && total > MAX_TAGS)
-	{
-		char buf[32];
-		const int n = snprintf(buf, sizeof buf, "+%zu", total - MAX_TAGS);
-		const dd_string more = n > 0 ? dd_string_make((const uint8_t*)buf, (size_t)n) : df_cs("");
-		st = push_row(out_rows, DF_ICON_TAG, DF_CMD_TOOL_TAG, df_tt(DF_T_TAGS_TITLE), more, NULL, false);
 	}
 	df_tag_set_free(&tags);
 	return st;
@@ -1022,7 +1009,7 @@ dd_status df_view_state_populate_single_media_controls(df_view_state* self, cons
 		}
 		group_rows(out_rows, place_first);
 		const size_t tags_first = out_rows->count;
-		st = add_tag_rows(md, sr, true, out_rows);
+		st = add_tag_rows(md, sr, out_rows);
 		if (st != DD_OK)
 		{
 			return st;
@@ -1202,11 +1189,6 @@ static dd_string comparison_group_text(const df_array* rows, dd_slice_u8 out)
 
 typedef dd_status (*comparison_group_fn)(const df_item_metadata*, df_search_result, df_array*);
 
-static dd_status comparison_tag_rows(const df_item_metadata* md, df_search_result sr, df_array* rows)
-{
-	return add_tag_rows(md, sr, false, rows);
-}
-
 static dd_status comparison_group(df_array* rows, dd_string label, comparison_group_fn fn,
                                   const df_item_metadata* first, const df_item_metadata* second)
 {
@@ -1330,7 +1312,7 @@ dd_status df_view_state_populate_comparison_controls(df_view_state* self, const 
 	} groups[] = {
 		{DF_T_PROP_NAME_CAMERA, add_camera_rows},   {DF_T_PROP_NAME_ALBUM, add_album_rows},
 		{DF_T_PROP_NAME_ARTIST, add_artist_rows},   {DF_T_RETRO_TITLE, add_retro_rows},
-		{DF_T_COPYRIGHT_TITLE, add_copyright_rows}, {DF_T_TAGS_TITLE, comparison_tag_rows},
+		{DF_T_COPYRIGHT_TITLE, add_copyright_rows}, {DF_T_TAGS_TITLE, add_tag_rows},
 	};
 	for (size_t i = 0; i < sizeof groups / sizeof groups[0] && st == DD_OK; ++i)
 	{

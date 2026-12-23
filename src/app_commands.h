@@ -63,7 +63,8 @@ typedef enum df_menu
 	DF_MENU_LANGUAGE,
 	DF_MENU_RECENT_CHANGES,
 	DF_MENU_BAR_MORE,
-	DF_MENU_DESCRIPTION_LINKS
+	DF_MENU_DESCRIPTION_LINKS,
+	DF_MENU_TAG_LINKS
 } df_menu;
 
 /* Dynamic menu section ids passed in ui_menu_entry.command for UI_MENU_DYNAMIC and answered via UI_Q_MENU. */
@@ -77,7 +78,8 @@ enum
 	DF_DYN_MENU_PLAYBACK = 6,
 	DF_DYN_MENU_BAR_MORE = 7,
 	DF_DYN_MENU_DESCRIPTION_LINKS = 8,
-	DF_DYN_MENU_SIDEBAR_ROWS = 9
+	DF_DYN_MENU_SIDEBAR_ROWS = 9,
+	DF_DYN_MENU_TAG_LINKS = 10
 };
 
 /* The recent-changes row that opens the running bulk change; the session's changes are rows 1 to their count. */
