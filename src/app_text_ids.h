@@ -1479,11 +1479,14 @@ typedef enum df_text_id
 	DF_T_SORT_BY_LAST_PLAYED = 1459,
 	DF_T_COMMAND_SORT_TAG_COUNT = 1460,
 	DF_T_SORT_BY_TAG_COUNT = 1461,
+	DF_T_FACES_NEEDS_NAME = 1462,
+	DF_T_FACES_NONE_IN_ITEM = 1463,
+	DF_T_FACES_ITEM_NOT_READ = 1464,
 } df_text_id;
 
 enum
 {
-	DF_TEXT_COUNT = 1462 /* ids 0 to DF_TEXT_COUNT - 1 */
+	DF_TEXT_COUNT = 1465 /* ids 0 to DF_TEXT_COUNT - 1 */
 };
 
 typedef enum df_plural_id

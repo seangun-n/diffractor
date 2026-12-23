@@ -46,6 +46,8 @@
 #include "libdesktop/ui/controls.h"
 #include "libdesktop/ui/def.h"
 #include "ui_elements.h"
+#include "view_faces.h"
+#include "view_faces_actions.h"
 #include "libdesktop/ui/event.h"
 #include "libdesktop/ui/theme.h"
 #include "model_db.h"
@@ -107,6 +109,14 @@ enum
 	ID_DESC_URLS,
 	ID_DESC_COPY,
 	ID_DESC_EDIT,
+	ID_FACES_SECTION,
+	ID_FACES_NOTE,
+	ID_FACES_CELLS,
+	ID_FACE_CONFIRM,
+	ID_FACE_REJECT,
+	ID_FACE_NAME,
+	ID_FACE_HIDE,
+	ID_FACE_NOT_A_FACE,
 	ID_BELOW_SECTION,
 	ID_BELOW_SWITCH,
 	ID_BELOW_NONE,
@@ -189,6 +199,32 @@ typedef struct df_chip_item
 	char text[128];
 	df_search search;
 } df_chip_item;
+
+enum
+{
+	DF_MAX_ITEM_FACES = 64, /* what a video keeps at most: docs/faces.md#33-videos */
+	DF_ITEM_FACE_EDGE = 224 /* pixels of a face's tile, drawn at 112 dips */
+};
+
+/* One face found in the shown item, with what can be done to it. */
+typedef struct df_item_face_cell
+{
+	ui_box_state box;
+	ui_picture_state picture;
+	ui_label_state name;
+	ui_label_state detail;
+	ui_box_state actions;
+	ui_button_state confirm;
+	ui_button_state reject;
+	ui_button_state rename;
+	ui_button_state hide;
+	ui_button_state not_a_face;
+	char name_text[DF_NAME_CAP];
+	char detail_text[64];
+	uint32_t face; /* in the store the cells were made from */
+	df_face_spot spot;
+	bool offered;
+} df_item_face_cell;
 
 typedef struct df_footer_action_item
 {
@@ -359,6 +395,13 @@ typedef struct df_items_view_block
 	uint64_t desc_item;
 	uint32_t desc_generation;
 
+	ui_box_state faces_section;
+	ui_label_state faces_title;
+	ui_label_state faces_note;
+	char faces_note_buf[128];
+	ui_repeat_state faces;
+	df_item_face_cell face_cells[DF_MAX_ITEM_FACES];
+
 	ui_box_state below_section;
 	ui_switch_state below_switch;
 	ui_code_state below_code;
@@ -432,6 +475,13 @@ typedef struct df_items_view_state
 	uint64_t minimap_pending_item; /* Only the current tooltip's requested thumbnail. */
 	bool minimap_picture_ready;
 	df_array sel_props;     /* df_selection_prop_record */
+	/* What the face cells were made from. The pointers are only compared; a tile that arrives late finds turn moved on. */
+	uint64_t faces_item;
+	const df_face_store* faces_store;
+	const df_overview* faces_overview;
+	uint64_t faces_book_generation;
+	bool faces_editable;
+	uint32_t faces_turn;
 	df_array tags;          /* dd_string, interned: the shown item's */
 	df_array tag_text;      /* uint8_t: the tags as the Tags editor reads them, borrowed by their label */
 	uint64_t tag_item;      /* whose tags show; 0: none */
@@ -535,7 +585,7 @@ static const ui_def items_def[] =
       .style = UI_SCROLL_VERTICAL,
       .flags = UI_SCROLL_SPLIT_RAIL,
       .state = offsetof(df_items_view_block, media_scroll)},
-     {.kind = UI_COLUMN, .children = 5, .pad = 8, .gap = 8, .align = UI_JUSTIFY_CENTRE},
+     {.kind = UI_COLUMN, .children = 6, .pad = 8, .gap = 8, .align = UI_JUSTIFY_CENTRE},
 
      {.kind = UI_SWITCH,
       .children = 6,
@@ -816,6 +866,100 @@ static const ui_def items_def[] =
      DESCRIPTION_ROW(3),
      DESCRIPTION_ROW(4),
      DESCRIPTION_ROW(5),
+
+     /* The faces found in the item, below what shares the room with its media. */
+     {.kind = UI_COLUMN,
+      .children = 3,
+      .id = ID_FACES_SECTION,
+      .pad = 8,
+      .gap = 6,
+      .flags = UI_PANEL | UI_HIDDEN | UI_SCROLL_DETAIL,
+      .state = offsetof(df_items_view_block, faces_section)},
+     {.kind = UI_LABEL,
+      .label = DF_T_COMMAND_FACES,
+      .style = UI_TEXT_STRONG,
+      .state = offsetof(df_items_view_block, faces_title)},
+     {.kind = UI_LABEL,
+      .id = ID_FACES_NOTE,
+      .flags = UI_WRAP | UI_HIDDEN,
+      .state = offsetof(df_items_view_block, faces_note),
+      .buffer = offsetof(df_items_view_block, faces_note_buf),
+      .capacity = sizeof(((df_items_view_block*)0)->faces_note_buf)},
+     {.kind = UI_REPEAT,
+      .children = 1,
+      .id = ID_FACES_CELLS,
+      .style = UI_REPEAT_ROW,
+      .gap = 12,
+      .flags = UI_WRAP,
+      .state = offsetof(df_items_view_block, faces),
+      .extra = offsetof(df_items_view_block, face_cells),
+      .extra_capacity = sizeof(((df_items_view_block*)0)->face_cells),
+      .stride = sizeof(df_item_face_cell)},
+     {.kind = UI_COLUMN,
+      .children = 4,
+      .width = 124,
+      .gap = 2,
+      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, box)},
+     {.kind = UI_PICTURE,
+      .width = 112,
+      .height = 112,
+      .align = UI_ALIGN_CENTRE,
+      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, picture)},
+     {.kind = UI_LABEL,
+      .align = UI_JUSTIFY_CENTRE,
+      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, name),
+      .buffer = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, name_text),
+      .capacity = sizeof(((df_item_face_cell*)0)->name_text)},
+     {.kind = UI_LABEL,
+      .style = UI_TEXT_SMALL,
+      .align = UI_JUSTIFY_CENTRE,
+      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, detail),
+      .buffer = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, detail_text),
+      .capacity = sizeof(((df_item_face_cell*)0)->detail_text)},
+     {.kind = UI_ROW,
+      .children = 5,
+      .align = UI_JUSTIFY_CENTRE,
+      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, actions)},
+     {.kind = UI_BUTTON,
+      .id = ID_FACE_CONFIRM,
+      .label = DF_T_BUTTON_CONFIRM,
+      .width = 24,
+      .style = UI_BUTTON_ICON,
+      .icon = DF_ICON_CHECK,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, confirm)},
+     {.kind = UI_BUTTON,
+      .id = ID_FACE_REJECT,
+      .label = DF_T_FACES_REJECT,
+      .width = 24,
+      .style = UI_BUTTON_ICON,
+      .icon = DF_ICON_REMOVE2,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, reject)},
+     {.kind = UI_BUTTON,
+      .id = ID_FACE_NAME,
+      .label = DF_T_FACES_NAME_FACE,
+      .width = 24,
+      .style = UI_BUTTON_ICON,
+      .icon = DF_ICON_RENAME,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, rename)},
+     {.kind = UI_BUTTON,
+      .id = ID_FACE_HIDE,
+      .label = DF_T_COMMAND_FACE_HIDE,
+      .width = 24,
+      .style = UI_BUTTON_ICON,
+      .icon = DF_ICON_CANCEL,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, hide)},
+     {.kind = UI_BUTTON,
+      .id = ID_FACE_NOT_A_FACE,
+      .label = DF_T_COMMAND_FACE_NOT_A_FACE,
+      .width = 24,
+      .style = UI_BUTTON_ICON,
+      .icon = DF_ICON_BLOCK,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, not_a_face)},
 
      {.kind = UI_COLUMN,
       .children = 1,
@@ -5313,6 +5457,255 @@ static void set_video_times(double elapsed, double duration)
 	(void)df_format_duration((int32_t)duration, dd_slice_of(b->video_duration_buf, sizeof b->video_duration_buf));
 }
 
+/* ---- Faces of the shown item (docs/faces.md#93-faces-on-a-picture) ----------------------------------------------- */
+
+static void clear_face_cells(df_view_state* s)
+{
+	(void)sys_atomic_add_u32(&state.faces_turn, 1);
+	for (uint32_t i = 0; i < state.block.faces.count; ++i)
+	{
+		ui_picture_state* picture = &state.block.face_cells[i].picture;
+		if (picture->texture.generation != 0 && s != NULL && s->textures != NULL)
+		{
+			draw_textures_remove(s->textures, picture->texture);
+		}
+		picture->texture = (draw_texture_ref){0};
+	}
+	state.block.faces.count = 0;
+}
+
+/* Purpose: puts tiles into their cells. ctx packs the turn they were asked in above the first tile's cell. */
+static void show_face_tiles(void* ctx, const df_image* const* tiles, size_t count)
+{
+	const uint64_t packed = (uint64_t)(uintptr_t)ctx;
+	const uint32_t first = (uint32_t)(packed & 0xFFu);
+	df_view_state* s = state.model;
+	if ((uint32_t)(packed >> 8) != (sys_atomic_load_u32(&state.faces_turn) & 0xFFFFFFu) || s == NULL ||
+	    s->textures == NULL)
+	{
+		return;
+	}
+	for (size_t i = 0; i < count && first + i < state.block.faces.count; ++i)
+	{
+		ui_picture_state* picture = &state.block.face_cells[first + i].picture;
+		if (tiles[i] == NULL || picture->texture.generation != 0)
+		{
+			continue;
+		}
+		const dd_status put = draw_textures_put(s->textures, df_image_view(tiles[i]), &picture->texture);
+		if (put != DD_OK)
+		{
+			df_log(df_cs("face picture"), dd_status_name(put));
+			continue;
+		}
+		picture->size = (ld_size){tiles[i]->pixels.width, tiles[i]->pixels.height};
+	}
+	ui_update(&state.block.view, ID_FACES_CELLS);
+}
+
+typedef struct df_kept_face_tile
+{
+	df_face_spot spot;
+	draw_texture_ref texture;
+	ld_size size;
+} df_kept_face_tile;
+
+static bool same_face_spot(const df_face_spot* a, const df_face_spot* b)
+{
+	return dd_string_eq(a->path, b->path) && a->area.x == b->area.x && a->area.y == b->area.y &&
+	       a->area.width == b->area.width && a->area.height == b->area.height && a->has_frame_ms == b->has_frame_ms &&
+	       a->frame_ms == b->frame_ms;
+}
+
+/* Purpose: takes the tiles out of the cells, so that listing the same faces again neither blanks them nor reads the
+   video for them. Answers how many. */
+static uint32_t take_face_tiles(df_kept_face_tile* kept)
+{
+	uint32_t count = 0;
+	for (uint32_t i = 0; i < state.block.faces.count; ++i)
+	{
+		df_item_face_cell* cell = &state.block.face_cells[i];
+		if (cell->picture.texture.generation != 0)
+		{
+			kept[count++] = (df_kept_face_tile){cell->spot, cell->picture.texture, cell->picture.size};
+			cell->picture.texture = (draw_texture_ref){0};
+		}
+	}
+	return count;
+}
+
+/* Purpose: gives a cell the tile kept for its face, where there is one. */
+static bool give_face_tile(df_item_face_cell* cell, df_kept_face_tile* kept, uint32_t count)
+{
+	for (uint32_t i = 0; i < count; ++i)
+	{
+		if (kept[i].texture.generation != 0 && same_face_spot(&kept[i].spot, &cell->spot))
+		{
+			cell->picture.texture = kept[i].texture;
+			cell->picture.size = kept[i].size;
+			kept[i].texture = (draw_texture_ref){0};
+			return true;
+		}
+	}
+	return false;
+}
+
+static void set_face_button(ui_button_state* button, bool shown)
+{
+	button->control.flags &= ~(uint32_t)(UI_HIDDEN | UI_DISABLED);
+	button->control.flags |= (shown ? 0u : UI_HIDDEN) | (state.faces_editable ? 0u : UI_DISABLED);
+}
+
+static void fill_face_cell(df_item_face_cell* cell, const df_face_on_picture* face)
+{
+	cell->face = face->face;
+	cell->offered = face->offered && face->name.len != 0;
+	df_text_copy(dd_slice_of(cell->name_text, sizeof cell->name_text),
+	             face->name.len != 0 ? face->name : df_tt(DF_T_FACES_NEEDS_NAME));
+	df_text_copy(dd_slice_of(cell->detail_text, sizeof cell->detail_text),
+	             face->name.len == 0 ? df_string_empty()
+	                                 : df_tt(cell->offered ? DF_T_FACES_SUGGESTED : DF_T_FACES_CONFIRMED));
+	cell->detail.control.flags &= ~(uint32_t)UI_HIDDEN;
+	cell->detail.control.flags |= face->name.len == 0 ? UI_HIDDEN : 0u;
+	set_face_button(&cell->confirm, cell->offered);
+	set_face_button(&cell->reject, cell->offered);
+	set_face_button(&cell->rename, true);
+	set_face_button(&cell->hide, true);
+	set_face_button(&cell->not_a_face, true);
+}
+
+/* Purpose: lists the faces face search found in the one item shown, whom each is or that it needs a name, or says that
+   there are none or that the item has not been read. Called as a video plays, so what has not changed is left alone. */
+static void sync_item_faces(df_view_state* s)
+{
+	const bool one = s->display != NULL && df_display_state_is_one(s->display);
+	const df_item* item = one ? df_listing_find(&s->listing, s->display->item1_key) : NULL;
+	df_face_search* fs = s->item_index != NULL ? s->item_index->faces : NULL;
+	const bool video = item != NULL && item->ft != NULL && item->ft->group == &df_file_group_video;
+	const bool photo = item != NULL && item->ft != NULL && item->ft->group == &df_file_group_photo;
+	if (fs == NULL || (!video && !photo) || !df_face_search_is_enabled(fs))
+	{
+		if (state.faces_item != 0)
+		{
+			clear_face_cells(s);
+			state.faces_item = 0;
+		}
+		ui_show(&state.block.view, ID_FACES_SECTION, false);
+		return;
+	}
+
+	const df_face_store* store = df_faces_active_store();
+	const df_overview* overview = df_faces_active_overview();
+	const uint64_t generation = df_face_book_generation(&fs->book);
+	const bool editable = df_face_search_can_change_book(fs);
+	if (state.faces_item != item->key || state.faces_store != store || state.faces_overview != overview ||
+	    state.faces_book_generation != generation || state.faces_editable != editable)
+	{
+		df_kept_face_tile kept[DF_MAX_ITEM_FACES];
+		const uint32_t kept_count = state.faces_item == item->key ? take_face_tiles(kept) : 0;
+		clear_face_cells(s);
+		state.faces_item = item->key;
+		state.faces_store = store;
+		state.faces_overview = overview;
+		state.faces_book_generation = generation;
+		state.faces_editable = editable;
+
+		uint8_t path_buf[DF_PATH_CAP];
+		const dd_string path = df_item_path(item, dd_slice_of(path_buf, sizeof path_buf));
+		uint32_t run = 0;
+		const bool read = store != NULL && df_face_store_find(store, path, &run);
+		df_array faces;
+		df_array_init(&faces, sizeof(df_face_on_picture));
+		if (read)
+		{
+			const dd_status listed = df_faces_on_picture(store, overview, &fs->book, path, &faces);
+			if (listed != DD_OK)
+			{
+				df_log(df_cs("item faces"), dd_status_name(listed));
+			}
+		}
+		const uint32_t count = (uint32_t)df_min_size(faces.count, DF_MAX_ITEM_FACES);
+		df_face_spot spots[DF_MAX_ITEM_FACES];
+		bool cut[DF_MAX_ITEM_FACES];
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			const df_face_on_picture* face = (const df_face_on_picture*)df_array_at(&faces, i);
+			df_item_face_cell* cell = &state.block.face_cells[i];
+			fill_face_cell(cell, face);
+			cell->spot = spots[i] = df_face_spot_of(store, face->face);
+			cut[i] = !give_face_tile(cell, kept, kept_count);
+		}
+		for (uint32_t i = 0; i < kept_count; ++i)
+		{
+			if (kept[i].texture.generation != 0 && s->textures != NULL)
+			{
+				draw_textures_remove(s->textures, kept[i].texture);
+			}
+		}
+		df_array_free(&faces);
+		state.block.faces.count = count;
+		const uint32_t turn = sys_atomic_load_u32(&state.faces_turn) & 0xFFFFFFu;
+		for (uint32_t first = 0; first < count;)
+		{
+			if (!cut[first])
+			{
+				++first;
+				continue;
+			}
+			uint32_t run_of = 1;
+			while (first + run_of < count && run_of < DF_FACE_TILES_MAX && cut[first + run_of])
+			{
+				++run_of;
+			}
+			df_cut_face_tiles(s, spots + first, run_of, DF_ITEM_FACE_EDGE, show_face_tiles,
+			                  (void*)(uintptr_t)(((uint64_t)turn << 8) | first), &state.faces_turn);
+			first += run_of;
+		}
+
+		const bool reads = video ? df_face_search_reads_videos(fs) : df_face_search_reads_photos(fs);
+		df_text_copy(dd_slice_of(state.block.faces_note_buf, sizeof state.block.faces_note_buf),
+		             df_tt(read ? DF_T_FACES_NONE_IN_ITEM : DF_T_FACES_ITEM_NOT_READ));
+		ui_show(&state.block.view, ID_FACES_NOTE, count == 0);
+		ui_update(&state.block.view, ID_FACES_NOTE);
+		ui_update(&state.block.view, ID_FACES_CELLS);
+		ui_show(&state.block.view, ID_FACES_SECTION, read || (reads && (item->flags & DF_ITEM_IN_COLLECTION) != 0));
+	}
+	df_overview_release(overview);
+	df_face_store_release(store);
+}
+
+/* Purpose: does what a face's button says, unless what it was drawn for has been replaced since. */
+static void press_face_button(df_view_state* s, uint32_t id, uint64_t index)
+{
+	const uint32_t turn = sys_atomic_load_u32(&state.faces_turn);
+	sync_item_faces(s);
+	if (turn != sys_atomic_load_u32(&state.faces_turn) || index >= state.block.faces.count || !state.faces_editable)
+	{
+		return;
+	}
+	const df_item_face_cell* cell = &state.block.face_cells[index];
+	switch (id)
+	{
+	case ID_FACE_CONFIRM: (void)df_place_picture_face(s, cell->face, DF_FACE_ACTION_ASSIGN); break;
+	case ID_FACE_REJECT: (void)df_place_picture_face(s, cell->face, DF_FACE_ACTION_REJECT); break;
+	case ID_FACE_HIDE: (void)df_place_picture_face(s, cell->face, DF_FACE_ACTION_HIDE); break;
+	case ID_FACE_NOT_A_FACE: (void)df_place_picture_face(s, cell->face, DF_FACE_ACTION_NOT_A_FACE); break;
+	default:
+		df_name_picture_face(s, cell->face, cell->offered ? DF_PICTURE_NAMING_SOMEONE_ELSE : DF_PICTURE_NAMING_ANYONE,
+		                     false, NULL, NULL);
+		break;
+	}
+	sync_item_faces(s);
+}
+
+void df_view_items_faces_changed(df_view_state* s)
+{
+	if (s != NULL && state.model == s)
+	{
+		sync_item_faces(s);
+	}
+}
+
 static void sync_media_pane(df_view_state* s)
 {
 	df_display_state* d = s->display;
@@ -5455,6 +5848,7 @@ static void sync_media_pane(df_view_state* s)
 	ui_update(&state.block.view, ID_SELECTION_FORM_TITLE);
 	ui_show(&state.block.view, ID_SELECTION_PANEL, d != NULL && !df_item_set_is_empty(&s->selected));
 	sync_description(s);
+	sync_item_faces(s);
 
 	/* Below-panel document / listing */
 	if (pres.has_below_document || pres.has_below_listing || pres.has_below_bank)
@@ -5866,6 +6260,9 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		df_array_free(&state.tag_text);
 		state.tag_item = 0;
 		ui_show(view, ID_SELECTION_TAGS, false);
+		clear_face_cells(s);
+		state.faces_item = 0;
+		ui_show(view, ID_FACES_SECTION, false);
 		state.selection_folder_key = 0;
 		for (uint32_t i = 0; i < DF_DESC_FIELDS; ++i)
 		{
@@ -6426,6 +6823,14 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			const uint32_t index = e->id - ID_DESC_TOGGLE;
 			description_set_open(&state.block, index, state.block.desc_rows[index].toggle.icon != DF_ICON_DOWN);
+			return UI_DONE;
+		}
+		if (e->id >= ID_FACE_CONFIRM && e->id <= ID_FACE_NOT_A_FACE)
+		{
+			if (s != NULL)
+			{
+				press_face_button(s, e->id, e->item);
+			}
 			return UI_DONE;
 		}
 		if (e->id == ID_SELECTION_TAG_LINKS)

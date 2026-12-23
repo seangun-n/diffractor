@@ -39,8 +39,8 @@ In Items the panel holds, from the top:
 4. A rule, where there are both buttons and facts.
 5. The facts.
 
-The description panel and the Metadata panel follow it. The other forms use the same panel without what they lack; a
-comparison adds its actions and its table.
+The description panel, the item's [faces](faces.md#93-faces-on-a-picture) and the Metadata panel follow it. The other
+forms use the same panel without what they lack; a comparison adds its actions and its table.
 
 A hidden command has no button, and an unavailable one is disabled. Buttons show their icons alone, but for Open and
 Tools; Open, Tools, Playback and Rate or Label open their menus at the button.

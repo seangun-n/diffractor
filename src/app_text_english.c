@@ -1474,6 +1474,9 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Last played"),
 	DD_STR("Sort by Number of tags"),
 	DD_STR("Number of tags"),
+	DD_STR("Needs a name"),
+	DD_STR("No faces were found here."),
+	DD_STR("Not scanned for faces yet."),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -2939,6 +2942,9 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("sort_by_last_played"),
 	DD_STR("command_sort_tag_count"),
 	DD_STR("sort_by_tag_count"),
+	DD_STR("faces_needs_name"),
+	DD_STR("faces_none_in_item"),
+	DD_STR("faces_item_not_read"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

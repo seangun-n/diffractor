@@ -3354,6 +3354,7 @@ void df_frame_complete_pending_events(void)
 		{
 			df_view_faces_changed(vs, true);
 			df_view_faces_faces_changed(vs);
+			df_view_items_faces_changed(vs);
 			df_sidebar_faces_changed(vs);
 
 			const df_overview* overview = df_face_search_current_overview(state.index.faces);

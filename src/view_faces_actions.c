@@ -52,14 +52,6 @@ enum
 
 /* ---- Module state -------------------------------------------------------------------------------------------- */
 
-typedef struct df_face_spot
-{
-	dd_string path; /* interned */
-	df_rectd area;
-	bool has_frame_ms;
-	uint32_t frame_ms;
-} df_face_spot;
-
 typedef struct df_face_tile_entry
 {
 	dd_string key; /* interned */
@@ -249,7 +241,7 @@ static void remember_name_given(dd_string name)
 
 /* ---- Face spot & tile cutting -------------------------------------------------------------------------------- */
 
-static df_face_spot spot_of(const df_face_store* store, uint32_t face)
+df_face_spot df_face_spot_of(const df_face_store* store, uint32_t face)
 {
 	const df_picture_run* run = df_face_store_run_of_face(store, face);
 	const df_face_entry* entry = df_face_store_entry(store, face);
@@ -313,17 +305,17 @@ static void store_cached_face_tile(dd_string key, const df_image* img)
 	state.face_tile_count++;
 }
 
-typedef void df_cut_tiles_done_fn(void* ctx, const df_image* const* tiles, size_t count);
-
 typedef struct df_cut_tiles_task
 {
 	df_view_state* view_state;
-	df_face_spot spots[DF_PICKER_MAX_ROWS];
-	const df_image* tiles[DF_PICKER_MAX_ROWS];
+	df_face_spot spots[DF_FACE_TILES_MAX];
+	const df_image* tiles[DF_FACE_TILES_MAX];
 	size_t count;
 	int32_t edge;
 	df_cut_tiles_done_fn* done;
 	void* ctx;
+	uint32_t* turn; /* NULL, or stands at wanted for as long as the tiles are wanted */
+	uint32_t wanted;
 } df_cut_tiles_task;
 
 static void cut_tiles_task_free(df_cut_tiles_task* task)
@@ -371,6 +363,10 @@ static void cut_tiles_worker(void* block)
 		const df_faces_tuning* t = df_faces_defaults();
 		for (size_t i = 0; i < task->count && !df_app_is_closing(); ++i)
 		{
+			if (task->turn != NULL && sys_atomic_load_u32(task->turn) != task->wanted)
+			{
+				break;
+			}
 			const df_face_spot* s = &task->spots[i];
 			if (task->tiles[i] != NULL || s->area.width <= 0.0)
 			{
@@ -403,20 +399,20 @@ static void cut_tiles_worker(void* block)
 	(void)df_ui_post_owned(cut_tiles_ui, task, cut_tiles_release);
 }
 
-static void cut_face_tiles(df_view_state* s, const df_face_spot* spots, size_t count, int32_t edge,
-                           df_cut_tiles_done_fn* done, void* ctx)
+void df_cut_face_tiles(df_view_state* s, const df_face_spot* spots, size_t count, int32_t edge,
+                       df_cut_tiles_done_fn* done, void* ctx, uint32_t* turn)
 {
 	if (count == 0)
 	{
 		done(ctx, NULL, 0);
 		return;
 	}
-	if (count > DF_PICKER_MAX_ROWS)
+	if (count > DF_FACE_TILES_MAX)
 	{
-		count = DF_PICKER_MAX_ROWS;
+		count = DF_FACE_TILES_MAX;
 	}
 
-	const df_image* cached[DF_PICKER_MAX_ROWS];
+	const df_image* cached[DF_FACE_TILES_MAX];
 	bool missing = false;
 	for (size_t i = 0; i < count; ++i)
 	{
@@ -455,6 +451,8 @@ static void cut_face_tiles(df_view_state* s, const df_face_spot* spots, size_t c
 	task->edge = edge;
 	task->done = done;
 	task->ctx = ctx;
+	task->turn = turn;
+	task->wanted = turn != NULL ? sys_atomic_load_u32(turn) : 0u;
 	for (size_t i = 0; i < count; ++i)
 	{
 		task->spots[i] = spots[i];
@@ -953,14 +951,14 @@ static void nf_update_rows(dd_string query)
 			if (person != NULL && person->samples.count > 0)
 			{
 				const uint32_t sample = *(const uint32_t*)df_array_at(&person->samples, 0);
-				spots[i] = spot_of(state.nf_overview->store, sample);
+				spots[i] = df_face_spot_of(state.nf_overview->store, sample);
 				spot_count = i + 1;
 			}
 		}
 		if (spot_count > 0)
 		{
-			cut_face_tiles(state.nf_view_state, spots, spot_count, DF_PORTRAIT_EDGE, nf_portraits_done,
-			               (void*)(uintptr_t)state.nf_search_gen);
+			df_cut_face_tiles(state.nf_view_state, spots, spot_count, DF_PORTRAIT_EDGE, nf_portraits_done,
+			                  (void*)(uintptr_t)state.nf_search_gen, NULL);
 		}
 	}
 }
@@ -1230,8 +1228,8 @@ static void ask_face_name(df_view_state* s, const df_face_naming_spec* spec, df_
 
 	if (spec->spot_count > 0)
 	{
-		cut_face_tiles(s, spec->spots, spec->spot_count, DF_TITLE_TILE_EDGE, nf_title_tiles_done,
-		               (void*)(uintptr_t)state.nf_view_gen);
+		df_cut_face_tiles(s, spec->spots, spec->spot_count, DF_TITLE_TILE_EDGE, nf_title_tiles_done,
+		                  (void*)(uintptr_t)state.nf_view_gen, NULL);
 	}
 }
 
@@ -1923,7 +1921,7 @@ void df_name_picture_face(df_view_state* s, uint32_t face, df_picture_naming how
 	df_face_spot spot = {before.ref.path, before.ref.box, false, 0};
 	if (store != NULL && face < df_face_store_face_count(store))
 	{
-		spot = spot_of(store, face);
+		spot = df_face_spot_of(store, face);
 	}
 	df_face_store_release(store);
 
@@ -2020,6 +2018,12 @@ void df_review_faces_in(df_view_state* s, dd_string folder)
 
 bool df_review_picture_face(df_view_state* s, uint32_t face, bool confirm)
 {
+	return df_place_picture_face(s, face, confirm ? DF_FACE_ACTION_ASSIGN : DF_FACE_ACTION_REJECT);
+}
+
+bool df_place_picture_face(df_view_state* s, uint32_t face, df_face_action action)
+{
+	const bool review = action == DF_FACE_ACTION_ASSIGN || action == DF_FACE_ACTION_REJECT;
 	df_face_search* fs = s->item_index->faces;
 	df_face_book* book = &fs->book;
 	if (!df_face_search_can_change_book(fs))
@@ -2027,13 +2031,13 @@ bool df_review_picture_face(df_view_state* s, uint32_t face, bool confirm)
 		return false;
 	}
 	df_picture_face shown;
-	if (!find_picture_face(book, face, &shown) || !shown.offered || shown.name.len == 0)
+	if (!find_picture_face(book, face, &shown) || (review && (!shown.offered || shown.name.len == 0)))
 	{
 		return false;
 	}
 	df_placement_batch batch;
 	memset(&batch, 0, sizeof batch);
-	batch.name = shown.name;
+	batch.name = review ? shown.name : df_string_empty();
 	df_array_init(&batch.faces, sizeof(df_face_ref));
 	df_face_ref* r = (df_face_ref*)df_array_push(&batch.faces);
 	if (r != NULL)
@@ -2042,8 +2046,7 @@ bool df_review_picture_face(df_view_state* s, uint32_t face, bool confirm)
 	}
 	df_placed_faces placed;
 	df_placed_faces_init(&placed);
-	const bool ok = df_face_book_place(book, (df_placement_batch_view){&batch, 1},
-	                                   confirm ? DF_FACE_ACTION_ASSIGN : DF_FACE_ACTION_REJECT,
+	const bool ok = df_face_book_place(book, (df_placement_batch_view){&batch, 1}, action,
 	                                   df_face_book_generation(book), &placed);
 	df_placed_faces_free(&placed);
 	df_array_free(&batch.faces);

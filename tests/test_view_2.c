@@ -46,6 +46,8 @@
 #include "model_document.h"
 #include "model_faces.h"
 #include "model_faces_book.h"
+#include "model_faces_groups.h"
+#include "model_faces_search.h"
 #include "model_index.h"
 #include "model_items.h"
 #include "model_locations.h"
@@ -8332,6 +8334,170 @@ static void should_show_every_tag_as_text_to_copy(dd_test* t)
 	tile_paint_close(t, p);
 }
 
+static void no_face_regions(void* ctx, dd_string path, df_picture_evidence* out)
+{
+	(void)ctx;
+	(void)path;
+	df_picture_evidence_init(out);
+}
+
+static bool never_cancelled(void* ctx)
+{
+	(void)ctx;
+	return false;
+}
+
+/* A clear face: those with the same axis are alike, and those that lean differently as well are not the same face. */
+static bool add_test_face(df_array* faces, double x, size_t axis, float lean)
+{
+	df_faces_found_face face;
+	df_faces_found_face_init(&face);
+	face.box = (df_rectd){x, 0.1, 0.2, 0.2};
+	face.confidence = 95;
+	face.frontal = 230;
+	face.eye_distance = 40;
+	face.flags = DF_FACES_FLAG_GOOD;
+	df_faces_vector vector = {0};
+	vector.v[axis] = sqrtf(1.0f - lean * lean);
+	vector.v[2] = lean;
+	face.hash = df_faces_quantize(&vector);
+	return df_array_append(faces, dd_view_of(&face, sizeof face)) == DD_OK;
+}
+
+static size_t count_named_nodes(const ui_snapshot* shown, uint32_t role, dd_string name)
+{
+	const ui_snapshot_node_list nodes = ui_snapshot_nodes(shown);
+	size_t count = 0;
+	for (size_t i = 0; i < nodes.len; ++i)
+	{
+		count += nodes.p[i].role == role && dd_string_eq(ui_snapshot_string(shown, nodes.p[i].name), name) ? 1u : 0u;
+	}
+	return count;
+}
+
+/* Purpose: checks what the faces below the shown item say, then presses one of their buttons where press is not
+   empty. */
+static void check_item_faces(dd_test* t, tile_paint_fixture* p, dd_string text, size_t cells, dd_string press,
+                             const char* what)
+{
+	ui_frame frame = {0};
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	if (!DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		return;
+	}
+	df_expect_bool_eq(t, true, sidebar_named_node(shown, UI_ROLE_TEXT, text) != NULL, what, __FILE__, __LINE__);
+	df_expect_u32_eq(t, (uint32_t)cells,
+	                 (uint32_t)count_named_nodes(shown, UI_ROLE_BUTTON, df_tt(DF_T_FACES_NAME_FACE)), what, __FILE__,
+	                 __LINE__);
+	const ui_snapshot_node* button = press.len != 0 ? sidebar_named_node(shown, UI_ROLE_BUTTON, press) : NULL;
+	if (press.len != 0 && DD_EXPECT(t, button != NULL))
+	{
+		left_click(p->w, button, 1);
+	}
+	dd_block_free(&shown->block, t->alloc);
+}
+
+static void show_tile_item(tile_paint_fixture* p, size_t order)
+{
+	df_view_state* s = &p->fx->state;
+	df_view_state_select_item(s, df_listing_at_order(&s->listing, order)->key, false, false, false);
+	df_view_state_update_selection(s);
+	df_view_items_ops.display_changed(s);
+}
+
+// Below the shown item are the faces found in it, whom each is, and the buttons that say so.
+static void should_list_the_faces_of_the_shown_item(dd_test* t)
+{
+	tile_paint_fixture* p = tile_paint_open(t, "itemfaces");
+	if (p == NULL)
+	{
+		return;
+	}
+	df_view_state* s = &p->fx->state;
+	df_face_search* fs = p->fx->index.faces;
+	df_face_store* store = df_face_store_create();
+	df_faces_record record;
+	df_faces_record_init(&record);
+	record.model = df_faces_model_id();
+	record.extent = (ld_size){64, 64};
+	record.status = DF_FACES_RECORD_READ;
+	(void)df_face_store_add(store, df_intern(df_cs("c:\\itemfaces2.jpg")), &record);
+	DD_EXPECT(t, add_test_face(&record.faces, 0.1, 0, 0.0f));
+	const dd_string known = df_intern(df_cs("c:\\itemfaces1.jpg"));
+	(void)df_face_store_add(store, known, &record);
+	df_face_ref ref = {0};
+	ref.path = known;
+	ref.has_signature = true;
+	ref.signature.model = df_faces_model_id();
+	ref.box = ((const df_faces_found_face*)df_array_at(&record.faces, 0))->box;
+	ref.signature.hash = ((const df_faces_found_face*)df_array_at(&record.faces, 0))->hash;
+	df_array_clear(&record.faces);
+	DD_EXPECT(t, add_test_face(&record.faces, 0.1, 0, 0.3f));
+	DD_EXPECT(t, add_test_face(&record.faces, 0.6, 1, 0.0f));
+	(void)df_face_store_add(store, df_intern(df_cs("c:\\itemfaces0.jpg")), &record);
+	df_face_store_publish(store);
+
+	df_face_book* book = &fs->book;
+	df_placement_batch batch = {0};
+	batch.person = df_face_book_create(book, df_cs("Robin"));
+	batch.name = df_cs("Robin");
+	df_array_init(&batch.faces, sizeof(df_face_ref));
+	(void)df_array_append(&batch.faces, dd_view_of(&ref, sizeof ref));
+	df_placed_faces placed;
+	df_placed_faces_init(&placed);
+	DD_EXPECT(t, df_face_book_place(book, (df_placement_batch_view){&batch, 1}, DF_FACE_ACTION_ASSIGN,
+	                                df_face_book_generation(book), &placed));
+	df_placed_faces_free(&placed);
+	df_array_free(&batch.faces);
+	df_faces_record_free(&record);
+
+	const df_face_store* old_store = df_faces_active_store();
+	const df_overview* old_overview = df_faces_active_overview();
+	const df_overview* overview = df_faces_make_overview(store, no_face_regions, NULL, book, never_cancelled, NULL,
+	                                                     df_faces_defaults(), NULL, NULL);
+	df_faces_set_active_store(store);
+	df_faces_set_active_overview(overview);
+
+	ui_frame frame = {0};
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* off = NULL;
+	show_tile_item(p, 0);
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &off)))
+	{
+		df_expect_u32_eq(t, 0, (uint32_t)count_named_nodes(off, UI_ROLE_BUTTON, df_tt(DF_T_FACES_NAME_FACE)),
+		                 "no faces show while face search is off", __FILE__, __LINE__);
+		dd_block_free(&off->block, t->alloc);
+	}
+
+	df_face_search_configure(fs, true, true, true);
+	df_view_items_faces_changed(s);
+	const dd_string none = df_string_empty();
+	check_item_faces(t, p, df_tt(DF_T_FACES_NEEDS_NAME), 2, none, "a face of nobody known needs a name");
+	check_item_faces(t, p, df_cs("Robin"), 2, none, "and one like a named face is offered as them");
+	check_item_faces(t, p, df_tt(DF_T_FACES_SUGGESTED), 2, df_tt(DF_T_BUTTON_CONFIRM), "said to be a suggestion");
+	check_item_faces(t, p, df_tt(DF_T_FACES_CONFIRMED), 2, df_tt(DF_T_COMMAND_FACE_HIDE), "which Confirm settles");
+	check_item_faces(t, p, df_tt(DF_T_FACES_NEEDS_NAME), 1, df_tt(DF_T_COMMAND_FACE_NOT_A_FACE),
+	                 "Hide takes the face away and leaves the other");
+	check_item_faces(t, p, df_tt(DF_T_FACES_NONE_IN_ITEM), 0, none, "as Not a face does");
+
+	show_tile_item(p, 1);
+	check_item_faces(t, p, df_tt(DF_T_FACES_CONFIRMED), 1, none, "another item shows its own faces");
+	show_tile_item(p, 2);
+	check_item_faces(t, p, df_tt(DF_T_FACES_NONE_IN_ITEM), 0, none, "one read with none says so");
+
+	df_faces_set_active_store(old_store);
+	df_faces_set_active_overview(old_overview);
+	df_face_store_release(old_store);
+	df_overview_release(old_overview);
+	df_overview_release(overview);
+	df_face_store_release(store);
+	tile_paint_close(t, p);
+}
+
 // The slider at the bottom sizes the tiles as it moves, before the list is made again, and the wheel over the tiles
 // moves the slider.
 static void should_size_the_tiles_as_the_size_slider_moves(dd_test* t)
@@ -9499,6 +9665,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should leave the view to full screen when a video is opened",
      should_leave_the_view_to_full_screen_when_a_video_is_opened},
 	{"Should show every tag as text to copy", should_show_every_tag_as_text_to_copy},
+	{"Should list the faces of the shown item", should_list_the_faces_of_the_shown_item},
 	{"Should size the tiles as the size slider moves", should_size_the_tiles_as_the_size_slider_moves},
 	{"Should leave a video untagged when the tag window is cancelled",
      should_leave_a_video_untagged_when_the_tag_window_is_cancelled},

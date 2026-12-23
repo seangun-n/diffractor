@@ -197,6 +197,9 @@ void df_view_items_c64_frame_changed(const df_view_state* state);
 void df_view_items_trim_offscreen(df_view_state* s, bool force);
 /* The tile collection's control id, for tests to address its events. */
 uint32_t df_view_items_tiles_id_for_tests(void);
+
+/* The faces found, or whom they are taken for, may have changed: the shown item's are listed again. UI thread. */
+void df_view_items_faces_changed(df_view_state* s);
 void df_view_items_show_hover_frame(df_view_state* state, uint64_t key, int64_t timestamp, const df_image* frame,
                                     bool poster_changed);
 struct ui_slider_state;
