@@ -506,6 +506,7 @@ static void free_test_view_model_fields(df_faces_view_model* m)
 	df_array_free(&m->people);
 	df_array_free(&m->scoped_runs);
 	df_array_free(&m->named_by_folder);
+	df_array_free(&m->similar_rank);
 	df_overview_release(m->overview);
 	df_face_store_release(m->store);
 }
@@ -530,6 +531,7 @@ static df_faces_view_model* make_test_view_model(const df_face_store* store, con
 	m->scope.folder = df_string_empty();
 	df_array_init(&m->scoped_runs, sizeof(uint8_t));
 	df_array_init(&m->named_by_folder, sizeof(uint32_t));
+	df_array_init(&m->similar_rank, sizeof(uint32_t));
 	return m;
 }
 
@@ -1507,6 +1509,117 @@ static void should_list_hidden_faces_and_not_faces_apart_and_mark_not_faces_with
 	                  "Show again makes it a face again, and Not faces goes with the last of them", __FILE__,
 	                  __LINE__);
 	df_array_free(&st_marks);
+
+	faces_view_fixture_free(&v);
+	recognition_fixture_free(&f);
+}
+
+/* Purpose: the page's filenames in order, a bar where Suggested begins. */
+static dd_string person_page_names(dd_slice_u8 out)
+{
+	size_t cells = 0;
+	size_t headings = 0;
+	const df_face_cell* cell = df_view_faces_cells(&cells);
+	const df_face_heading* heading = df_view_faces_headings(&headings);
+	(void)df_text_copy(out, df_string_empty());
+	for (size_t i = 0; i < cells; ++i)
+	{
+		if (headings == 2 && heading[1].before == i)
+		{
+			(void)df_text_append(out, df_cs("| "));
+		}
+		(void)df_text_append(out, dd_string_cstr(cell[i].caption));
+		(void)df_text_append(out, df_cs(" "));
+	}
+	return df_text_of(dd_view_of(out.p, out.len));
+}
+
+/* Purpose: chooses one of the order's choices as its list does. */
+static void choose_face_order(df_view_state* s, df_face_order order)
+{
+	ui_view* view = df_view_faces_ops.view();
+	for (uint32_t i = 0; i < view->count; ++i)
+	{
+		if (view->def[i].kind == UI_DROPDOWN)
+		{
+			ui_event chosen = {0};
+			chosen.type = UI_EV_SELECT;
+			chosen.id = view->def[i].id;
+			chosen.in.value = (int64_t)view->def[i + 1 + (uint32_t)order].id;
+			(void)df_view_faces_ops.fn(s, view, &chosen, NULL);
+		}
+	}
+}
+
+// Clips cut from one long video are told by their names, and by the faces in them looking alike.
+static void should_order_a_persons_page_by_filename_or_likeness(dd_test* t)
+{
+	recognition_fixture f;
+	recognition_fixture_init(&f);
+	const uint32_t zoe = df_face_book_create(&f.book, df_cs("Zoe"));
+	/* Two looks, one leaning each way; the last two are not named. */
+	static const struct
+	{
+		const char* name;
+		float lean;
+		bool named;
+	} clips[] = {
+		{"clip 10.mp4", 0.62f, true}, {"clip 2.mp4", -0.60f, true},  {"clip 1.mp4", 0.60f, true},
+		{"clip 3.mp4", -0.62f, true}, {"clip 20.mp4", 0.58f, false}, {"clip 5.mp4", -0.50f, false},
+	};
+	df_face_mark mark;
+	df_face_mark_init(&mark);
+	mark.box = f.left;
+	mark.person = zoe;
+	for (size_t i = 0; i < sizeof clips / sizeof clips[0]; ++i)
+	{
+		const df_faces_vector look = leaning_vector(1, 2, clips[i].lean, (int32_t)i + 1);
+		df_faces_found_face face = face_like(&look, f.left, true);
+		(void)recognition_add(&f, dd_string_cstr(clips[i].name), (df_faces_found_face_view){&face, 1});
+		df_faces_found_face_free(&face);
+		if (clips[i].named)
+		{
+			recognition_set_marks(&f, recognition_path(dd_string_cstr(clips[i].name)), (df_face_mark_view){&mark, 1});
+		}
+	}
+	df_face_mark_free(&mark);
+
+	faces_view_fixture v;
+	faces_view_fixture_init(&v, t, &f, no_regions, NULL);
+	faces_view_fixture_select_row(&v, DF_FACE_ROW_PERSON);
+	df_view_state* s = &v.fx->state;
+	uint8_t buf[256];
+	const dd_slice_u8 out = dd_slice_of(buf, sizeof buf);
+
+	choose_face_order(s, DF_FACE_ORDER_NAME);
+	df_expect_text_eq(t, df_cs("clip 1.mp4 clip 2.mp4 clip 3.mp4 clip 10.mp4 | clip 5.mp4 clip 20.mp4 "),
+	                  person_page_names(out), "each section by filename, 2 before 10", __FILE__, __LINE__);
+
+	choose_face_order(s, DF_FACE_ORDER_SIMILAR);
+	const df_faces_view_model* ranked = df_make_faces_view_model(&v.fx->index, f.store, v.overview, never_cancel, NULL,
+	                                                             (df_faces_scope){0}, true);
+	df_view_faces_model_arrived_for_tests(s, ranked);
+	df_faces_view_model_release(ranked);
+	size_t count = 0;
+	const df_face_cell* cells = df_view_faces_cells(&count);
+	if (DD_EXPECT(t, count == 6))
+	{
+		size_t changes = 0;
+		for (size_t i = 1; i < 4; ++i)
+		{
+			changes += clips[cells[i].shown.face].lean * clips[cells[i - 1].shown.face].lean < 0.0f ? 1u : 0u;
+			df_expect_bool_eq(t, true, clips[cells[i].shown.face].named, "Confirmed stays first", __FILE__, __LINE__);
+		}
+		df_expect_u32_eq(t, 1, (uint32_t)changes, "faces that look alike are side by side", __FILE__, __LINE__);
+	}
+
+	choose_face_order(s, DF_FACE_ORDER_MATCH);
+	cells = df_view_faces_cells(&count);
+	for (size_t i = 1; i < 4 && i < count; ++i)
+	{
+		df_expect_bool_eq(t, true, cells[i - 1].score >= cells[i].score, "and best match first as before", __FILE__,
+		                  __LINE__);
+	}
 
 	faces_view_fixture_free(&v);
 	recognition_fixture_free(&f);
@@ -3927,8 +4040,8 @@ static void should_say_when_and_where_a_faces_picture_was_taken(dd_test* t)
 	load_item_for_test(&fx->index, path);
 	df_index_roots_free(&roots);
 
-	const df_faces_view_model* model =
-		df_make_faces_view_model(&fx->index, NULL, NULL, never_cancel, NULL, (df_faces_scope){0});
+	const df_faces_view_model* model = df_make_faces_view_model(&fx->index, NULL, NULL, never_cancel, NULL,
+	                                                            (df_faces_scope){0}, false);
 	df_view_faces_model_arrived_for_tests(&fx->state, model);
 	df_faces_view_model_release(model);
 
@@ -4349,8 +4462,8 @@ static void should_list_each_person_a_picture_names(dd_test* t)
 	load_item_for_test(&fx->index, path);
 	df_index_roots_free(&roots);
 
-	const df_faces_view_model* model =
-		df_make_faces_view_model(&fx->index, NULL, NULL, never_cancel, NULL, (df_faces_scope){0});
+	const df_faces_view_model* model = df_make_faces_view_model(&fx->index, NULL, NULL, never_cancel, NULL,
+	                                                            (df_faces_scope){0}, false);
 	df_expect_bool_eq(t, true, model != NULL, "the model is made", __FILE__, __LINE__);
 	if (model != NULL)
 	{
@@ -4388,8 +4501,8 @@ static void should_list_each_person_a_picture_names(dd_test* t)
 	df_expect_bool_eq(t, true, merged, "two people named only by the file can be combined locally", __FILE__, __LINE__);
 	df_book_edit_free(&cedit);
 
-	const df_faces_view_model* combined =
-		df_make_faces_view_model(&fx->index, NULL, NULL, never_cancel, NULL, (df_faces_scope){0});
+	const df_faces_view_model* combined = df_make_faces_view_model(&fx->index, NULL, NULL, never_cancel, NULL,
+	                                                               (df_faces_scope){0}, false);
 	const df_faces_view_person* ann_c =
 		combined != NULL ? df_faces_view_model_find_person(combined, df_cs("Ann")) : NULL;
 	df_expect_bool_eq(t, true,
@@ -4487,8 +4600,8 @@ static void should_reject_hide_and_reassign_unmatched_file_metadata_face_region(
 	load_item_for_test(&v.fx->index, path);
 	df_index_roots_free(&roots);
 
-	const df_faces_view_model* model =
-		df_make_faces_view_model(&v.fx->index, NULL, NULL, never_cancel, NULL, (df_faces_scope){0});
+	const df_faces_view_model* model = df_make_faces_view_model(&v.fx->index, NULL, NULL, never_cancel, NULL,
+	                                                            (df_faces_scope){0}, false);
 	df_view_faces_model_arrived_for_tests(&v.fx->state, model);
 	df_faces_view_model_release(model);
 
@@ -4508,8 +4621,8 @@ static void should_reject_hide_and_reassign_unmatched_file_metadata_face_region(
 	                  "unmatched file region enables reject, hide, not a face, and name", __FILE__, __LINE__);
 
 	df_view_faces_reject(&v.fx->state);
-	const df_faces_view_model* after_reject =
-		df_make_faces_view_model(&v.fx->index, NULL, NULL, never_cancel, NULL, (df_faces_scope){0});
+	const df_faces_view_model* after_reject = df_make_faces_view_model(&v.fx->index, NULL, NULL, never_cancel, NULL,
+	                                                                   (df_faces_scope){0}, false);
 	df_expect_bool_eq(t, true, df_faces_view_model_find_person(after_reject, df_cs("Alice")) == NULL,
 	                  "rejecting removes it from Alice", __FILE__, __LINE__);
 	df_faces_view_model_release(after_reject);
@@ -4523,8 +4636,8 @@ static void should_reject_hide_and_reassign_unmatched_file_metadata_face_region(
 	df_expect_bool_eq(t, true, df_view_faces_can_undo_placement(&v.fx->state), "rejecting can be undone", __FILE__,
 	                  __LINE__);
 	df_view_faces_undo_placement(&v.fx->state);
-	const df_faces_view_model* after_undo =
-		df_make_faces_view_model(&v.fx->index, NULL, NULL, never_cancel, NULL, (df_faces_scope){0});
+	const df_faces_view_model* after_undo = df_make_faces_view_model(&v.fx->index, NULL, NULL, never_cancel, NULL,
+	                                                                 (df_faces_scope){0}, false);
 	df_expect_bool_eq(t, true, df_faces_view_model_find_person(after_undo, df_cs("Alice")) != NULL,
 	                  "undo restores the region under Alice", __FILE__, __LINE__);
 
@@ -4533,8 +4646,8 @@ static void should_reject_hide_and_reassign_unmatched_file_metadata_face_region(
 	faces_view_fixture_select_row(&v, DF_FACE_ROW_FILE_PERSON);
 	df_view_faces_select_cells(&v.fx->state, (dd_view_i32){&c0, 1});
 	df_view_faces_mark_not_a_face(&v.fx->state);
-	const df_faces_view_model* after_not_face =
-		df_make_faces_view_model(&v.fx->index, NULL, NULL, never_cancel, NULL, (df_faces_scope){0});
+	const df_faces_view_model* after_not_face = df_make_faces_view_model(&v.fx->index, NULL, NULL, never_cancel, NULL,
+	                                                                     (df_faces_scope){0}, false);
 	df_expect_bool_eq(t, true, df_faces_view_model_find_person(after_not_face, df_cs("Alice")) == NULL,
 	                  "marking not a face removes the unmatched file region from Alice", __FILE__, __LINE__);
 	df_faces_view_model_release(after_not_face);
@@ -4830,11 +4943,10 @@ static const dd_test_case faces_2_cases[] = {
      should_offer_only_clear_face_matches_using_positive_and_negative_evidence},
 	{"Should compare and show different looks without training on suggested faces",
      should_compare_and_show_different_looks_without_training_on_suggested_faces},
-	{"Should offer whom a face most likely is when naming it",
-     should_offer_whom_a_face_most_likely_is_when_naming_it},
-	{"Should not offer whom a face cannot be when naming it",
-     should_not_offer_whom_a_face_cannot_be_when_naming_it},
+	{"Should offer whom a face most likely is when naming it", should_offer_whom_a_face_most_likely_is_when_naming_it},
+	{"Should not offer whom a face cannot be when naming it", should_not_offer_whom_a_face_cannot_be_when_naming_it},
 	{"Should list whom to name a face most likely first", should_list_whom_to_name_a_face_most_likely_first},
+	{"Should order a person's page by filename or likeness", should_order_a_persons_page_by_filename_or_likeness},
 	{"Should name the only face of a picture", should_name_the_only_face_of_a_picture},
 	{"Should keep faces below half similarity in Unknown", should_keep_faces_below_half_similarity_in_unknown},
 	{"Should group similar Unknown faces for selection", should_group_similar_unknown_faces_for_selection},

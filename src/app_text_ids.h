@@ -1482,11 +1482,14 @@ typedef enum df_text_id
 	DF_T_FACES_NEEDS_NAME = 1462,
 	DF_T_FACES_NONE_IN_ITEM = 1463,
 	DF_T_FACES_ITEM_NOT_READ = 1464,
+	DF_T_FACES_ORDER_MATCH = 1465,
+	DF_T_FACES_ORDER_NAME = 1466,
+	DF_T_FACES_ORDER_SIMILAR = 1467,
 } df_text_id;
 
 enum
 {
-	DF_TEXT_COUNT = 1465 /* ids 0 to DF_TEXT_COUNT - 1 */
+	DF_TEXT_COUNT = 1468 /* ids 0 to DF_TEXT_COUNT - 1 */
 };
 
 typedef enum df_plural_id

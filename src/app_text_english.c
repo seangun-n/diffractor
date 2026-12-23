@@ -1477,6 +1477,9 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Needs a name"),
 	DD_STR("No faces were found here."),
 	DD_STR("Not scanned for faces yet."),
+	DD_STR("Best match first"),
+	DD_STR("Sorted by filename"),
+	DD_STR("Similar faces together"),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -2945,6 +2948,9 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("faces_needs_name"),
 	DD_STR("faces_none_in_item"),
 	DD_STR("faces_item_not_read"),
+	DD_STR("faces_order_match"),
+	DD_STR("faces_order_name"),
+	DD_STR("faces_order_similar"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

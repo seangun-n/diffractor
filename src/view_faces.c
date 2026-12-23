@@ -49,6 +49,7 @@ enum
 	DF_FACES_ID_FACES_TITLE_LBL,
 	DF_FACES_ID_FACES_DETAIL,
 	DF_FACES_ID_HEADER_LINK,
+	DF_FACES_ID_ORDER,
 	DF_FACES_ID_TURN_ON_BOX,
 	DF_FACES_ID_TURN_ON_TEXT,
 	DF_FACES_ID_TURN_ON_BTN,
@@ -56,6 +57,7 @@ enum
 	DF_FACES_ID_FACES_SWITCH,
 	DF_FACES_ID_FACES_TILES,
 	DF_FACES_ID_REVIEW_LIST,
+	DF_FACES_ID_ORDER_FIRST = 60, /* and a df_face_order */
 
 	DF_FACES_PANEL_ID_SCROLL = 99,
 	DF_FACES_PANEL_ID_TITLE = 100,
@@ -188,6 +190,7 @@ typedef struct df_faces_view_block
 	ui_label_state faces_detail;
 	char faces_detail_buf[DF_LINE_CAP];
 	ui_button_state header_link;
+	ui_dropdown_state order;
 	char header_link_buf[DF_NAME_CAP];
 	ui_box_state turn_on_box;
 	ui_label_state turn_on_text;
@@ -237,6 +240,7 @@ typedef struct df_view_faces_state
 	char filter[DF_LINE_CAP];
 
 	df_faces_scope scope;
+	df_face_order order;
 	char faces_title[DF_NAME_CAP];
 	char faces_detail[DF_LINE_CAP];
 	char review_person[DF_NAME_CAP];
@@ -552,6 +556,7 @@ static void view_model_release(df_shared* s)
 	df_array_free(&m->people);
 	df_array_free(&m->scoped_runs);
 	df_array_free(&m->named_by_folder);
+	df_array_free(&m->similar_rank);
 }
 
 const df_faces_view_model* df_faces_view_model_retain(const df_faces_view_model* m)
@@ -1067,9 +1072,89 @@ static int32_t cmp_view_person(void* ctx, const void* a, const void* b)
 	return txt_icmp(pa->name, pb->name);
 }
 
+typedef struct df_similar_face
+{
+	uint32_t face;
+	float nearest; /* how like the most similar face already placed */
+} df_similar_face;
+
+/* Purpose: places a section's faces, best match first, so that those alike are together: each next is the one most like
+   any already placed, so a set of lookalikes once entered is finished before the next. Every pair is compared once. */
+static bool rank_section(const df_face_store* store, const df_array* members, uint32_t* rank, uint32_t* next,
+                         df_faces_cancel_fn* cancel, void* cancel_ctx)
+{
+	df_array rest;
+	df_array_init(&rest, sizeof(df_similar_face));
+	if (df_array_reserve(&rest, members->count) != DD_OK)
+	{
+		df_array_free(&rest);
+		return false;
+	}
+	const df_person_member* mp = (const df_person_member*)members->p;
+	for (size_t i = 0; i < members->count; ++i)
+	{
+		(void)df_array_append(&rest, DF_PAYLOAD(((df_similar_face){mp[i].face, -2.0f})));
+	}
+	df_similar_face* rp = (df_similar_face*)rest.p;
+	size_t at = 0;
+	bool kept = true;
+	while (rest.count > 0 && kept)
+	{
+		const uint32_t placed = rp[at].face;
+		rank[placed] = (*next)++;
+		df_array_remove(&rest, at);
+		at = 0;
+		for (size_t i = 0; i < rest.count; ++i)
+		{
+			const float like = df_faces_similarity_at(store, placed, rp[i].face);
+			if (like > rp[i].nearest)
+			{
+				rp[i].nearest = like;
+			}
+			if (rp[i].nearest > rp[at].nearest)
+			{
+				at = i;
+			}
+		}
+		kept = cancel == NULL || !cancel(cancel_ctx);
+	}
+	df_array_free(&rest);
+	return kept;
+}
+
+static bool rank_similar_faces(df_faces_view_model* m, df_faces_cancel_fn* cancel, void* cancel_ctx)
+{
+	if (m->store == NULL || m->overview == NULL)
+	{
+		return true;
+	}
+	const size_t faces = df_face_store_face_count(m->store);
+	if (df_array_reserve(&m->similar_rank, faces) != DD_OK)
+	{
+		return false;
+	}
+	m->similar_rank.count = faces;
+	uint32_t* rank = (uint32_t*)m->similar_rank.p;
+	for (size_t i = 0; i < faces; ++i)
+	{
+		rank[i] = UINT32_MAX;
+	}
+	uint32_t next = 0;
+	const df_face_person* people = (const df_face_person*)m->overview->people.p;
+	for (size_t i = 0; i < m->overview->people.count; ++i)
+	{
+		if (!rank_section(m->store, &people[i].confirmed, rank, &next, cancel, cancel_ctx) ||
+		    !rank_section(m->store, &people[i].suggested, rank, &next, cancel, cancel_ctx))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 const df_faces_view_model* df_make_faces_view_model(struct df_index_state* index, const df_face_store* store,
                                                     const df_overview* overview, df_faces_cancel_fn* cancel,
-                                                    void* cancel_ctx, df_faces_scope scope)
+                                                    void* cancel_ctx, df_faces_scope scope, bool rank_similar)
 {
 	df_faces_view_model* result = (df_faces_view_model*)df_shared_alloc(sizeof(df_faces_view_model),
 	                                                                    DF_SHARED_FACES_VIEW_MODEL, view_model_release);
@@ -1085,6 +1170,7 @@ const df_faces_view_model* df_make_faces_view_model(struct df_index_state* index
 	df_array_init(&result->people, sizeof(df_faces_view_person));
 	df_array_init(&result->scoped_runs, sizeof(uint8_t));
 	df_array_init(&result->named_by_folder, sizeof(uint32_t));
+	df_array_init(&result->similar_rank, sizeof(uint32_t));
 
 	df_visit_pictures_ctx ctx;
 	memset(&ctx, 0, sizeof ctx);
@@ -1163,6 +1249,11 @@ const df_faces_view_model* df_make_faces_view_model(struct df_index_state* index
 
 	(void)df_array_sort(&result->people, cmp_view_person, NULL);
 	df_faces_view_model_limit_to(result, scope);
+	if (rank_similar && !rank_similar_faces(result, cancel, cancel_ctx))
+	{
+		df_faces_view_model_release(result);
+		return NULL;
+	}
 	return result;
 }
 
@@ -1904,6 +1995,7 @@ typedef struct df_model_build_task
 	const df_face_store* store;
 	const df_overview* overview;
 	df_faces_scope scope;
+	bool rank_similar;
 } df_model_build_task;
 
 typedef struct df_model_build_result
@@ -1970,7 +2062,7 @@ static void model_build_worker(void* block)
 	df_model_build_task* task = (df_model_build_task*)block;
 
 	const df_faces_view_model* model = df_make_faces_view_model(task->index, task->store, task->overview, NULL, NULL,
-	                                                            task->scope);
+	                                                            task->scope, task->rank_similar);
 
 	df_model_build_result res;
 	res.request = task->request;
@@ -2010,6 +2102,7 @@ void df_view_faces_request_model(df_view_state* s)
 	task->store = df_face_search_store(fs);
 	task->overview = df_face_search_current_overview(fs);
 	task->scope = g_faces.scope;
+	task->rank_similar = g_faces.order == DF_FACE_ORDER_SIMILAR;
 
 	if (df_async_post_owned(DF_QUEUE_SIDEBAR, model_build_worker, task, df_model_build_task_release) != DD_OK)
 	{
@@ -2841,6 +2934,65 @@ static int32_t cmp_cell_score_desc(void* ctx, const void* a, const void* b)
 	return 0;
 }
 
+static uint32_t cell_similar_rank(const df_face_cell* c)
+{
+	const df_array* rank = &g_faces.model->similar_rank;
+	return c->shown.has_face && c->shown.face < rank->count ? ((const uint32_t*)rank->p)[c->shown.face] : UINT32_MAX;
+}
+
+static int32_t cmp_cell_similar(void* ctx, const void* a, const void* b)
+{
+	const uint32_t ra = cell_similar_rank((const df_face_cell*)a);
+	const uint32_t rb = cell_similar_rank((const df_face_cell*)b);
+	return ra != rb ? (ra < rb ? -1 : 1) : cmp_cell_score_desc(ctx, a, b);
+}
+
+/* Purpose: by filename, 2 before 10, then folder, then where in a video. */
+static int32_t cmp_cell_name(void* ctx, const void* a, const void* b)
+{
+	const df_faces_shown* sa = &((const df_face_cell*)a)->shown;
+	const df_faces_shown* sb = &((const df_face_cell*)b)->shown;
+	int32_t c = txt_natural_cmp(sys_path_file_name(sa->path), sys_path_file_name(sb->path));
+	if (c == 0)
+	{
+		c = txt_natural_cmp(sa->path, sb->path);
+	}
+	if (c == 0 && sa->has_frame_ms && sb->has_frame_ms && sa->frame_ms != sb->frame_ms)
+	{
+		c = sa->frame_ms < sb->frame_ms ? -1 : 1;
+	}
+	return c != 0 ? c : cmp_cell_score_desc(ctx, a, b);
+}
+
+/* Purpose: orders the cells from first on, one section of a person's page. Until a model that ranks lookalikes
+   arrives, they stay best match first. */
+static void sort_person_cells(size_t first, bool in_match_order)
+{
+	df_compare_fn* by = cmp_cell_score_desc;
+	if (g_faces.order == DF_FACE_ORDER_NAME)
+	{
+		by = cmp_cell_name;
+	}
+	else if (g_faces.order == DF_FACE_ORDER_SIMILAR && g_faces.model->similar_rank.count > 0)
+	{
+		by = cmp_cell_similar;
+	}
+	else if (in_match_order)
+	{
+		return;
+	}
+	const size_t count = g_faces.cells.count - first;
+	df_array tmp;
+	df_array_init(&tmp, sizeof(df_face_cell));
+	if (df_array_append(&tmp, dd_view_of((const df_face_cell*)g_faces.cells.p + first, count * sizeof(df_face_cell))) ==
+	    DD_OK)
+	{
+		(void)df_array_sort(&tmp, by, NULL);
+		memcpy((df_face_cell*)g_faces.cells.p + first, tmp.p, count * sizeof(df_face_cell));
+	}
+	df_array_free(&tmp);
+}
+
 static void add_cell(const df_faces_shown* sh, df_member_kind kind, float score, bool hidden)
 {
 	df_face_cell* c = (df_face_cell*)df_array_push(&g_faces.cells);
@@ -3002,16 +3154,7 @@ static void build_cells_internal(df_view_state* s, bool has_focus_face, uint32_t
 			const size_t held = g_faces.cells.count;
 			if (held > 0)
 			{
-				if (g_faces.moved.count > 0 || r->overview_people.count > 1)
-				{
-					/* Sort held portion by score desc */
-					df_array tmp;
-					df_array_init(&tmp, sizeof(df_face_cell));
-					(void)df_array_append(&tmp, dd_view_of(g_faces.cells.p, held * sizeof(df_face_cell)));
-					(void)df_array_sort(&tmp, cmp_cell_score_desc, NULL);
-					memcpy(g_faces.cells.p, tmp.p, held * sizeof(df_face_cell));
-					df_array_free(&tmp);
-				}
+				sort_person_cells(0, g_faces.moved.count == 0 && r->overview_people.count <= 1);
 				add_heading(df_tt(DF_T_FACES_CONFIRMED), df_string_empty(), 0, NULL, 0, df_cs("confirmed"));
 			}
 
@@ -3039,17 +3182,7 @@ static void build_cells_internal(df_view_state* s, bool has_focus_face, uint32_t
 				df_face_heading_action acts[1] = {DF_HEADING_ACTION_CONFIRM_ALL};
 				add_heading(df_tt(DF_T_FACES_SUGGESTED), df_string_empty(), held, acts, editable ? 1u : 0u,
 				            df_cs("suggested"));
-				if (g_faces.moved.count > 0 || r->overview_people.count > 1)
-				{
-					const size_t sug_n = g_faces.cells.count - held;
-					df_array tmp;
-					df_array_init(&tmp, sizeof(df_face_cell));
-					(void)df_array_append(&tmp, dd_view_of(g_faces.cells.p + held * sizeof(df_face_cell),
-					                                       sug_n * sizeof(df_face_cell)));
-					(void)df_array_sort(&tmp, cmp_cell_score_desc, NULL);
-					memcpy(g_faces.cells.p + held * sizeof(df_face_cell), tmp.p, sug_n * sizeof(df_face_cell));
-					df_array_free(&tmp);
-				}
+				sort_person_cells(held, g_faces.moved.count == 0 && r->overview_people.count <= 1);
 			}
 		}
 		else if (o != NULL && store != NULL && r->what == DF_FACE_ROW_UNKNOWN)
@@ -3493,7 +3626,7 @@ static const ui_def faces_view_def[] = {
      .state = offsetof(df_faces_view_block, faces_title_lbl),
      .buffer = offsetof(df_faces_view_block, faces_title_buf),
      .capacity = sizeof(((df_faces_view_block*)0)->faces_title_buf)},
-	{.kind = UI_ROW, .children = 2, .gap = 8, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_ROW, .children = 3, .gap = 8, .align = UI_ALIGN_CENTRE},
 	{.kind = UI_LABEL,
      .id = DF_FACES_ID_FACES_DETAIL,
      .state = offsetof(df_faces_view_block, faces_detail),
@@ -3506,6 +3639,15 @@ static const ui_def faces_view_def[] = {
      .state = offsetof(df_faces_view_block, header_link),
      .buffer = offsetof(df_faces_view_block, header_link_buf),
      .capacity = sizeof(((df_faces_view_block*)0)->header_link_buf)},
+	{.kind = UI_DROPDOWN,
+     .id = DF_FACES_ID_ORDER,
+     .width = 200,
+     .children = 3,
+     .flags = UI_HIDDEN,
+     .state = offsetof(df_faces_view_block, order)},
+	{.kind = UI_LABEL, .id = DF_FACES_ID_ORDER_FIRST + DF_FACE_ORDER_MATCH, .label = DF_T_FACES_ORDER_MATCH},
+	{.kind = UI_LABEL, .id = DF_FACES_ID_ORDER_FIRST + DF_FACE_ORDER_NAME, .label = DF_T_FACES_ORDER_NAME},
+	{.kind = UI_LABEL, .id = DF_FACES_ID_ORDER_FIRST + DF_FACE_ORDER_SIMILAR, .label = DF_T_FACES_ORDER_SIMILAR},
 	{.kind = UI_COLUMN,
      .children = 2,
      .id = DF_FACES_ID_TURN_ON_BOX,
@@ -3735,6 +3877,9 @@ static void update_bars_and_links(df_view_state* s)
 		             df_tt(DF_T_COMMAND_FACE_PERSON_YEARS));
 	}
 	ui_show(&g_faces.block.view, DF_FACES_ID_HEADER_LINK, show_all_unknown || show_years);
+	g_faces.block.order.value = DF_FACES_ID_ORDER_FIRST + (uint32_t)g_faces.order;
+	ui_show(&g_faces.block.view, DF_FACES_ID_ORDER, show_years && g_faces.cells.count > 1);
+	ui_update(&g_faces.block.view, DF_FACES_ID_ORDER);
 	ui_update(&g_faces.block.view, DF_FACES_ID_HEADER_LINK);
 
 	const bool has_filter = g_faces.filter[0] != '\0';
@@ -3779,6 +3924,28 @@ static void update_bars_and_links(df_view_state* s)
 }
 
 /* ---- Queries & callbacks ------------------------------------------------------------------------------------- */
+
+df_face_order df_view_faces_order(void)
+{
+	return g_faces.order;
+}
+
+void df_view_faces_set_order(df_view_state* s, df_face_order order)
+{
+	if (order == g_faces.order)
+	{
+		return;
+	}
+	g_faces.order = order;
+	g_faces.block.faces_tiles.items.scroll.offset.y = 0.0f;
+	g_faces.test_anchor_key = df_string_empty();
+	build_cells_internal(s, false, 0);
+	request_crops(s);
+	if (order == DF_FACE_ORDER_SIMILAR && (g_faces.model == NULL || g_faces.model->similar_rank.count == 0))
+	{
+		df_view_faces_request_model(s);
+	}
+}
 
 static uint32_t answer_picture_query(df_view_state* s, const df_faces_shown* sh, ui_reply* reply)
 {
@@ -3877,6 +4044,11 @@ static uint32_t faces_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		break;
 
 	case UI_EV_SELECT:
+		if (e->id == DF_FACES_ID_ORDER)
+		{
+			df_view_faces_set_order(s, (df_face_order)(e->in.value - DF_FACES_ID_ORDER_FIRST));
+			return UI_DONE;
+		}
 		if (e->id == DF_FACES_ID_PEOPLE_LIST)
 		{
 			sync_selection_from_bindings();

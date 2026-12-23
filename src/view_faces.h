@@ -114,6 +114,8 @@ typedef struct df_faces_view_model
 	df_array scoped_runs;        /* uint8_t (0 or 1), one per run in store */
 	df_array named_by_folder;    /* uint32_t: sorted faces of the one group of Unknown the folder's name is
 	                                offered for */
+	df_array similar_rank;       /* uint32_t, one per face in store: its place beside those like it on its person's
+	                                page, UINT32_MAX for a face on none; empty unless asked for */
 } df_faces_view_model;
 
 /* Retains m (or passes NULL through). Any thread. */
@@ -128,15 +130,27 @@ const df_faces_view_person* df_faces_view_model_find_person(const df_faces_view_
 /* Works out scope, scoped_runs and named_by_folder from m->store and m->overview. Called during build. */
 void df_faces_view_model_limit_to(df_faces_view_model* m, df_faces_scope to);
 
+/* How a person's page is ordered, Confirmed and Suggested each within itself: docs/faces.md#92-faces. */
+typedef enum df_face_order
+{
+	DF_FACE_ORDER_MATCH,
+	DF_FACE_ORDER_NAME,
+	DF_FACE_ORDER_SIMILAR
+} df_face_order;
+
+df_face_order df_view_faces_order(void);
+/* Orders the pages of people, until Diffractor closes. UI thread. */
+void df_view_faces_set_order(df_view_state* s, df_face_order order);
+
 /* Whether face is in the scope m was made for. Reads m. Any thread. */
 bool df_faces_view_model_in_scope(const df_faces_view_model* m, uint32_t face);
 
 /* Builds a retained df_faces_view_model off the UI thread from index, store and overview, limited by scope.
    cancel(cancel_ctx) answers true once the model is no longer wanted. Returns NULL if cancelled or on OOM.
-   Caller releases with df_faces_view_model_release. */
+   rank_similar fills similar_rank too. Caller releases with df_faces_view_model_release. */
 const df_faces_view_model* df_make_faces_view_model(struct df_index_state* index, const df_face_store* store,
                                                     const df_overview* overview, df_faces_cancel_fn* cancel,
-                                                    void* cancel_ctx, df_faces_scope scope);
+                                                    void* cancel_ctx, df_faces_scope scope, bool rank_similar);
 
 /* ---- Name writes plan (docs/faces.md#10-saving-names-to-files) ------------------------------------------------ */
 

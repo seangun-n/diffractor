@@ -583,7 +583,11 @@ ellipsis, shown whole on pointing.
 ### 9.2 Faces
 
 A person's page lists **Confirmed** then **Suggested**, strongest first; **Confirm all**, ending the Suggested heading,
-confirms every suggestion once the user agrees. A low score never revokes a name. Pointing at a suggestion shows three
+confirms every suggestion once the user agrees. A low score never revokes a name. The list beside
+**Their years** orders each of the two within itself: **Best match first**; **Sorted by filename**, clip 2 before clip
+10, so clips cut from one video and named alike sit together; or **Similar faces together**, from the best match on,
+each next face the one most like any already listed. Likeness is worked out off the UI thread, the page staying best
+match first until it is. The choice holds for every person until Diffractor closes. Pointing at a suggestion shows three
 shortcuts for that face alone: **Confirm** at the top left, **Not this person** at the bottom left and **Name as someone
 else** at the bottom right ([§9.5](#95-naming-a-face)).
 
@@ -766,6 +770,7 @@ These are decisions rather than omissions:
 | The face record in the index: loaded, written, deleted and stamped afresh | [model_property.h](../src/model_property.h); [model_db.c](../src/model_db.c); [model_index.c](../src/model_index.c) |
 | The Faces view: its panes, drags, crops, commands and panel - Not a face and N, Hidden's two headings, the faces probably not faces and their buttons, and deleting the faces' files - export and import, and the status bar's filter and face-size slider | [view_faces.h](../src/view_faces.h), [view_faces.c](../src/view_faces.c), [view_faces_actions.c](../src/view_faces_actions.c); [app_commands.c](../src/app_commands.c); [app.c](../src/app.c); [app_toolbar.c](../src/app_toolbar.c) |
 | A named person's page leading to their years: Their years and the person shown | `DF_CMD_FACE_PERSON_YEARS` in [app_commands.c](../src/app_commands.c), offered by [view_faces.c](../src/view_faces.c); [view_faces.h](../src/view_faces.h); Explore scoped to them in [view_explore.h](../src/view_explore.h), and back to their page through [model.h](../src/model.h) |
+| The order of a person's page | `sort_person_cells` and `rank_similar_faces` in [view_faces.c](../src/view_faces.c); `df_face_order` in [view_faces.h](../src/view_faces.h) |
 | The faces listed below the item shown, their buttons and pictures | `sync_item_faces` and `press_face_button` in [view_items.c](../src/view_items.c); `df_place_picture_face` and `df_cut_face_tiles` in [view_faces_actions.c](../src/view_faces_actions.c) |
 | Faces on a picture: Ctrl+F2 and the agent's faces of the item shown | `DF_CMD_FACE_NAME_PICTURE` in [app_commands.c](../src/app_commands.c); `df_only_face_on_picture` and `df_name_picture_face` in [view_faces_actions.c](../src/view_faces_actions.c); `df_faces_on_picture` in [model_faces_search.c](../src/model_faces_search.c); `df_display_state_can_place_faces` in [model_display.c](../src/model_display.c); [app_mcp_faces.c](../src/app_mcp_faces.c) |
 | A video opened at a face, and where a search's faces are seen in a video | [view_faces.c](../src/view_faces.c); `pending_media_start` in [model.h](../src/model.h), taken up by [model_selection.c](../src/model_selection.c) and [model.c](../src/model.c); `df_face_spans_found` in [model_search.c](../src/model_search.c), given to the agent by [app_mcp_ui.c](../src/app_mcp_ui.c) |
