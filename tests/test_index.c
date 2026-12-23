@@ -1300,6 +1300,7 @@ static void should_move_last_played_times_with_their_videos(dd_test* t)
 
 	const dd_string own = df_intern(combine_path(root, df_cs(DF_PLAYED_FILE_NAME), room));
 	const char* later = "Diffractor last played 9\nunknown\n";
+	DD_EXPECT_OK(t, sys_path_delete(own, NULL)); /* Windows opens no hidden file to write it over */
 	DD_EXPECT(t, df_test_write_file(own, dd_view_of(later, strlen(later))));
 	DD_EXPECT_STATUS(t, DD_UNSUPPORTED, df_played_record(a, 400));
 	df_array bytes;
