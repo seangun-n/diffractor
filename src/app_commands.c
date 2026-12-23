@@ -4032,7 +4032,10 @@ bool df_commands_run(df_command id, uint64_t item)
 	case DF_CMD_MENU_PLAYBACK: return item == 0 || df_commands_run_dynamic(DF_DYN_MENU_PLAYBACK, item);
 
 	case DF_CMD_OPTION_HIGHLIGHT_LARGE_ITEMS: setting_toggle(&st->highlight_large_items); return true;
-	case DF_CMD_OPTION_SCALE_UP: setting_toggle(&st->scale_up); return true;
+	case DF_CMD_OPTION_SCALE_UP:
+		setting_toggle(&st->scale_up);
+		df_frame_invalidate_view(DF_VIEW_INVALID_MEDIA_ELEMENTS);
+		return true;
 	case DF_CMD_OPTION_SHOW_ROTATED: setting_toggle(&st->show_rotated); return true;
 	case DF_CMD_OPTION_TOGGLE_DETAILS: toggle_details_invoke(s); return true;
 	case DF_CMD_OPTION_TOGGLE_ITEM_SIZE:
@@ -4120,15 +4123,7 @@ bool df_commands_run(df_command id, uint64_t item)
 		return true;
 	}
 
-	case DF_CMD_REFRESH:
-	{
-		const df_view_ops* ops = df_frame_view_ops(s->view_mode);
-		if (ops != NULL && ops->reload != NULL)
-		{
-			ops->reload(s);
-		}
-		return true;
-	}
+	case DF_CMD_REFRESH: df_frame_reload(); return true;
 
 	case DF_CMD_REPEAT_TOGGLE:
 		if (st->repeat == DF_REPEAT_ALL) st->repeat = DF_REPEAT_ONE;
@@ -4166,21 +4161,13 @@ bool df_commands_run(df_command id, uint64_t item)
 
 	case DF_CMD_SLIDESHOW: df_view_state_toggle_slideshow(s); return true;
 
-	case DF_CMD_SORT_DATE_CREATED:
-		df_view_state_set_group_order(s, false, 0, true, DF_SORT_BY_DATE_CREATED);
-		return true;
-	case DF_CMD_SORT_DATE_ORIGINAL:
-		df_view_state_set_group_order(s, false, 0, true, DF_SORT_BY_DATE_ORIGINAL);
-		return true;
-	case DF_CMD_SORT_DATE_MODIFIED:
-		df_view_state_set_group_order(s, false, 0, true, DF_SORT_BY_DATE_MODIFIED);
-		return true;
-	case DF_CMD_SORT_LAST_PLAYED:
-		df_view_state_set_group_order(s, false, 0, true, DF_SORT_BY_LAST_PLAYED);
-		return true;
-	case DF_CMD_SORT_DEF: df_view_state_set_group_order(s, false, 0, true, DF_SORT_BY_DEF); return true;
-	case DF_CMD_SORT_NAME: df_view_state_set_group_order(s, false, 0, true, DF_SORT_BY_NAME); return true;
-	case DF_CMD_SORT_SIZE: df_view_state_set_group_order(s, false, 0, true, DF_SORT_BY_SIZE); return true;
+	case DF_CMD_SORT_DATE_CREATED: df_view_state_choose_sort(s, DF_SORT_BY_DATE_CREATED); return true;
+	case DF_CMD_SORT_DATE_ORIGINAL: df_view_state_choose_sort(s, DF_SORT_BY_DATE_ORIGINAL); return true;
+	case DF_CMD_SORT_DATE_MODIFIED: df_view_state_choose_sort(s, DF_SORT_BY_DATE_MODIFIED); return true;
+	case DF_CMD_SORT_LAST_PLAYED: df_view_state_choose_sort(s, DF_SORT_BY_LAST_PLAYED); return true;
+	case DF_CMD_SORT_DEF: df_view_state_choose_sort(s, DF_SORT_BY_DEF); return true;
+	case DF_CMD_SORT_NAME: df_view_state_choose_sort(s, DF_SORT_BY_NAME); return true;
+	case DF_CMD_SORT_SIZE: df_view_state_choose_sort(s, DF_SORT_BY_SIZE); return true;
 
 	case DF_CMD_SORT_DATES_DESCENDING: setting_toggle(&st->sort_dates_descending); return true;
 	case DF_CMD_SORT_DATES_ASCENDING:

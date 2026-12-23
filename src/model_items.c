@@ -3628,7 +3628,11 @@ static item_sort_kind choose_sort_kind(df_group_by group_mode, df_sort_by sort_o
 	case DF_GROUP_BY_ASPECT_RATIO:
 	case DF_GROUP_BY_RELATED: break;
 	}
-	return group_by_dups ? SORT_KIND_DUP_GROUP : SORT_KIND_NAME_ASC;
+	if (group_by_dups)
+	{
+		return SORT_KIND_DUP_GROUP;
+	}
+	return df_setting()->sort_names_descending ? SORT_KIND_NAME_DESC : SORT_KIND_NAME_ASC;
 }
 
 dd_status df_item_group_sort(df_listing* listing, size_t group_index, df_group_by group_mode, df_sort_by sort_order,

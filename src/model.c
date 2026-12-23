@@ -3420,6 +3420,61 @@ void df_view_state_set_group_order(df_view_state* self, bool has_group, df_group
 	}
 }
 
+/* Purpose: the setting that holds a sort's direction, or NULL for an order that has none: an album's running order, a
+   related search's and a shuffle's. */
+static bool* sort_direction(df_group_by group, df_sort_by order)
+{
+	df_settings* const st = df_setting();
+	if (group == DF_GROUP_BY_SHUFFLE || group == DF_GROUP_BY_RELATED)
+	{
+		return NULL;
+	}
+	switch (order)
+	{
+	case DF_SORT_BY_NAME: return &st->sort_names_descending;
+	case DF_SORT_BY_SIZE: return &st->sort_sizes_ascending;
+	case DF_SORT_BY_DATE_CREATED:
+	case DF_SORT_BY_DATE_MODIFIED:
+	case DF_SORT_BY_DATE_ORIGINAL:
+	case DF_SORT_BY_LAST_PLAYED: return &st->sort_dates_descending;
+	case DF_SORT_BY_DEF: break;
+	}
+	if (group == DF_GROUP_BY_SIZE)
+	{
+		return &st->sort_sizes_ascending;
+	}
+	if (group == DF_GROUP_BY_YEAR || df_is_date_group_order(group))
+	{
+		return &st->sort_dates_descending;
+	}
+	if (group == DF_GROUP_BY_ALBUM_SHOW || group == DF_GROUP_BY_ARTIST || group == DF_GROUP_BY_GENRE ||
+	    group == DF_GROUP_BY_RESOLUTION)
+	{
+		return NULL;
+	}
+	return &st->sort_names_descending;
+}
+
+void df_view_state_choose_sort(df_view_state* self, df_sort_by order)
+{
+	bool sorted_by_column = false;
+	for (size_t i = 0; i < self->detail_choices.count; ++i)
+	{
+		const df_detail_choice_entry* e = (const df_detail_choice_entry*)df_array_at(&self->detail_choices, i);
+		sorted_by_column |= e->choice.sort_column >= 0;
+	}
+	bool* const direction = sort_direction(self->group_order, order);
+	if (self->sort_order == order && !sorted_by_column && direction != NULL)
+	{
+		*direction = !*direction;
+		++self->group_title_generation;
+		df_frame_invalidate_view(DF_VIEW_INVALID_VIEW_LAYOUT | DF_VIEW_INVALID_GROUP_LAYOUT |
+		                         DF_VIEW_INVALID_COMMAND_STATE | DF_VIEW_INVALID_APP_LAYOUT);
+		return;
+	}
+	df_view_state_set_group_order(self, false, 0, true, order);
+}
+
 static size_t find_detail_choice_index(const df_view_state* self, const df_group_key* key, df_group_by grouping)
 {
 	for (size_t i = 0; i < self->detail_choices.count; ++i)

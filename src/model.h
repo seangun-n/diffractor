@@ -900,6 +900,8 @@ void df_view_state_change_audio_device(const df_view_state* self, dd_string id);
 void df_view_state_toggle_group_order(df_view_state* self);
 void df_view_state_set_group_order(df_view_state* self, bool has_group, df_group_by group, bool has_order,
                                    df_sort_by order);
+/* The user chose a sort: one that is not in use is put in use, and the one in use is reversed. */
+void df_view_state_choose_sort(df_view_state* self, df_sort_by order);
 void df_view_state_sort_detail_group(df_view_state* self, const df_group_key* key, df_detail_column column,
                                      bool first_ascending);
 bool df_view_state_take_items_scroll_hold(df_view_state* self);
