@@ -570,6 +570,11 @@ static void should_invoke_link_commands_and_selection_shortcuts(dd_test* t)
 
 	df_expect_bool_eq(t, true, df_frame_test_link_click(), "a command link can be clicked", __FILE__, __LINE__);
 
+	(void)df_frame_take_invalid_view();
+	df_expect_bool_eq(t, true, df_commands_run(DF_CMD_REFRESH, 0), "Refresh is taken", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, (df_frame_take_invalid_view() & DF_VIEW_INVALID_REFRESH_ITEMS) != 0,
+	                  "and lists the folder again", __FILE__, __LINE__);
+
 	df_setting()->sidebar.show_favorite_tags_only = true;
 	(void)df_frame_take_invalid_view();
 	df_commands_run(DF_CMD_VIEW_FAVORITE_TAGS, 0);
@@ -1998,7 +2003,10 @@ static void should_save_whether_a_collection_folder_takes_its_subfolders(dd_test
 	df_expect_bool_eq(t, true, df_view_options_has_changes(), "taking a folder without its subfolders is a change",
 	                  __FILE__, __LINE__);
 
+	df_view_test_clear_invalidated();
 	df_view_options_save();
+	df_expect_bool_eq(t, true, df_view_test_was_invalidated(DF_VIEW_INVALID_INDEX),
+	                  "saving a changed collection walks it", __FILE__, __LINE__);
 	char expected_both[DF_PATH_CAP * 2];
 	(void)snprintf(expected_both, sizeof expected_both, "%.*s\n%.*s", (int)photos.len, (const char*)photos.p,
 	               (int)scans.len, (const char*)scans.p);
@@ -4113,7 +4121,16 @@ static void should_edit_the_sidebar_in_options(dd_test* t)
 		df_view_options_set_favorite_searches_for_test(dd_string_make((const uint8_t*)edited_buf, (size_t)n));
 	}
 	df_expect_bool_eq(t, true, df_view_options_has_changes(), "a favourite is a change", __FILE__, __LINE__);
+	df_view_test_clear_invalidated();
 	df_view_options_save();
+	df_expect_bool_eq(t, true, df_view_test_was_invalidated(DF_VIEW_INVALID_SIDEBAR),
+	                  "Save shows the sidebar as it was changed", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, df_view_test_was_invalidated(DF_VIEW_INVALID_APP_LAYOUT),
+	                  "and lays the window out again", __FILE__, __LINE__);
+	df_expect_bool_eq(t, false,
+	                  df_view_test_was_invalidated(DF_VIEW_INVALID_INDEX) ||
+	                      df_view_test_was_invalidated(DF_VIEW_INVALID_INDEX_REBUILD),
+	                  "without walking a collection that did not change", __FILE__, __LINE__);
 
 	const df_favorite_search expected[5] = {
 		{DD_STR("Last 7 days"), DD_STR("age: 7"), false},

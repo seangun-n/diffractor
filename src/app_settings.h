@@ -523,6 +523,8 @@ dd_status df_split_collection_folders(dd_string text, dd_slice_string parts, siz
 /* docs/product.md#selection-and-viewing: what On this day leaves out, as the settings hold it - the folders and the
    people, one a line, each trimmed, the empty lines dropped. */
 dd_status df_on_this_day_exclusions_of(const df_settings* s, df_on_this_day_exclusions* out);
+/* Has the searches On this day makes leave out what the settings say. */
+void df_settings_apply_on_this_day(const df_settings* s);
 
 /* The collection roots the settings name, includes and excludes alike. Defined with the index
    workers that start from it; the Movie command line reads the same roots to search the collection. */

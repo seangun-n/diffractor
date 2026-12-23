@@ -994,24 +994,7 @@ void df_settings_read(void)
 	sys_settings_get_bool(store, root, s_stop_at_ends, &s->stop_at_ends);
 	read_text(store, root, s_on_this_day_folders, s->on_this_day_folders, sizeof s->on_this_day_folders);
 	read_text(store, root, s_on_this_day_people, s->on_this_day_people, sizeof s->on_this_day_people);
-	{
-		df_array folders_arr;
-		df_array people_arr;
-		df_array_init(&folders_arr, sizeof(dd_string));
-		df_array_init(&people_arr, sizeof(dd_string));
-		const dd_string folders_text = df_text_of(
-			dd_view_u8_make((const uint8_t*)s->on_this_day_folders, sizeof s->on_this_day_folders));
-		const dd_string people_text = df_text_of(
-			dd_view_u8_make((const uint8_t*)s->on_this_day_people, sizeof s->on_this_day_people));
-		if (add_trimmed_lines(folders_text, &folders_arr) == DD_OK &&
-		    add_trimmed_lines(people_text, &people_arr) == DD_OK)
-		{
-			df_set_on_this_day_exclusions((dd_view_string){(const dd_string*)folders_arr.p, folders_arr.count},
-			                              (dd_view_string){(const dd_string*)people_arr.p, people_arr.count});
-		}
-		df_array_free(&folders_arr);
-		df_array_free(&people_arr);
-	}
+	df_settings_apply_on_this_day(s);
 	sys_settings_get_bool(store, root, s_sort_names_descending, &s->sort_names_descending);
 	sys_settings_get_bool(store, root, s_sort_sizes_ascending, &s->sort_sizes_ascending);
 	sys_settings_get_bool(store, root, g_show_navigation_bar, &s->show_sidebar);
@@ -1626,6 +1609,25 @@ static dd_status add_trimmed_lines(dd_string text, df_array* out_strings)
 		start = end + 1;
 	}
 	return DD_OK;
+}
+
+void df_settings_apply_on_this_day(const df_settings* s)
+{
+	df_array folders_arr;
+	df_array people_arr;
+	df_array_init(&folders_arr, sizeof(dd_string));
+	df_array_init(&people_arr, sizeof(dd_string));
+	const dd_string folders_text = df_text_of(
+		dd_view_u8_make((const uint8_t*)s->on_this_day_folders, sizeof s->on_this_day_folders));
+	const dd_string people_text = df_text_of(
+		dd_view_u8_make((const uint8_t*)s->on_this_day_people, sizeof s->on_this_day_people));
+	if (add_trimmed_lines(folders_text, &folders_arr) == DD_OK && add_trimmed_lines(people_text, &people_arr) == DD_OK)
+	{
+		df_set_on_this_day_exclusions((dd_view_string){(const dd_string*)folders_arr.p, folders_arr.count},
+		                              (dd_view_string){(const dd_string*)people_arr.p, people_arr.count});
+	}
+	df_array_free(&folders_arr);
+	df_array_free(&people_arr);
 }
 
 dd_status df_on_this_day_exclusions_of(const df_settings* s, df_on_this_day_exclusions* out)

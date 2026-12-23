@@ -1364,6 +1364,15 @@ static bool cstr_eq(const char* a, const char* b)
 	return strcmp(a, b) == 0;
 }
 
+/* What the buffers hold after their text does not count. */
+static bool collection_eq(const df_settings_index* a, const df_settings_index* b)
+{
+	return a->pictures == b->pictures && a->video == b->video && a->music == b->music && a->drop_box == b->drop_box &&
+	       a->onedrive_pictures == b->onedrive_pictures && a->onedrive_video == b->onedrive_video &&
+	       a->onedrive_music == b->onedrive_music && cstr_eq(a->more_folders, b->more_folders) &&
+	       cstr_eq(a->library_types, b->library_types) && cstr_eq(a->without_subfolders, b->without_subfolders);
+}
+
 static bool favorite_searches_eq(const df_array* a, const df_array* b)
 {
 	if (a->count != b->count)
@@ -1533,7 +1542,7 @@ bool df_edited_options_differ(const df_settings* a, const df_settings* b)
 		return true;
 	}
 
-	if (memcmp(&a->collection, &b->collection, sizeof(df_settings_index)) != 0 || a->read_nfo != b->read_nfo)
+	if (!collection_eq(&a->collection, &b->collection) || a->read_nfo != b->read_nfo)
 	{
 		return true;
 	}
@@ -1941,7 +1950,8 @@ void df_view_options_save(void)
 	build_stored_form(edited, df_alloc());
 	df_settings* cur = df_setting();
 
-	const bool collection_changed = memcmp(&edited->collection, &cur->collection, sizeof(df_settings_index)) != 0;
+	/* Against the page as it opened: it writes the automatic kinds out, which the settings may leave unsaid. */
+	const bool collection_changed = !collection_eq(&edited->collection, &state.opened.collection);
 	const bool language_changed = strcmp(edited->language, cur->language) != 0;
 	const bool sound_device_changed = strcmp(edited->sound_device, cur->sound_device) != 0;
 	const bool read_nfo_changed = edited->read_nfo != cur->read_nfo;
@@ -1961,17 +1971,20 @@ void df_view_options_save(void)
 	}
 	if (on_this_day_changed)
 	{
+		df_settings_apply_on_this_day(cur);
 		df_view_state_forget_on_this_day(vs);
 	}
 
-	uint32_t invalid = DF_VIEW_INVALID_REFRESH_ITEMS | DF_VIEW_INVALID_MEDIA_ELEMENTS | DF_VIEW_INVALID_OPTIONS_SAVE;
+	/* The sidebar, the bars, the fonts and the list all follow the options. Only a change to the collection walks it
+	   again, and an .nfo is read as a video is scanned, so a change to whether they are has it read again. */
+	uint32_t invalid = DF_VIEW_INVALID_OPTIONS | DF_VIEW_INVALID_MEDIA_ELEMENTS;
 	if (collection_changed)
 	{
-		invalid |= DF_VIEW_INVALID_INDEX_SUMMARY;
+		invalid |= DF_VIEW_INVALID_INDEX;
 	}
 	if (read_nfo_changed)
 	{
-		invalid |= DF_VIEW_INVALID_INDEX_SUMMARY;
+		invalid |= DF_VIEW_INVALID_INDEX_REBUILD;
 	}
 	df_frame_invalidate_view(invalid);
 
@@ -1983,7 +1996,7 @@ void df_view_options_save(void)
 	}
 	if (language_changed)
 	{
-		(void)df_text_set_language(dd_string_cstr(cur->language), NULL);
+		df_frame_select_language(dd_string_cstr(edited->language));
 	}
 }
 
