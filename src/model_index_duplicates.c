@@ -307,6 +307,20 @@ typedef struct phash_result_rec
 	bool persist;
 } phash_result_rec;
 
+/* Publishes a folder's duplicate changes and empties the array. Returns whether the index changed. */
+static bool publish_duplicate_changes(struct df_index_state* self, dd_string folder_path, df_array* changes)
+{
+	if (changes->count == 0 || df_app_is_closing())
+	{
+		return false;
+	}
+	const bool changed = df_index_state_apply_duplicate_changes(self, folder_path,
+	                                                            (const df_file_duplicate_change*)changes->p,
+	                                                            changes->count);
+	df_array_clear(changes);
+	return changed;
+}
+
 static void update_predictions_work(struct df_index_state* self, const df_array* folders, df_array* files,
                                     df_array* dups)
 {
@@ -521,15 +535,38 @@ static void update_predictions_work(struct df_index_state* self, const df_array*
 	df_hash_init(&exact_groups);
 	assign_group_ids(file_count, parents, file_arr, true, &exact_counts, &exact_groups);
 
+	/* A folder's files come together, and its changes are published together: each publication copies the folder under
+	   the lock every other reader of the index needs, so one for each file held them all up for many seconds. */
+	df_array folder_changes;
+	df_array_init(&folder_changes, sizeof(df_file_duplicate_change));
 	for (size_t i = 0; i < file_count; ++i)
 	{
+		if (i > 0 && file_arr[i].folder != file_arr[i - 1u].folder)
+		{
+			(void)publish_duplicate_changes(self, file_arr[i - 1u].folder_path, &folder_changes);
+		}
 		const uint64_t rkey = (uint64_t)uf_find_root(parents, i) + 1u;
 		uint64_t grp64 = 0;
 		const uint32_t group = df_hash_get(&exact_groups, rkey, &grp64) ? (uint32_t)grp64 : 0u;
 		if (file_arr[i].file->exact_duplicate_group != group)
 		{
-			(void)df_index_state_set_exact_duplicate_group(self, file_arr[i].full_path, group);
+			df_file_duplicate_change* change = (df_file_duplicate_change*)df_array_push(&folder_changes);
+			if (change != NULL)
+			{
+				memset(change, 0, sizeof *change);
+				change->name = file_arr[i].file->name;
+				change->is_exact_group = true;
+				change->exact_group = group;
+			}
+			else
+			{
+				(void)df_index_state_set_exact_duplicate_group(self, file_arr[i].full_path, group);
+			}
 		}
+	}
+	if (file_count > 0)
+	{
+		(void)publish_duplicate_changes(self, file_arr[file_count - 1u].folder_path, &folder_changes);
 	}
 	df_hash_free(&exact_counts);
 	df_hash_free(&exact_groups);
@@ -899,11 +936,16 @@ static void update_predictions_work(struct df_index_state* self, const df_array*
 	assign_group_ids(file_count, parents, file_arr, false, &component_counts, &component_groups);
 
 	bool duplicates_changed = false;
+	df_array_clear(&folder_changes);
 	for (size_t i = 0; i < file_count; ++i)
 	{
 		if (df_app_is_closing())
 		{
 			break;
+		}
+		if (i > 0 && file_arr[i].folder != file_arr[i - 1u].folder)
+		{
+			duplicates_changed |= publish_duplicate_changes(self, file_arr[i - 1u].folder_path, &folder_changes);
 		}
 		const uint64_t rkey = (uint64_t)uf_find_root(parents, i) + 1u;
 		uint64_t cnt64 = 0;
@@ -921,12 +963,24 @@ static void update_predictions_work(struct df_index_state* self, const df_array*
 
 		if (!df_duplicate_info_eq(file_arr[i].file->duplicates, dup_info))
 		{
-			if (df_index_state_set_duplicate_info(self, file_arr[i].full_path, dup_info))
+			df_file_duplicate_change* change = (df_file_duplicate_change*)df_array_push(&folder_changes);
+			if (change != NULL)
+			{
+				memset(change, 0, sizeof *change);
+				change->name = file_arr[i].file->name;
+				change->info = dup_info;
+			}
+			else if (df_index_state_set_duplicate_info(self, file_arr[i].full_path, dup_info))
 			{
 				duplicates_changed = true;
 			}
 		}
 	}
+	if (file_count > 0)
+	{
+		duplicates_changed |= publish_duplicate_changes(self, file_arr[file_count - 1u].folder_path, &folder_changes);
+	}
+	df_array_free(&folder_changes);
 
 	self->stats.indexed_dup_folder_count = (int32_t)component_groups.count;
 	self->stats.indexed_crc_count = indexed_crc_count;

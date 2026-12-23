@@ -482,7 +482,9 @@ The index is built by workers and read through published blocks; what the user d
 - **The summary** - folder sets, histograms, the metadata summary, the folder list - is made by debounced passes on
   the index-compute strand. Each request raises `summary_generation` and posts a pass; a pass a newer request
   overtakes stops, and a finished pass swaps its parts in under `summary_rw`, raises `SIDEBAR_COUNTS` and queues the
-  search index.
+  search index. A folder whose only change is when its videos were last played, or where they stopped, asks for none.
+  The pass that finds copies publishes a folder once for all its files, as each publication copies the folder under the
+  lock its readers wait for.
 - **The search index** is built on `INDEX_SEARCH_SINGLE` without the index's locks, and `publish_search_index` swaps
   it in under `summary_rw` and raises `SIDEBAR_COUNTS`. It records the `search_revision` of each folder and the
   `location_version`, `format_signature` and `date_day` the snapshot is built from. A search scans any folder that

@@ -723,6 +723,8 @@ typedef struct df_validate_folder_result
 	bool was_updated;
 	bool enumeration_failed;
 	bool deferred;
+	bool
+		only_played; /* was_updated, by nothing but when its videos were last played: no summary or set of copies moved */
 } df_validate_folder_result;
 
 /* ---- df_index_state ------------------------------------------------------------------------------------------ */
@@ -1142,6 +1144,19 @@ dd_status df_index_state_all_folders(df_index_state* self, df_array* out_folders
 const df_index_folder* df_index_state_find_folder(df_index_state* self, dd_string path);
 bool df_index_state_set_exact_duplicate_group(df_index_state* self, dd_string path, uint32_t group);
 bool df_index_state_set_duplicate_info(df_index_state* self, dd_string path, df_duplicate_info info);
+
+/* What a file of a folder, by name, is to have: its duplicate info, or its set of exact copies. */
+typedef struct df_file_duplicate_change
+{
+	dd_string name;      /* interned */
+	bool is_exact_group; /* exact_group is set, and info left alone; else the other way about */
+	uint32_t exact_group;
+	df_duplicate_info info;
+} df_file_duplicate_change;
+
+/* As the two above, for count files of one folder, published as one new block. */
+bool df_index_state_apply_duplicate_changes(df_index_state* self, dd_string folder_path,
+                                            const df_file_duplicate_change* changes, size_t count);
 bool df_index_state_scan_io_start(df_index_state* self);
 void df_index_state_scan_io_end(df_index_state* self);
 

@@ -2620,7 +2620,7 @@ bool df_index_state_scan_folder_path(df_index_state* self, dd_string folder_path
 	(void)update_folder_membership(self, folder_path, true, mark_is_indexed, false, false);
 	df_index_state_scan_folder(self, folder_path, node.folder);
 
-	if (mark_is_indexed && node.was_updated)
+	if (mark_is_indexed && node.was_updated && !node.only_played)
 	{
 		df_index_state_invalidate_view(self, DF_VIEW_INVALID_INDEX_SUMMARY);
 	}
@@ -4455,6 +4455,35 @@ static void validate_changed_msg_release(void* block)
 	dd_free(df_alloc(), msg, sizeof *msg);
 }
 
+/* Whether two blocks of a folder differ in nothing but when its videos were last played and where they stopped. Writing
+   the times is itself reported as a change to the folder, and neither moves the summary or a set of copies. */
+static bool only_playback_differs(const df_index_folder* before, const df_index_folder* after)
+{
+	if (before == NULL || before->file_count != after->file_count || before->child_count != after->child_count ||
+	    before->is_in_collection != after->is_in_collection)
+	{
+		return false;
+	}
+	for (size_t i = 0; i < before->child_count; ++i)
+	{
+		if (!dd_string_eq(before->children[i], after->children[i]))
+		{
+			return false;
+		}
+	}
+	for (size_t i = 0; i < before->file_count; ++i)
+	{
+		df_index_file file = before->files[i];
+		file.last_played = after->files[i].last_played;
+		file.metadata.media_position = after->files[i].metadata.media_position;
+		if (memcmp(&file, &after->files[i], sizeof file) != 0) /* unlike padding only asks for a pass too many */
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 static void validate_changed_folders_task(void* block)
 {
 	df_validate_changed_msg* msg = (df_validate_changed_msg*)block;
@@ -4483,7 +4512,8 @@ static void validate_changed_folders_task(void* block)
 		const df_validate_folder_result node = df_index_state_validate_folder(self, rep->path, true, now);
 		const bool updated = node.was_updated || (node.folder != NULL && node.folder != rep->folder);
 		changed = changed || updated;
-		if (updated && node.folder != NULL && node.folder->is_in_collection)
+		if (updated && node.folder != NULL && node.folder->is_in_collection &&
+		    !only_playback_differs(rep->folder, node.folder))
 		{
 			member_changed = true;
 		}
@@ -4593,7 +4623,7 @@ static void deferred_validation_task(dd_view_u8 payload)
 		}
 		const df_validate_folder_result node = df_index_state_validate_folder(self, folder_path, true, now);
 		changed = node.was_updated;
-		if (changed && node.folder != NULL && node.folder->is_in_collection)
+		if (changed && !node.only_played && node.folder != NULL && node.folder->is_in_collection)
 		{
 			df_index_state_invalidate_view(self, DF_VIEW_INVALID_INDEX_SUMMARY);
 		}

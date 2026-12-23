@@ -4059,7 +4059,7 @@ df_validate_folder_result df_index_state_validate_folder(df_index_state* self, d
 	if (!refresh_from_file_system && existing_folder != NULL)
 	{
 		df_index_state_add_distinct_other_folders(self, (dd_view_string){&folder_path, 1});
-		return (df_validate_folder_result){existing_folder, false, false, false};
+		return (df_validate_folder_result){existing_folder, false, false, false, false};
 	}
 
 	dd_arena scratch;
@@ -4092,7 +4092,7 @@ df_validate_folder_result df_index_state_validate_folder(df_index_state* self, d
 		if (!deleted_online)
 		{
 			df_index_state_add_distinct_other_folders(self, (dd_view_string){&folder_path, 1});
-			return (df_validate_folder_result){existing_folder, false, true, false};
+			return (df_validate_folder_result){existing_folder, false, true, false, false};
 		}
 	}
 
@@ -4147,7 +4147,7 @@ df_validate_folder_result df_index_state_validate_folder(df_index_state* self, d
 	df_hash loaded_from_db;
 	df_hash_init(&loaded_from_db);
 
-	df_validate_folder_result final_result = {NULL, false, false, false};
+	df_validate_folder_result final_result = {NULL, false, false, false, false};
 	bool has_final_result = false;
 
 	for (int32_t attempt = 0; attempt < 3; ++attempt)
@@ -4539,10 +4539,8 @@ df_validate_folder_result df_index_state_validate_folder(df_index_state* self, d
 			}
 		}
 
-		if (take_played_times(folder_path, &updated_files))
-		{
-			changes_detected = true;
-		}
+		const bool only_played = take_played_times(folder_path, &updated_files) && !changes_detected;
+		changes_detected = changes_detected || only_played;
 
 		if (!changes_detected)
 		{
@@ -4636,7 +4634,7 @@ df_validate_folder_result df_index_state_validate_folder(df_index_state* self, d
 				df_index_state_queue_deferred_validation(self, folder_path, false);
 			}
 			df_index_state_add_distinct_other_folders(self, (dd_view_string){&folder_path, 1});
-			final_result = (df_validate_folder_result){published, false, false, content_changed};
+			final_result = (df_validate_folder_result){published, false, false, content_changed, false};
 			has_final_result = true;
 			break;
 		}
@@ -4668,7 +4666,7 @@ df_validate_folder_result df_index_state_validate_folder(df_index_state* self, d
 			df_array_free(&writes);
 		}
 
-		final_result = (df_validate_folder_result){published, true, false, false};
+		final_result = (df_validate_folder_result){published, true, false, false, only_played};
 		has_final_result = true;
 		break;
 	}
@@ -4676,7 +4674,7 @@ df_validate_folder_result df_index_state_validate_folder(df_index_state* self, d
 	if (!has_final_result)
 	{
 		df_index_state_add_distinct_other_folders(self, (dd_view_string){&folder_path, 1});
-		final_result = (df_validate_folder_result){df_index_folder_retain(existing_folder), false, false, false};
+		final_result = (df_validate_folder_result){df_index_folder_retain(existing_folder), false, false, false, false};
 	}
 
 	df_index_folder_release(existing_folder);
@@ -5632,6 +5630,57 @@ bool df_index_state_set_duplicate_info(df_index_state* self, dd_string path, df_
 		return false;
 	}
 	return df_index_items_update_file(&self->items, path, set_dup_info_cb, &info, false);
+}
+
+typedef struct dup_changes_ctx
+{
+	const df_file_duplicate_change* changes;
+	size_t count;
+} dup_changes_ctx;
+
+static bool apply_dup_changes_cb(void* ctx, df_index_folder* clone)
+{
+	const dup_changes_ctx* c = (const dup_changes_ctx*)ctx;
+	df_index_file* files = df_index_folder_files_to_fill(clone);
+	bool changed = false;
+	bool infos_changed = false;
+	for (size_t i = 0; i < c->count; ++i)
+	{
+		const df_file_duplicate_change* change = &c->changes[i];
+		const size_t at = df_index_folder_file_index(clone, change->name);
+		if (at == SIZE_MAX)
+		{
+			continue;
+		}
+		if (change->is_exact_group)
+		{
+			changed = changed || files[at].exact_duplicate_group != change->exact_group;
+			files[at].exact_duplicate_group = change->exact_group;
+		}
+		else if (!df_duplicate_info_eq(files[at].duplicates, change->info))
+		{
+			files[at].duplicates = change->info;
+			df_index_file_calc_search_presence(&files[at]);
+			changed = true;
+			infos_changed = true;
+		}
+	}
+	if (infos_changed)
+	{
+		df_index_folder_reset_search_presence(clone);
+	}
+	return changed;
+}
+
+bool df_index_state_apply_duplicate_changes(df_index_state* self, dd_string folder_path,
+                                            const df_file_duplicate_change* changes, size_t count)
+{
+	if (self == NULL || count == 0)
+	{
+		return false;
+	}
+	dup_changes_ctx ctx = {changes, count};
+	return df_index_items_update_folder(&self->items, folder_path, apply_dup_changes_cb, &ctx, false);
 }
 
 bool df_index_state_scan_io_start(df_index_state* self)

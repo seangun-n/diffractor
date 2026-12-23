@@ -1197,6 +1197,136 @@ static int64_t stored_played_time(dd_test* t, dd_string folder, const char* name
 	return played;
 }
 
+// A folder is copied to be changed, under a lock every reader of the index waits for. A pass that finds copies writes
+// a folder once for each thing it found, however many files it changed, not once a file: in a folder of thousands that
+// kept playback and everything else waiting for many seconds.
+static void should_write_a_folder_once_for_the_copies_found_in_it(dd_test* t)
+{
+	enum
+	{
+		COPIES = 8
+	};
+	struct
+	{
+		uint8_t root_buf[DF_PATH_CAP];
+		df_location_cache locations;
+		df_index_state index;
+	}* storage = dd_alloc(t->alloc, sizeof *storage);
+	if (!DD_EXPECT(t, storage != NULL))
+	{
+		return;
+	}
+	uint8_t buf[DF_PATH_CAP];
+	const dd_slice_u8 room = dd_slice_of(buf, sizeof buf);
+	const dd_string root = df_intern(
+		df_test_temps_next_folder(df_cs("copies-once"), dd_slice_of(storage->root_buf, sizeof storage->root_buf)));
+	const dd_string src = df_intern(combine_path(df_intern(df_test_files_folder(room)), df_cs("gizmo.mp4"), room));
+	for (int i = 0; i < COPIES; ++i)
+	{
+		char name[32];
+		(void)snprintf(name, sizeof name, "copy-%d.mp4", i);
+		(void)copy_file_test(src, combine_path(root, df_cs(name), room));
+	}
+	const df_async_mode prev_mode = df_async_mode_now();
+	df_async_set_mode(DF_ASYNC_INLINE);
+	df_location_cache_init(&storage->locations);
+	df_index_state_init(&storage->index, &storage->locations);
+	df_index_roots roots;
+	df_index_roots_init(&roots);
+	(void)df_array_append(&roots.folders, dd_view_of(&root, sizeof root));
+	df_index_state_index_roots(&storage->index, &roots, (dd_view_string){NULL, 0});
+	df_index_state_index_folders(&storage->index, &df_test_cancel, df_test_cancel_gen, true);
+	df_index_state_scan_uncached(&storage->index, &df_test_cancel, df_test_cancel_gen);
+
+	df_index_file f;
+	for (int i = 0; i < COPIES; ++i)
+	{
+		char name[32];
+		(void)snprintf(name, sizeof name, "copy-%d.mp4", i);
+		const dd_string path = df_intern(combine_path(root, df_cs(name), room));
+		if (DD_EXPECT(t, df_index_state_find_item(&storage->index, path, &f)))
+		{
+			df_index_state_save_crc(&storage->index, path, df_index_file_revision_of(&f), 0x12345678u);
+		}
+	}
+
+	const df_index_folder_snapshot before = df_index_items_find_snapshot(&storage->index.items, root);
+	df_index_state_update_predictions(&storage->index);
+	const df_index_folder_snapshot after = df_index_items_find_snapshot(&storage->index.items, root);
+	df_expect_bool_eq(t, true,
+	                  df_index_state_find_item(&storage->index, combine_path(root, df_cs("copy-0.mp4"), room), &f),
+	                  "a copy is indexed", __FILE__, __LINE__);
+	df_expect_u32_eq(t, COPIES, f.duplicates.count, "with every other found", __FILE__, __LINE__);
+	df_expect_u64_eq(t, 2u, after.content_revision - before.content_revision,
+	                 "in one write for the exact copies and one for the copies", __FILE__, __LINE__);
+	df_index_folder_release(before.folder);
+	df_index_folder_release(after.folder);
+
+	df_index_roots_free(&roots);
+	df_index_state_free(&storage->index);
+	df_location_cache_free(&storage->locations);
+	df_async_set_mode(prev_mode);
+	dd_free(t->alloc, storage, sizeof *storage);
+}
+
+// Watching a video to its end lists the folder again for its new time, and that alone: the collection's summary and its
+// copies are what they were, and working them out again over a large collection makes the next video stutter.
+static void should_not_sum_the_collection_again_when_a_video_was_played(dd_test* t)
+{
+	struct
+	{
+		uint8_t root_buf[DF_PATH_CAP];
+		df_location_cache locations;
+		df_index_state index;
+	}* storage = dd_alloc(t->alloc, sizeof *storage);
+	if (!DD_EXPECT(t, storage != NULL))
+	{
+		return;
+	}
+	uint8_t buf[DF_PATH_CAP];
+	const dd_slice_u8 room = dd_slice_of(buf, sizeof buf);
+	const dd_string root = df_intern(
+		df_test_temps_next_folder(df_cs("played-no-summary"),
+	                              dd_slice_of(storage->root_buf, sizeof storage->root_buf)));
+	const dd_string path = df_intern(combine_path(root, df_cs("played.mp4"), room));
+	const dd_string added = df_intern(combine_path(root, df_cs("added.mp4"), room));
+	const dd_string src = df_intern(combine_path(df_intern(df_test_files_folder(room)), df_cs("gizmo.mp4"), room));
+	(void)copy_file_test(src, path);
+
+	const df_async_mode prev_mode = df_async_mode_now();
+	df_async_set_mode(DF_ASYNC_INLINE);
+	df_location_cache_init(&storage->locations);
+	df_index_state_init(&storage->index, &storage->locations);
+	df_index_roots roots;
+	df_index_roots_init(&roots);
+	(void)df_array_append(&roots.folders, dd_view_of(&root, sizeof root));
+	df_index_state_index_roots(&storage->index, &roots, (dd_view_string){NULL, 0});
+	df_index_state_index_folders(&storage->index, &df_test_cancel, df_test_cancel_gen, true);
+	df_index_state_scan_uncached(&storage->index, &df_test_cancel, df_test_cancel_gen);
+
+	/* Another program's index wrote the time, so the folder is read for it. */
+	DD_EXPECT_OK(t, df_played_record(path, sys_utc_now()));
+	df_view_test_clear_invalidated();
+	df_index_state_queue_validate_changed_folders(&storage->index, (dd_view_string){&root, 1});
+	df_expect_bool_eq(t, true, last_played_of(&storage->index, path) > 0, "the time is read", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, df_view_test_was_invalidated(DF_VIEW_INVALID_REFRESH_ITEMS), "and the list shows it",
+	                  __FILE__, __LINE__);
+	df_expect_bool_eq(t, false, df_view_test_was_invalidated(DF_VIEW_INVALID_INDEX_SUMMARY),
+	                  "with nothing summed again", __FILE__, __LINE__);
+
+	(void)copy_file_test(src, added);
+	df_view_test_clear_invalidated();
+	df_index_state_queue_validate_changed_folders(&storage->index, (dd_view_string){&root, 1});
+	df_expect_bool_eq(t, true, df_view_test_was_invalidated(DF_VIEW_INVALID_INDEX_SUMMARY),
+	                  "a video added is still summed", __FILE__, __LINE__);
+
+	df_index_roots_free(&roots);
+	df_index_state_free(&storage->index);
+	df_location_cache_free(&storage->locations);
+	df_async_set_mode(prev_mode);
+	dd_free(t->alloc, storage, sizeof *storage);
+}
+
 // When a video was last played is kept in a hidden file in its own folder, so the time goes wherever the folder goes
 // and an index that never saw the video play reads it there. The video's own file is not touched, so its date
 // modified stays, and the hidden file is never an item, with hidden files shown or not.
@@ -7037,6 +7167,9 @@ static const dd_test_case cases[] = {
 	{"Should store item properties", should_store_item_properties},
 	// Concurrency review #11 - a rescan wrote the position loaded at startup over a saved one.
 	{"Should hold a saved playback position in the index", should_hold_a_saved_playback_position_in_the_index},
+	{"Should write a folder once for the copies found in it", should_write_a_folder_once_for_the_copies_found_in_it},
+	{"Should not sum the collection again when a video was played",
+     should_not_sum_the_collection_again_when_a_video_was_played},
 	{"Should keep when a video was last played in its folder", should_keep_when_a_video_was_last_played_in_its_folder},
 	{"Should move last played times with their videos", should_move_last_played_times_with_their_videos},
 	{"Should keep a SID tune's measured length in the index", should_keep_a_sid_tunes_measured_length_in_the_index},
