@@ -2981,11 +2981,7 @@ void df_view_state_open_item(df_view_state* self, uint64_t item_key)
 		(void)df_search_add_selector(&s, &sel);
 		(void)df_view_state_open(self, &s, (dd_view_string){NULL, 0});
 	}
-	else if (df_file_type_is_media(item->ft))
-	{
-		df_view_state_set_view_mode(self, DF_VIEW_TYPE_MEDIA);
-	}
-	else
+	else if (!df_file_type_is_media(item->ft)) /* the view shows media itself, in full screen */
 	{
 		char pbuf[DF_PATH_CAP];
 		const dd_string path = df_item_path(item, dd_slice_of(pbuf, sizeof pbuf));

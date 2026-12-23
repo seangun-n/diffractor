@@ -261,7 +261,9 @@ result refresh is in flight.
 
 Name sorts from A to Z and size largest first unless Show names from Z to A or Show smallest items first
 is ticked, in the grouping menu or Options: each sort keeps its own direction, as dates keep theirs in
-Show newest items first. A direction orders the items within each group, the groups keeping their order,
+Show newest items first. Choosing the sort already in use again reverses its direction, last played and Default
+included. Default takes the direction of what it sorts by - dates, sizes or, for most groupings, names - and an album,
+artist, genre or resolution grouping, which has an order of its own, is not reversed. A direction orders the items within each group, the groups keeping their order,
 and a related search and a shuffle keep their own. Size groups, and the items in them, follow the size
 direction, as date and year groups follow the date direction. The end of the listing offers the other
 direction of the sort chosen, the date direction where the groups are dates or years, and the size
@@ -274,7 +276,8 @@ copy sets of the folder and the folders within it whole; the line waits until th
 read.
 
 Thumbnail rows share a height and preserve each image's aspect; a short trailing row stays short rather
-than cropping images to fill the width. Relayout preserves the focused visible item, or the content
+than cropping images to fill the width. The size slider in the status bar resizes the rows as it moves, and Control with
+the wheel, or a pinch, over them moves the slider. Relayout preserves the focused visible item, or the content
 nearest the viewport centre. Saved playback progress is not drawn over thumbnails; playback resumes from
 it and its transport shows it.
 
@@ -305,7 +308,8 @@ The Sidebar section writes the favorite searches a line each: the title in squar
 or folder in round ones, as `[Christmas](original:dec-25)`. A line of `#` and a space, with words after it or
 none, is a heading; a search or folder written alone is a favorite named after itself.
 
-The page edits a copy. Save options and close commits only what the page edits and returns to Items;
+The page edits a copy. Save options and close commits only what the page edits and returns to Items, where the sidebar,
+the bars and the list show it at once; a changed collection is read again.
 Cancel discards the copy. Close, Escape, closing Diffractor and opening another folder or search discard
 it too when it holds no change - a change put back is none - and otherwise ask: save the changes, close
 without them, or stay. Media playing when the page opened pauses while it shows and resumes after.
@@ -643,7 +647,8 @@ pausing turns it off, so the next file opens paused, and playing turns it on, so
 visible photos, videos and audio from the focused item, holding photos for the configured delay and playing timed media
 to completion, and stops where no eligible item follows; continuing to the next item and Slideshow are separate choices,
 and Repeat decides what happens at a sequence's end. Resume keeps the playback position in the rebuildable index, never
-in the media. Seeking while paused updates the frame, progress bar and elapsed time without resuming playback. The wheel
+in the media. The progress bar is as wide as the
+preview, or as Fullscreen's panel. Seeking while paused updates the frame, progress bar and elapsed time without resuming playback. The wheel
 turned over the scrubber jumps through what plays as , and . do - away from the user on, towards back - in Items and
 over Fullscreen's panel while it shows; a scrubber that cannot seek does not take the wheel. Fullscreen cancels a
 drag when its selection or playback target changes rather than seeking in the replacement. Resting on the scrubber

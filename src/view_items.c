@@ -279,7 +279,8 @@ typedef struct df_description_row
 
 enum
 {
-	DF_GALLERY_DETAIL_COLUMNS = 4
+	DF_GALLERY_DETAIL_COLUMNS = 4,
+	DF_GALLERY_ROW_PADDING = 4 /* DIP a gallery row adds round its thumbnail */
 };
 
 typedef struct df_gallery_detail_band
@@ -565,7 +566,6 @@ static const ui_def items_def[] =
       .children = 5,
       .id = ID_VIDEO_TRANSPORT,
       .gap = 6,
-      .align = UI_ALIGN_CENTRE,
       .flags = UI_HIDDEN,
       .state = offsetof(df_items_view_block, video_transport)},
      {.kind = UI_BUTTON,
@@ -3088,11 +3088,39 @@ static void set_gallery_detail_band(df_gallery_detail_band* band, uint64_t group
 	}
 }
 
+/* Purpose: the tiles' zoom for the thumbnail size chosen. The 100-DIP tile template makes zoom the nominal row height,
+   including the gallery's padding. */
+static float gallery_zoom(void)
+{
+	return (float)df_settings_item_scale_dimension(df_setting()) + (float)DF_GALLERY_ROW_PADDING;
+}
+
+/* Purpose: puts the thumbnail size chosen on the tiles without binding the listing again, so the size slider and the
+   size command show at once. */
+void df_view_items_sync_item_size(void)
+{
+	const float zoom = gallery_zoom();
+	if (state.block.tiles.zoom != zoom)
+	{
+		state.block.tiles.zoom = zoom;
+		ui_update(&state.block.view, ID_ITEMS_TILES);
+	}
+}
+
+/* Purpose: keeps the size a wheel or a pinch over the tiles gave them, which the slider then shows. */
+static void keep_gallery_zoom(double zoom)
+{
+	const int32_t* const snaps = df_item_scale_snaps();
+	const double least = (double)snaps[0];
+	const double most = (double)snaps[DF_ITEM_SCALE_COUNT - 1];
+	const double position = (zoom - DF_GALLERY_ROW_PADDING - least) * DF_ITEM_SCALE_POSITION_MAX / (most - least);
+	df_settings_set_item_scale_position(df_setting(), (int32_t)lround(position));
+	df_frame_invalidate_view(DF_VIEW_INVALID_VIEW_LAYOUT);
+}
+
 static void bind_gallery_listing(df_view_state* s)
 {
-	const int32_t dim = df_settings_item_scale_dimension(df_setting());
-	/* The 100-DIP tile template makes zoom the nominal row height, including the gallery's padding. */
-	state.block.tiles.zoom = (float)dim + 4.0f;
+	state.block.tiles.zoom = gallery_zoom();
 	state.block.tiles.minimap = UI_TILES_MINIMAP_ADAPTIVE;
 
 	ui_binding b = {.fields = items_fields,
@@ -3718,7 +3746,14 @@ void df_view_sync_viewer(ui_viewer_state* v, const struct df_display_state* d, c
 
 	v->compare = df_display_is_comparison(d) ? UI_COMPARE_SIDE : UI_COMPARE_NONE;
 
-	if (df_zoom_view_state_is_fit(zs) || df_zoom_view_state_is_carried_fit(zs))
+	const bool fitted = df_zoom_view_state_is_fit(zs) || df_zoom_view_state_is_carried_fit(zs);
+	if (fitted && fit > 1.0 && v->compare == UI_COMPARE_NONE)
+	{
+		/* Scaled up to fit: the viewer's own Fit stops at a pixel to a pixel. */
+		v->fit = UI_VIEWER_ZOOM;
+		v->zoom = (float)fit;
+	}
+	else if (fitted)
 	{
 		v->fit = UI_VIEWER_FIT;
 		v->zoom = (float)zs->scale;
@@ -3750,6 +3785,26 @@ void df_view_sync_viewer(ui_viewer_state* v, const struct df_display_state* d, c
 	{
 		v->projection = UI_PROJECT_FLAT;
 	}
+}
+
+void df_view_sync_video(ui_video_state* v, const struct df_display_state* d)
+{
+	enum
+	{
+		SCALE_UP = 64, /* a 160 pixel video would still cover any screen */
+		SCALE_UP_LIMIT = 1 << 20
+	};
+	v->frame = df_display_primary_texture(d);
+	v->overlay = true;
+	v->size = df_display_primary_size(d);
+	/* The control asks for its size and fits the frame to what it is given: a larger one of the same shape fills it. */
+	if (df_setting()->scale_up && v->size.width > 0 && v->size.width < SCALE_UP_LIMIT && v->size.height > 0 &&
+	    v->size.height < SCALE_UP_LIMIT)
+	{
+		v->size.width *= SCALE_UP;
+		v->size.height *= SCALE_UP;
+	}
+	v->pending = df_display_is_pending(d) ? 1u : 0u;
 }
 
 bool df_view_zoom_from_viewer(df_zoom_view_state* z, const ui_viewer_state* v)
@@ -6383,6 +6438,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		return df_frame_common_event(view, e, reply);
 
 	case UI_EV_VIEW:
+		if (e->id == ID_ITEMS_TILES)
+		{
+			keep_gallery_zoom(e->in.number);
+			return UI_DONE;
+		}
 		if ((e->id == ID_ZOOM_VIEWER || e->id == ID_MEDIA_VIEWER) && s != NULL && s->display != NULL)
 		{
 			df_display_state* d = s->display;
@@ -6661,10 +6721,7 @@ void df_view_items_video_frame_changed(const df_display_state* d)
 	{
 		return;
 	}
-	state.block.media_video.frame = df_display_primary_texture(d);
-	state.block.media_video.overlay = true;
-	state.block.media_video.size = df_display_primary_size(d);
-	state.block.media_video.pending = df_display_is_pending(d) ? 1u : 0u;
+	df_view_sync_video(&state.block.media_video, d);
 	ui_update(&state.block.view, ID_MEDIA_VIDEO);
 }
 

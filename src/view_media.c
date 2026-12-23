@@ -473,7 +473,7 @@ static const ui_def media_def[] =
       .motion = UI_MOTION_FADE,
       .duration = DF_MEDIA_OVERLAY_FADE_MS,
       .state = offsetof(df_media_view_block, overlay_props)},
-     {.kind = UI_ROW, .children = 4, .gap = 4, .align = UI_ALIGN_CENTRE},
+     {.kind = UI_ROW, .children = 4, .gap = 4},
      {.kind = UI_BUTTON,
       .id = ID_OVERLAY_PLAY_PAUSE,
       .width = 28,
@@ -681,10 +681,7 @@ static inline bool df_display_is_pending(const df_display_state* d)
 
 static void sync_video_frame(ui_view* view, uint32_t id, ui_video_state* video, const df_display_state* d)
 {
-	video->frame = df_display_primary_texture(d);
-	video->overlay = true;
-	video->size = df_display_primary_size(d);
-	video->pending = df_display_is_pending(d) ? 1u : 0u;
+	df_view_sync_video(video, d);
 	ui_update(view, id);
 }
 

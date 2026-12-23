@@ -3445,6 +3445,7 @@ void df_frame_complete_pending_events(void)
 
 		if (pop_invalid_flag(DF_VIEW_INVALID_VIEW_LAYOUT))
 		{
+			df_view_items_sync_item_size();
 			if (ops != NULL && ops->view != NULL)
 			{
 				ui_update_view(ops->view());

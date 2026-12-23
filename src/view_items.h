@@ -70,6 +70,9 @@ df_media_presentation df_classify_media_presentation(const df_view_state* state,
 /* A viewer control's size in its view's pixels, as the viewer lays its pictures out: the model's zoom and each
    picture's decode are worked out in it. UI thread. */
 ld_sizef df_view_viewer_port(const ui_view* view, const ui_control* ctl);
+/* Points video control v at the display's frame, which is shown no larger than its own pixels unless pictures scale up
+   to fit. UI thread. */
+void df_view_sync_video(ui_video_state* v, const struct df_display_state* display);
 /* Points viewer v at the display's pictures, shown at zoom zs - fit is the scale that fits the primary picture to the
    viewer's pixels - and projected through pano, NULL or flat for a picture shown flat. UI thread. */
 void df_view_sync_viewer(ui_viewer_state* v, const struct df_display_state* display, const df_zoom_view_state* zs,
@@ -220,6 +223,8 @@ void df_view_items_test_pointer_release(df_view_state* state, uint64_t key, bool
 bool df_view_items_is_visible(uint64_t item_key);
 void df_view_items_make_visible(uint64_t item_key);
 void df_view_items_sync_selection(const df_view_state* s);
+/* Shows the thumbnail size chosen in the settings on the tiles, if they show another. UI thread. */
+void df_view_items_sync_item_size(void);
 /* A view state about to be freed: the items view stops reading it, drops the window and the marks it made in its
    listing, and forgets the cached tile textures, removing them from its texture table when they are in it. UI
    thread. */

@@ -3947,6 +3947,10 @@ static uint32_t faces_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 							s->pending_media_start.time = (double)sh->frame_ms / 1000.0 + 0.0005;
 							s->pending_media_start.face = sh->face;
 							s->pending_media_start.asked_ms = df_now_ms();
+							if (!s->is_full_screen)
+							{
+								df_frame_toggle_full_screen(); /* the media view is full screen's alone */
+							}
 							df_view_state_set_view_mode(s, DF_VIEW_TYPE_MEDIA);
 						}
 					}

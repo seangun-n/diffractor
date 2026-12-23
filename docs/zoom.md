@@ -9,6 +9,10 @@ Fit shows the whole picture, Fit width matches its width to the viewport, and Fi
 modes follow the window size. An explicit scale and normalized source-space center carry to the next picture.
 If that scale is below the new picture's Fit, it shows fitted without forgetting the explicit scale.
 
+Fit shows a picture smaller than the viewport at its own size, unless Scale up items is on, which enlarges it to fill the
+viewport. A video in the Items preview follows the same choice; in Fullscreen a video always fills the screen.
+A small photo beside the list keeps its own size either way, since the preview takes its height from it.
+
 The zoom ladder has 19 stops from 5% to 1600%, with Fit as an additional stop and the limit when stepping out.
 The Zoom menu offers presets from 25% to 400%. Pointer zoom keeps the source point under the pointer as far as
 the picture's edges allow; keyboard and menu changes anchor at the center of the viewport. Panning stops at the

@@ -1035,6 +1035,64 @@ static void should_keep_each_sorts_own_direction(dd_test* t)
 	dd_free(t->alloc, fixture_scratch, sizeof *fixture_scratch);
 }
 
+// Choosing the sort already in use turns it round, whichever sort it is; a sort that was not in use comes in the
+// direction it was left in, and one that has no direction of its own stays as it is.
+static void should_reverse_a_sort_chosen_again(dd_test* t)
+{
+	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_INLINE);
+	if (!DD_EXPECT(t, fx != NULL))
+	{
+		return;
+	}
+	df_view_state* s = &fx->state;
+	df_settings* st = df_setting();
+	const bool dates = st->sort_dates_descending;
+	const bool names = st->sort_names_descending;
+	const bool sizes = st->sort_sizes_ascending;
+	df_view_state_set_view_mode(s, DF_VIEW_TYPE_ITEMS);
+
+	const struct
+	{
+		df_sort_by order;
+		bool* direction;
+		const char* what;
+	} sorts[] = {
+		{DF_SORT_BY_NAME, &st->sort_names_descending, "name"},
+		{DF_SORT_BY_SIZE, &st->sort_sizes_ascending, "size"},
+		{DF_SORT_BY_DATE_CREATED, &st->sort_dates_descending, "date created"},
+		{DF_SORT_BY_DATE_ORIGINAL, &st->sort_dates_descending, "date taken"},
+		{DF_SORT_BY_DATE_MODIFIED, &st->sort_dates_descending, "date modified"},
+		{DF_SORT_BY_LAST_PLAYED, &st->sort_dates_descending, "last played"},
+		{DF_SORT_BY_DEF, &st->sort_names_descending, "the default, by name"},
+	};
+	df_view_state_set_group_order(s, true, DF_GROUP_BY_FILE_TYPE, true, DF_SORT_BY_DEF);
+	for (size_t i = 0; i < sizeof sorts / sizeof sorts[0]; ++i)
+	{
+		const bool before = *sorts[i].direction;
+		df_view_state_choose_sort(s, sorts[i].order);
+		df_expect_i32_eq(t, (int32_t)sorts[i].order, (int32_t)s->sort_order, sorts[i].what, __FILE__, __LINE__);
+		df_expect_bool_eq(t, before, *sorts[i].direction, "chosen once it keeps its direction", __FILE__, __LINE__);
+		df_view_test_clear_invalidated();
+		df_view_state_choose_sort(s, sorts[i].order);
+		df_expect_bool_eq(t, !before, *sorts[i].direction, "chosen again it is reversed", __FILE__, __LINE__);
+		df_expect_bool_eq(t, true, df_view_test_was_invalidated(DF_VIEW_INVALID_GROUP_LAYOUT), "and listed so",
+		                  __FILE__, __LINE__);
+		df_view_state_choose_sort(s, sorts[i].order);
+		df_expect_bool_eq(t, before, *sorts[i].direction, "and a third time it is back", __FILE__, __LINE__);
+	}
+
+	df_view_state_set_group_order(s, true, DF_GROUP_BY_ALBUM_SHOW, true, DF_SORT_BY_DEF);
+	const bool names_before = st->sort_names_descending;
+	df_view_state_choose_sort(s, DF_SORT_BY_DEF);
+	df_expect_bool_eq(t, names_before, st->sort_names_descending, "an album keeps its running order", __FILE__,
+	                  __LINE__);
+
+	st->sort_dates_descending = dates;
+	st->sort_names_descending = names;
+	st->sort_sizes_ascending = sizes;
+	df_test_fixture_destroy(fx);
+}
+
 // Issue #147 and #113 - grouped by Year, Artist or Genre, items fall under what their files state, the artist else
 // the album's, and those stating none under Unspecified; Year follows the date direction, and a genre naming two
 // links to each.
@@ -5570,7 +5628,7 @@ static void should_keep_single_video_fullscreen_when_controls_fade(dd_test* t)
 				const ui_snapshot_node strip = playback_node(t, st, UI_ROLE_LIST, (dd_string){0});
 				DD_EXPECT(t, frame.id != 0 && frame.x == 0 && frame.y == 0 && frame.width == size.width &&
 				                 frame.height == size.height);
-				DD_EXPECT(t, scrub.id != 0 && scrub.x >= 400 && scrub.width > 40 && scrub.x + scrub.width <= 800);
+				DD_EXPECT(t, scrub.id != 0 && scrub.x >= 400 && scrub.width > 220 && scrub.x + scrub.width <= 800);
 				DD_EXPECT(t, strip.id != 0 && strip.x >= 800 && strip.width >= 365 && strip.width <= 400 &&
 				                 strip.height >= 65 && strip.height <= 100 && strip.y + strip.height >= 700);
 				const ui_snapshot_node initial = playback_node(t, st, UI_ROLE_LIST_ITEM, df_cs("clip.mp4"));
@@ -5750,6 +5808,9 @@ static void should_fit_items_monitors_and_separate_playback_times(dd_test* t)
 				DD_EXPECT(t, monitor.bottom - monitor.top >= wide.height / 2 && monitor.bottom < wide.height);
 			}
 			const ui_snapshot_node longer = expect_playback_times(t, st, 30, 120);
+			/* The bar takes the room the preview has, however wide, rather than a slider's own size in its middle. */
+			const ui_snapshot_node tiles = playback_node(t, st, UI_ROLE_LIST, (dd_string){0});
+			DD_EXPECT(t, tiles.id != 0 && longer.width > 200 && tiles.x - longer.width < 200);
 			ui_window_resize(st->w, narrow, 1.0f);
 			zoom_stage_settle(st, &df_view_items_ops, s);
 			if (!video)
@@ -9307,6 +9368,7 @@ static const dd_test_case view_3_cases[] = {
 	{"Should keep tile aspect when laying out a row", should_keep_tile_aspect_when_laying_out_a_row},
 	{"Should order shows and albums by number", should_order_shows_and_albums_by_number},
 	{"Should keep each sort's own direction", should_keep_each_sorts_own_direction},
+	{"Should reverse a sort chosen again", should_reverse_a_sort_chosen_again},
 	{"Should group by year, artist and genre", should_group_by_year_artist_and_genre},
 	{"Issue #271: Should group by size in the size direction", should_group_by_size_in_the_size_direction},
 	{"Should sort and size a detail group from its headings", should_sort_and_size_a_detail_group_from_its_headings},

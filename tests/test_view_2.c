@@ -8241,6 +8241,52 @@ static void tag_window_test_end(dd_test* t, tag_window_test* tt)
 	df_test_fixture_destroy(tt->fx);
 }
 
+// A double click or Enter opens a clip Fullscreen, and the frame shows Fullscreen as it turns full: opening the clip
+// leaves the view as it is. Put up first, the Fullscreen view in a window that was not full stopped the program.
+static void should_leave_the_view_to_full_screen_when_a_video_is_opened(dd_test* t)
+{
+	tag_window_test tt;
+	if (!tag_window_test_begin(t, &tt, "open-a-video"))
+	{
+		return;
+	}
+	df_view_state* s = &tt.fx->state;
+	df_view_state_open_item(s, df_item_set_at(&s->selected, 0)->key);
+	df_expect_i32_eq(t, (int32_t)DF_VIEW_TYPE_ITEMS, (int32_t)s->view_mode, "no view is changed but by full screen",
+	                 __FILE__, __LINE__);
+	tag_window_test_end(t, &tt);
+}
+
+// The slider at the bottom sizes the tiles as it moves, before the list is made again, and the wheel over the tiles
+// moves the slider.
+static void should_size_the_tiles_as_the_size_slider_moves(dd_test* t)
+{
+	const int32_t position = df_setting()->item_scale_position;
+	const int32_t scale = df_setting()->item_scale;
+	df_settings_set_item_scale_position(df_setting(), 0);
+	tile_paint_fixture* p = tile_paint_open(t, "size-slider");
+	if (p != NULL)
+	{
+		const ui_tiles_state* tiles = ui_state(df_view_items_ops.view(), df_view_items_tiles_id_for_tests());
+		const float small = tiles->zoom;
+		df_settings_set_item_scale_position(df_setting(), DF_ITEM_SCALE_POSITION_MAX);
+		df_view_items_sync_item_size();
+		df_expect_bool_eq(t, true, tiles->zoom > small * 2.0f, "the tiles grow with the slider", __FILE__, __LINE__);
+
+		ui_event e;
+		memset(&e, 0, sizeof e);
+		e.type = UI_EV_VIEW;
+		e.id = df_view_items_tiles_id_for_tests();
+		e.in.number = (double)small;
+		(void)df_view_items_ops.fn(&p->fx->state, df_view_items_ops.view(), &e, NULL);
+		df_expect_i32_eq(t, 0, df_settings_item_scale_slider_position(df_setting()),
+		                 "the slider follows a size given on the tiles", __FILE__, __LINE__);
+		tile_paint_close(t, p);
+	}
+	df_setting()->item_scale_position = position;
+	df_setting()->item_scale = scale;
+}
+
 // Tag, T, opens a small window over what plays, as it did up to 1.26: the video stays in sight and goes on playing
 // while its tags are typed. As a page of its own it stopped the video and covered it. The tags go to the clip T was
 // pressed for, though the next one may have begun by the time Enter is.
@@ -9375,6 +9421,9 @@ static const dd_test_case view_2_cases[] = {
 	{"Should copy to the recent folder stepped to", should_copy_to_the_recent_folder_stepped_to},
 	{"Should close the folder picker on Escape", should_close_the_folder_picker_on_escape},
 	{"Should tag a video while it plays", should_tag_a_video_while_it_plays},
+	{"Should leave the view to full screen when a video is opened",
+     should_leave_the_view_to_full_screen_when_a_video_is_opened},
+	{"Should size the tiles as the size slider moves", should_size_the_tiles_as_the_size_slider_moves},
 	{"Should leave a video untagged when the tag window is cancelled",
      should_leave_a_video_untagged_when_the_tag_window_is_cancelled},
 	{"Should complete and remember tags in the tag window", should_complete_and_remember_tags_in_the_tag_window},
