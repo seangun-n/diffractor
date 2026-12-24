@@ -8388,7 +8388,10 @@ static void check_item_faces(dd_test* t, tile_paint_fixture* p, dd_string text, 
 	{
 		return;
 	}
-	df_expect_bool_eq(t, true, sidebar_named_node(shown, UI_ROLE_TEXT, text) != NULL, what, __FILE__, __LINE__);
+	df_expect_bool_eq(t, true,
+	                  sidebar_named_node(shown, UI_ROLE_TEXT, text) != NULL ||
+	                      sidebar_named_node(shown, UI_ROLE_CHECK_BOX, text) != NULL,
+	                  what, __FILE__, __LINE__);
 	df_expect_u32_eq(t, (uint32_t)cells,
 	                 (uint32_t)count_named_nodes(shown, UI_ROLE_BUTTON, df_tt(DF_T_FACES_NAME_FACE)), what, __FILE__,
 	                 __LINE__);
@@ -8408,17 +8411,26 @@ static void show_tile_item(tile_paint_fixture* p, size_t order)
 	df_view_items_ops.display_changed(s);
 }
 
-// Below the shown item are the faces found in it, whom each is, and the buttons that say so.
-static void should_list_the_faces_of_the_shown_item(dd_test* t)
+typedef struct item_faces_test
 {
-	tile_paint_fixture* p = tile_paint_open(t, "itemfaces");
+	tile_paint_fixture* p;
+	df_face_store* store;
+	const df_overview* overview;
+	const df_face_store* old_store;
+	const df_overview* old_overview;
+} item_faces_test;
+
+/* A folder whose first photo holds two faces, one like Robin's, and the second Robin's own; face search is off. */
+static bool item_faces_begin(dd_test* t, item_faces_test* f)
+{
+	memset(f, 0, sizeof *f);
+	tile_paint_fixture* p = f->p = tile_paint_open(t, "itemfaces"); /* names the photos the store is given below */
 	if (p == NULL)
 	{
-		return;
+		return false;
 	}
-	df_view_state* s = &p->fx->state;
 	df_face_search* fs = p->fx->index.faces;
-	df_face_store* store = df_face_store_create();
+	df_face_store* store = f->store = df_face_store_create();
 	df_faces_record record;
 	df_faces_record_init(&record);
 	record.model = df_faces_model_id();
@@ -8454,13 +8466,38 @@ static void should_list_the_faces_of_the_shown_item(dd_test* t)
 	df_array_free(&batch.faces);
 	df_faces_record_free(&record);
 
-	const df_face_store* old_store = df_faces_active_store();
-	const df_overview* old_overview = df_faces_active_overview();
-	const df_overview* overview = df_faces_make_overview(store, no_face_regions, NULL, book, never_cancelled, NULL,
-	                                                     df_faces_defaults(), NULL, NULL);
+	f->old_store = df_faces_active_store();
+	f->old_overview = df_faces_active_overview();
+	const df_overview* overview = f->overview = df_faces_make_overview(store, no_face_regions, NULL, book,
+	                                                                   never_cancelled, NULL, df_faces_defaults(), NULL,
+	                                                                   NULL);
 	df_faces_set_active_store(store);
 	df_faces_set_active_overview(overview);
+	return true;
+}
 
+static void item_faces_end(dd_test* t, item_faces_test* f)
+{
+	df_faces_set_active_store(f->old_store);
+	df_faces_set_active_overview(f->old_overview);
+	df_face_store_release(f->old_store);
+	df_overview_release(f->old_overview);
+	df_overview_release(f->overview);
+	df_face_store_release(f->store);
+	tile_paint_close(t, f->p);
+}
+
+// Below the shown item are the faces found in it, whom each is, and the buttons that say so.
+static void should_list_the_faces_of_the_shown_item(dd_test* t)
+{
+	item_faces_test f;
+	if (!item_faces_begin(t, &f))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	df_view_state* s = &p->fx->state;
+	df_face_search* fs = p->fx->index.faces;
 	ui_frame frame = {0};
 	dd_pack pack = {.alloc = t->alloc};
 	const ui_snapshot* off = NULL;
@@ -8489,13 +8526,90 @@ static void should_list_the_faces_of_the_shown_item(dd_test* t)
 	show_tile_item(p, 2);
 	check_item_faces(t, p, df_tt(DF_T_FACES_NONE_IN_ITEM), 0, none, "one read with none says so");
 
-	df_faces_set_active_store(old_store);
-	df_faces_set_active_overview(old_overview);
-	df_face_store_release(old_store);
-	df_overview_release(old_overview);
-	df_overview_release(overview);
-	df_face_store_release(store);
-	tile_paint_close(t, p);
+	item_faces_end(t, &f);
+}
+
+static bool press_item_faces(dd_test* t, tile_paint_fixture* p, uint32_t role, dd_string name)
+{
+	ui_frame frame = {0};
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	bool found = false;
+	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		const ui_snapshot_node* node = sidebar_named_node(shown, role, name);
+		found = node != NULL && node->height > 0;
+		if (found)
+		{
+			left_click(p->w, node, 1);
+		}
+		dd_block_free(&shown->block, t->alloc);
+	}
+	return found;
+}
+
+// The faces below an item can be named together: all that have no confirmed name, or those ticked. Every suggestion can
+// be confirmed at once, and a letter typed for the name is a letter, whatever command has it for a key.
+static void should_name_several_faces_of_the_shown_item_at_once(dd_test* t)
+{
+	item_faces_test f;
+	if (!item_faces_begin(t, &f))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	df_view_state* s = &p->fx->state;
+	show_tile_item(p, 0);
+	df_face_search_configure(p->fx->index.faces, true, true, true);
+	df_view_items_faces_changed(s);
+	df_dialog_set_window_for_test(p->w);
+	const dd_string none = df_string_empty();
+	check_item_faces(t, p, df_cs("Robin"), 2, none, "two faces, one suggested");
+	DD_EXPECT(t, press_item_faces(t, p, UI_ROLE_CHECK_BOX, df_tt(DF_T_FACES_NEEDS_NAME)));
+	df_expect_bool_eq(t, false, press_item_faces(t, p, UI_ROLE_BUTTON, df_cs("Confirm ticked (1)")),
+	                  "what is ticked is no suggestion", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, press_item_faces(t, p, UI_ROLE_BUTTON, df_cs("Name ticked (1)")),
+	                  "the button names what is ticked", __FILE__, __LINE__);
+	DD_EXPECT(t, df_dialog_is_open());
+	dlg_key(p->w, UI_KEY_ESCAPE);
+	df_expect_bool_eq(t, true, press_item_faces(t, p, UI_ROLE_CHECK_BOX, df_tt(DF_T_FACES_NEEDS_NAME)),
+	                  "cancelled, it is still ticked and unnamed", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, press_item_faces(t, p, UI_ROLE_BUTTON, df_cs("Name all (2)")),
+	                  "with none ticked it names every one", __FILE__, __LINE__);
+	dlg_type(p->w, "Kim");
+	dlg_key(p->w, UI_KEY_ENTER);
+	DD_EXPECT(t, !df_dialog_is_open());
+	df_view_items_faces_changed(s);
+	check_item_faces(t, p, df_cs("Kim"), 2, none, "as whom was typed");
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		df_expect_u32_eq(t, 2, (uint32_t)count_named_nodes(shown, UI_ROLE_CHECK_BOX, df_cs("Kim")), "both of them",
+		                 __FILE__, __LINE__);
+		dd_block_free(&shown->block, t->alloc);
+	}
+	df_dialog_set_window_for_test(NULL);
+	item_faces_end(t, &f);
+}
+
+// One press confirms every suggestion below an item.
+static void should_confirm_every_suggestion_below_an_item(dd_test* t)
+{
+	item_faces_test f;
+	if (!item_faces_begin(t, &f))
+	{
+		return;
+	}
+	show_tile_item(f.p, 0);
+	df_face_search_configure(f.p->fx->index.faces, true, true, true);
+	df_view_items_faces_changed(&f.p->fx->state);
+	check_item_faces(t, f.p, df_tt(DF_T_FACES_SUGGESTED), 2, df_cs("Confirm all (1)"), "a suggestion waits");
+	check_item_faces(t, f.p, df_tt(DF_T_FACES_CONFIRMED), 2, df_string_empty(), "and is confirmed");
+	df_expect_bool_eq(t, false, press_item_faces(t, f.p, UI_ROLE_BUTTON, df_cs("Confirm all (0)")),
+	                  "with nothing left the button goes", __FILE__, __LINE__);
+	item_faces_end(t, &f);
 }
 
 // The slider at the bottom sizes the tiles as it moves, before the list is made again, and the wheel over the tiles
@@ -9822,6 +9936,8 @@ static const dd_test_case view_2_cases[] = {
      should_leave_the_view_to_full_screen_when_a_video_is_opened},
 	{"Should show every tag as text to copy", should_show_every_tag_as_text_to_copy},
 	{"Should list the faces of the shown item", should_list_the_faces_of_the_shown_item},
+	{"Should name several faces of the shown item at once", should_name_several_faces_of_the_shown_item_at_once},
+	{"Should confirm every suggestion below an item", should_confirm_every_suggestion_below_an_item},
 	{"Should size the tiles as the size slider moves", should_size_the_tiles_as_the_size_slider_moves},
 	{"Should leave a video untagged when the tag window is cancelled",
      should_leave_a_video_untagged_when_the_tag_window_is_cancelled},

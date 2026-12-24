@@ -462,6 +462,11 @@ bool df_review_picture_face(df_view_state* s, uint32_t face, bool confirm);
 /* Places one face found on a picture or in a video: a suggestion confirmed or rejected, or any face hidden or marked no
    face. False where the face book refuses it or the face is not a suggestion. */
 bool df_place_picture_face(df_view_state* s, uint32_t face, df_face_action action);
+/* Asks for one name for faces found on a picture or in a video, and gives it to them in one change; and confirms those of
+   them that are suggestions, each as whom it is offered as. Neither does anything where the face book refuses it or
+   one of the faces has changed meanwhile. */
+void df_name_picture_faces(df_view_state* s, dd_view_u32 faces);
+bool df_confirm_picture_faces(df_view_state* s, dd_view_u32 faces);
 df_picture_face_target df_only_face_on_picture(df_view_state* s, dd_string path);
 void df_review_faces_in(df_view_state* s, dd_string folder);
 

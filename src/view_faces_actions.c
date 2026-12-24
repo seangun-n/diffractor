@@ -1124,7 +1124,7 @@ typedef struct df_face_naming_spec
 
 static void ask_face_name(df_view_state* s, const df_face_naming_spec* spec, df_name_answer_fn* done, void* ctx)
 {
-	ui_window* w = df_frame_window();
+	ui_window* w = df_dialog_window();
 	if (w == NULL)
 	{
 		if (done != NULL)
@@ -1962,6 +1962,173 @@ void df_name_picture_face(df_view_state* s, uint32_t face, df_picture_naming how
 		.offer_next = offer_next,
 	};
 	ask_face_name(s, &spec, on_picture_face_named, c);
+}
+
+typedef struct df_name_pictures_ctx
+{
+	df_view_state* view_state;
+	df_array faces;  /* uint32_t */
+	df_array before; /* df_picture_face, as each was when the popup opened */
+} df_name_pictures_ctx;
+
+static void on_picture_faces_named(void* raw_ctx, bool ok, dd_string name, bool next)
+{
+	(void)next;
+	df_name_pictures_ctx* c = (df_name_pictures_ctx*)raw_ctx;
+	df_face_book* book = &c->view_state->item_index->faces->book;
+	df_placement_batch batch;
+	memset(&batch, 0, sizeof batch);
+	batch.name = name;
+	df_array_init(&batch.faces, sizeof(df_face_ref));
+	bool current = ok && name.len > 0;
+	for (size_t i = 0; current && i < c->faces.count; ++i)
+	{
+		df_picture_face now;
+		const df_picture_face* before = (const df_picture_face*)df_array_at(&c->before, i);
+		df_face_ref* ref = NULL;
+		current = find_picture_face(book, *(const uint32_t*)df_array_at(&c->faces, i), &now) &&
+		          picture_face_eq(&now, before) && (ref = (df_face_ref*)df_array_push(&batch.faces)) != NULL;
+		if (ref != NULL)
+		{
+			*ref = before->ref;
+		}
+	}
+	if (current)
+	{
+		df_placed_faces placed;
+		df_placed_faces_init(&placed);
+		(void)df_face_book_place(book, (df_placement_batch_view){&batch, 1}, DF_FACE_ACTION_ASSIGN,
+		                         df_face_book_generation(book), &placed);
+		df_placed_faces_free(&placed);
+	}
+	else if (ok)
+	{
+		df_log(df_cs("name_picture_faces"),
+		       df_cs("Naming cancelled because a face changed while the dialog was open."));
+	}
+	df_array_free(&batch.faces);
+	df_array_free(&c->faces);
+	df_array_free(&c->before);
+	dd_free(df_alloc(), c, sizeof *c);
+}
+
+void df_name_picture_faces(df_view_state* s, dd_view_u32 faces)
+{
+	df_face_search* fs = s->item_index->faces;
+	df_name_pictures_ctx* c = df_face_search_can_change_book(fs) && faces.len > 0
+	                              ? (df_name_pictures_ctx*)dd_alloc(df_alloc(), sizeof *c)
+	                              : NULL;
+	if (c == NULL)
+	{
+		return;
+	}
+	c->view_state = s;
+	df_array_init(&c->faces, sizeof(uint32_t));
+	df_array_init(&c->before, sizeof(df_picture_face));
+	const df_face_store* store = df_faces_active_store();
+	const df_overview* o = df_faces_active_overview();
+	df_face_spot spots[DF_NAME_FACE_MAX_THUMBS];
+	size_t spot_count = 0;
+	bool found = store != NULL &&
+	             df_array_append(&c->faces, dd_view_of(faces.p, faces.len * sizeof(uint32_t))) == DD_OK;
+	for (size_t i = 0; found && i < faces.len; ++i)
+	{
+		df_picture_face* before = (df_picture_face*)df_array_push(&c->before);
+		found = before != NULL && find_picture_face(&fs->book, faces.p[i], before);
+		if (found && spot_count < DF_NAME_FACE_MAX_THUMBS)
+		{
+			spots[spot_count++] = df_face_spot_of(store, faces.p[i]);
+		}
+	}
+	dd_string likely_names[3];
+	size_t likely_count = 0;
+	if (found && o != NULL && o->store == store)
+	{
+		df_array likely;
+		df_array_init(&likely, sizeof(df_likely_person));
+		(void)df_faces_likely_people(o, faces, (dd_view_string){NULL, 0}, df_faces_defaults(), &likely);
+		for (size_t i = 0; i < likely.count && likely_count < 3; ++i)
+		{
+			likely_names[likely_count++] = ((const df_likely_person*)df_array_at(&likely, i))->name;
+		}
+		df_array_free(&likely);
+	}
+	df_overview_release(o);
+	df_face_store_release(store);
+	if (!found)
+	{
+		on_picture_faces_named(c, false, df_string_empty(), false);
+		return;
+	}
+
+	char lead_buf[DF_LINE_CAP];
+	const dd_string lead = df_format_plural(DF_P_FACES_SELECTED_FMT, (int64_t)faces.len, 0,
+	                                        dd_slice_of(lead_buf, sizeof lead_buf));
+	const dd_string hint = df_tt(DF_T_FACES_NAME_FACE_HINT);
+	char details_buf[DF_MESSAGE_CAP];
+	(void)snprintf(details_buf, sizeof details_buf, "%.*s\n%.*s", (int)lead.len, (const char*)lead.p, (int)hint.len,
+	               (const char*)hint.p);
+	const df_face_naming_spec spec = {
+		.title = df_tt(faces.len == 1 ? DF_T_FACES_NAME_FACE : DF_T_FACES_NAME_FACES),
+		.details = df_cs(details_buf),
+		.spots = spots,
+		.spot_count = spot_count,
+		.total_count = faces.len,
+		.likely = likely_names,
+		.likely_count = likely_count,
+		.preselect = true,
+	};
+	ask_face_name(s, &spec, on_picture_faces_named, c);
+}
+
+bool df_confirm_picture_faces(df_view_state* s, dd_view_u32 faces)
+{
+	df_face_search* fs = s->item_index->faces;
+	df_face_book* book = &fs->book;
+	if (!df_face_search_can_change_book(fs))
+	{
+		return false;
+	}
+	df_array batches; /* df_placement_batch, one for each person offered */
+	df_array_init(&batches, sizeof(df_placement_batch));
+	bool ok = faces.len > 0;
+	for (size_t i = 0; ok && i < faces.len; ++i)
+	{
+		df_picture_face shown;
+		ok = find_picture_face(book, faces.p[i], &shown) && shown.offered && shown.name.len > 0;
+		df_placement_batch* batch = NULL;
+		for (size_t b = 0; ok && batch == NULL && b < batches.count; ++b)
+		{
+			df_placement_batch* have = (df_placement_batch*)df_array_at(&batches, b);
+			batch = dd_string_eq(have->name, shown.name) ? have : NULL;
+		}
+		if (ok && batch == NULL && (batch = (df_placement_batch*)df_array_push(&batches)) != NULL)
+		{
+			memset(batch, 0, sizeof *batch);
+			batch->name = shown.name;
+			df_array_init(&batch->faces, sizeof(df_face_ref));
+		}
+		df_face_ref* ref = ok && batch != NULL ? (df_face_ref*)df_array_push(&batch->faces) : NULL;
+		ok = ref != NULL;
+		if (ok)
+		{
+			*ref = shown.ref;
+		}
+	}
+	if (ok)
+	{
+		df_placed_faces placed;
+		df_placed_faces_init(&placed);
+		ok = df_face_book_place(book, (df_placement_batch_view){(const df_placement_batch*)batches.p, batches.count},
+		                        DF_FACE_ACTION_ASSIGN, df_face_book_generation(book), &placed);
+		df_placed_faces_free(&placed);
+	}
+	for (size_t b = 0; b < batches.count; ++b)
+	{
+		df_array_free(&((df_placement_batch*)df_array_at(&batches, b))->faces);
+	}
+	df_array_free(&batches);
+	return ok;
 }
 
 df_picture_face_target df_only_face_on_picture(df_view_state* s, dd_string path)

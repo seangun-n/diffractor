@@ -1480,6 +1480,20 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Best match first"),
 	DD_STR("Sorted by filename"),
 	DD_STR("Similar faces together"),
+	DD_STR("Yes, this is the person named here. Diffractor learns from it."),
+	DD_STR("This is someone else. That name is not suggested for this face again."),
+	DD_STR("Say who this is: choose a name, or type a new one."),
+	DD_STR("A real face you do not want to name. It leaves the lists; Hidden in Faces brings it back."),
+	DD_STR("The scan was wrong: this is not a face at all. Hidden in Faces brings it back."),
+	DD_STR("Tick several faces to name or confirm just those together."),
+	DD_STR("Name all ({0})"),
+	DD_STR("Name ticked ({0})"),
+	DD_STR("Confirm all ({0})"),
+	DD_STR("Confirm ticked ({0})"),
+	DD_STR("Gives one name to every face here that has none confirmed yet. Tick faces to name only those."),
+	DD_STR("Gives one name to the faces you ticked."),
+	DD_STR("Says yes to every name suggested here. Tick faces to confirm only those."),
+	DD_STR("Says yes to the names suggested for the faces you ticked."),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -2951,6 +2965,20 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("faces_order_match"),
 	DD_STR("faces_order_name"),
 	DD_STR("faces_order_similar"),
+	DD_STR("faces_tip_confirm"),
+	DD_STR("faces_tip_reject"),
+	DD_STR("faces_tip_name"),
+	DD_STR("faces_tip_hide"),
+	DD_STR("faces_tip_not_a_face"),
+	DD_STR("faces_tip_tick"),
+	DD_STR("faces_name_every_fmt"),
+	DD_STR("faces_name_ticked_fmt"),
+	DD_STR("faces_confirm_every_fmt"),
+	DD_STR("faces_confirm_ticked_fmt"),
+	DD_STR("faces_tip_name_every"),
+	DD_STR("faces_tip_name_ticked"),
+	DD_STR("faces_tip_confirm_every"),
+	DD_STR("faces_tip_confirm_ticked"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {
