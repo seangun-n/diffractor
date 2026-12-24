@@ -386,7 +386,8 @@ const df_faces_tuning* df_faces_defaults(void)
 		.good_frontal = 0.6,
 		.good_confidence = 80,
 		.clear_eye_distance = 14.0,
-		.clear_frontal = 0.3,
+		.clear_frontal = 0.15,
+		.clear_confidence = 70,
 		.clear_alike = 0.6f,
 		.similar = 0.363f,
 		.confident = 0.50f,
@@ -803,7 +804,7 @@ bool df_faces_is_clear(df_faces_quality quality, int32_t confidence, const df_fa
 	}
 	return df_faces_is_good(quality, confidence, t) ||
 	       (quality.eye_distance >= t->clear_eye_distance && quality.frontal >= t->clear_frontal &&
-	        confidence >= t->good_confidence);
+	        confidence >= t->clear_confidence);
 }
 
 bool df_faces_hash_eq(const df_faces_hash* a, const df_faces_hash* b)

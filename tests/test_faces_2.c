@@ -1298,8 +1298,8 @@ static void should_group_small_and_turned_faces_only_when_very_alike(dd_test* t)
 		uint8_t frontal;
 		uint8_t confidence;
 	} faces[] = {
-		{"small.jpg", 1.0f, 15, 230, 95}, {"turned.jpg", 1.0f, 60, 85, 95},  {"somewhat.jpg", 0.55f, 15, 230, 95},
-		{"tiny.jpg", 1.0f, 10, 230, 95},  {"profile.jpg", 1.0f, 60, 40, 95}, {"doubted.jpg", 1.0f, 15, 230, 72},
+		{"small.jpg", 1.0f, 15, 230, 95}, {"turned.jpg", 1.0f, 60, 45, 71},  {"somewhat.jpg", 0.55f, 15, 230, 95},
+		{"tiny.jpg", 1.0f, 10, 230, 95},  {"profile.jpg", 1.0f, 60, 30, 95}, {"doubted.jpg", 1.0f, 15, 230, 65},
 	};
 	uint32_t added[6] = {0};
 	for (size_t i = 0; i < sizeof faces / sizeof faces[0]; ++i)

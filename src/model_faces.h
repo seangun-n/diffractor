@@ -121,6 +121,7 @@ typedef struct df_faces_tuning
 	int32_t good_confidence;
 	double clear_eye_distance; /* what Unknown takes for clear enough to group, below what a portrait needs */
 	double clear_frontal;
+	int32_t clear_confidence;
 	float clear_alike; /* how alike two faces must be to group where either is clear but not good */
 	float similar;
 	float confident;

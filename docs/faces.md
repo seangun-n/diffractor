@@ -239,8 +239,10 @@ enough to carry an identity, by floors in [model_faces.h](../src/model_faces.h).
 judgment, so a corrected floor applies to every face with nothing read again.
 
 Good faces are preferred as portraits. Unknown's groups ([§9.1](#91-people)) take in more: a **clear** face is a good
-one, or one with its eyes at least 14 pixels apart, at least 0.3 square-on and as confident as a good one, so a sharp
-face seen small or partly from the side is grouped rather than called unclear. Small and turned faces of different
+one, or one with its eyes at least 14 pixels apart and at least 0.15 square-on, however barely the detector took it for
+a face, so a face seen small or partly from the side is grouped rather than called unclear. In a collection of 6,900
+clips, whose 47,768 faces these floors were chosen on, a third fewer are left unclear than at 0.3 and the good faces'
+confidence, and nearly all of those left are seen from the side or tilted. Small and turned faces of different
 people look more alike than good ones do, so where either face is clear but not good, the two must be 0.6 alike to
 group. The rest are small or unclear: the network finds blurred faces, pets and toys too. Every face with a face hash is
 still compared, so a blurred face in a crowd can still be found or suggested. A picture keeps at most 64 faces, the
@@ -558,8 +560,8 @@ shows hidden ones again, and **N** marks them not faces.
 each joined to the clear face most like it, where alike enough to offer - listed under **Similar faces · N** headings,
 the largest first, so the people photographed most are named first, and of two groups alike in size the one whose first
 picture was taken first; clicking a heading selects its faces. Then come single clear faces under **Unique faces**,
-then, however alike, those not even clear ([§4.4](#44-quality)) under **Small or unclear
-faces**, and last, under **Probably not faces** and in no group, those resembling a face marked not a face by
+then, however alike, those not even clear ([§4.4](#44-quality)) under **Small, side-on
+or unclear faces**, and last, under **Probably not faces** and in no group, those resembling a face marked not a face by
 `same_face` ([§5.3](#53-comparing-faces)) - found by comparing Unknown with the faces so marked alone, which are few. A
 group's faces, and those of each heading after the groups, are in the order their pictures were taken, the oldest first
 and those with no date last, then by path; the line under Unknown's name says so - **Lookalikes together, largest groups

@@ -1278,7 +1278,7 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Suggested"),
 	DD_STR("Similar faces"),
 	DD_STR("Unique faces"),
-	DD_STR("Small or unclear faces"),
+	DD_STR("Small, side-on or unclear faces"),
 	DD_STR("Probably not faces"),
 	DD_STR("Lookalikes together, largest groups first, each by date taken"),
 	DD_STR("Review faces here"),
