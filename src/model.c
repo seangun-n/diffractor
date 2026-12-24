@@ -2623,6 +2623,13 @@ void df_view_state_capture_display(df_view_state* self, df_capture_display_fn* f
 
 /* ---- View mode, Play / Pause / Seek, Slideshow, Stop --------------------------------------------------------- */
 
+df_view_type df_view_state_full_screen_leads_back(df_view_state* self)
+{
+	const bool faces = self->full_screen_from_faces;
+	self->full_screen_from_faces = false;
+	return faces ? DF_VIEW_TYPE_FACES : DF_VIEW_TYPE_ITEMS;
+}
+
 void df_view_state_set_view_mode(df_view_state* self, df_view_type m)
 {
 	if (self->view_mode == m)

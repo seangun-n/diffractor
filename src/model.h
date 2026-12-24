@@ -801,6 +801,7 @@ typedef struct df_view_state
 	df_drawn_region drawn_region;
 
 	bool is_full_screen;
+	bool full_screen_from_faces; /* a face opened it, so leaving it goes back to Faces */
 	df_history_state history;
 
 	df_gps globe_facing;
@@ -873,6 +874,10 @@ typedef void df_capture_display_fn(void* ctx, const df_file_load_result* result)
 void df_view_state_capture_display(df_view_state* self, df_capture_display_fn* fn, void* ctx);
 
 void df_view_state_set_view_mode(df_view_state* self, df_view_type m);
+
+/* The view that leaving full screen returns to: Faces where a face opened it, otherwise Items. Asked once, as it is
+   left. */
+df_view_type df_view_state_full_screen_leads_back(df_view_state* self);
 void df_view_state_play(df_view_state* self);
 void df_view_state_pause(df_view_state* self);
 bool df_view_state_can_seek_steps(const df_view_state* self);

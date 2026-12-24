@@ -567,7 +567,7 @@ through the popup **F2** opens ([§9.5](#95-naming-a-face)), and **Hide all**; t
 people, have **Hide all** alone. Each acts as selecting the faces and pressing **F2** or **H** does, leaving the same
 receipt and **Undo**, its bubble saying what it will do to how many faces. **Probably not faces** ends with **Mark all
 as not faces**, as selecting them and pressing **N** does, and pointing at one of its faces shows **Not a face** at its
-bottom left, for that face alone. Until marked, they are Unknown's like any other, in every count and search: nothing is
+bottom right, for that face alone. Until marked, they are Unknown's like any other, in every count and search: nothing is
 hidden automatically.
 
 Groups are only an order: they make no person, assign no name and remove no face. While Unknown stays selected its order
@@ -591,9 +591,13 @@ confirms every suggestion once the user agrees. A low score never revokes a name
 **Their years** orders each of the two within itself: **Best match first**; **Sorted by filename**, clip 2 before clip
 10, so clips cut from one video and named alike sit together; or **Similar faces together**, from the best match on,
 each next face the one most like any already listed. Likeness is worked out off the UI thread, the page staying best
-match first until it is. The choice holds for every person until Diffractor closes. Pointing at a suggestion shows three
-shortcuts for that face alone: **Confirm** at the top left, **Not this person** at the bottom left and **Name as someone
-else** at the bottom right ([§9.5](#95-naming-a-face)).
+match first until it is. The choice holds for every person until Diffractor closes. Pointing at a suggestion shows four
+buttons on its picture, for that face alone: **Not this person** and **Confirm** at the top right, **Name as someone
+else** at the bottom left ([§9.5](#95-naming-a-face)) and **Not a face** at the bottom right, each saying what it does
+when pointed at. After one is pressed, the face that comes to lie under the pointer shows its own.
+
+A face's tile is its square picture with one line under it, close to the next. The slider in the status bar, or Ctrl and
+the wheel, sets how large the pictures are; a row shares out the width it has to spare among them.
 
 The line under a named person's name, how many faces their page lists, ends in **Their years**, which their row's menu
 offers too: Explore scoped to them, with a face for each year, the people most often with them and their items through
@@ -624,7 +628,8 @@ Pointing at a face shows its whole photo upright, within a third of the window's
 with the name - and **Suggested** for an offer - above, and the filename, date and place below. A video's face is shown
 in its frame, with its time beside the filename; until that frame is read, the video's thumbnail stands in, unmarked.
 Double-clicking a face, or Enter, opens its picture in its folder, or its video paused at the face's frame
-([§9.3](#93-faces-on-a-picture)). **Find similar faces** searches for one face without naming it.
+([§9.3](#93-faces-on-a-picture)) in Fullscreen, and Escape from there comes back to the same page, as far down it as it
+was. **Find similar faces** searches for one face without naming it.
 
 ### 9.3 Faces on a picture
 
@@ -640,7 +645,10 @@ Below the one photo or video shown in Items, **Faces** lists every face found in
 who it is - **Confirmed**, or **Suggested** for an offer - or **Needs a name**. A video's are the faces of its whole
 length ([§3.3](#33-videos)), whatever frame is shown. A suggestion has **Confirm** and **Not this person**; every face
 has **Name face**, which opens the naming popup, **Hide** and **Not a face**. They do what they do in Faces, whose undo
-does not reach them: Hidden there takes a face back. The section says **No faces were found here** where the item was
+does not reach them: Hidden there takes a face back. Each button says what it does when pointed at. Where there is more
+than one face, each name has a box to tick, and the section's heading ends in **Confirm all**, for every suggestion, and
+**Name all**, which gives one name to every face with none confirmed; once any are ticked they are **Confirm ticked** and
+**Name ticked**, and act on those alone. The section says **No faces were found here** where the item was
 read and has none, and **Not scanned for faces yet** where the scan has still to read it; it does not show while face
 search is off, for several items, or in Fullscreen. It scrolls below the preview without shrinking it, and a face whose
 name alone changed keeps its picture, so naming does not read the video again.

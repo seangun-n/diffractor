@@ -3756,7 +3756,7 @@ void df_view_faces_review_suggestion(df_view_state* s, int32_t index, const df_f
 	}
 	if (action == DF_SUGGESTION_ACTION_NOT_A_FACE)
 	{
-		if (c->probably_not_face)
+		if (c->probably_not_face || c->member == DF_MEMBER_SUGGESTED)
 		{
 			df_view_faces_apply_placement(s, (dd_view_i32){&index, 1}, DF_FACE_ACTION_NOT_A_FACE, (dd_string){NULL, 0});
 		}

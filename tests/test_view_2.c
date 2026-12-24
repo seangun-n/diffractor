@@ -66,6 +66,7 @@
 #include "ui_elements.h"
 #include "ui_view.h"
 #include "util_interfaces.h"
+#include "view_faces.h"
 #include "view_items.h"
 #include "view_list.h"
 #include "view_locate.h"
@@ -8594,6 +8595,108 @@ static void should_name_several_faces_of_the_shown_item_at_once(dd_test* t)
 	item_faces_end(t, &f);
 }
 
+/* The Faces page as a frame and a tick leave it, its tiles' places read back. */
+static void settle_faces_page(dd_test* t, tile_paint_fixture* p)
+{
+	ui_frame frame = {0};
+	for (int i = 0; i < 3; ++i)
+	{
+		(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+		df_view_faces_tick(p->w);
+	}
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		df_view_faces_sync_bounds_from_snapshot(shown);
+		dd_block_free(&shown->block, t->alloc);
+	}
+}
+
+static int32_t face_cell_of_member(df_member_kind member)
+{
+	size_t count = 0;
+	const df_face_cell* cells = df_view_faces_cells(&count);
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (cells[i].member == member)
+		{
+			return (int32_t)i;
+		}
+	}
+	return -1;
+}
+
+static void point_at_face_cell(tile_paint_fixture* p, int32_t cell)
+{
+	const ld_rectf at = df_view_faces_cell_bounds(cell);
+	const ld_rectf view = df_view_faces_ops.view()->bounds;
+	const ui_input in = {.kind = UI_IN_POINTER_MOVE,
+	                     .at = {view.x + at.x + at.width * 0.5f, view.y + at.y + at.width * 0.5f}};
+	(void)ui_window_input(p->w, &in);
+}
+
+// docs/faces.md#92-faces: a person's faces are square and close together, and a suggested one shows its
+// buttons while the pointer is on it. Leaving the full screen a face opened goes back to Faces.
+static void should_show_buttons_on_the_suggested_face_pointed_at(dd_test* t)
+{
+	item_faces_test f;
+	if (!item_faces_begin(t, &f))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	df_view_state* s = &p->fx->state;
+	const df_view_ops* ops = &df_view_faces_ops;
+	df_face_search_configure(p->fx->index.faces, true, true, true);
+	if (DD_EXPECT_OK(t, ui_window_set_view(p->w, 1, ops->view(), ops->fn, s)))
+	{
+		ops->activate(s, (ld_size){800, 600});
+		const df_faces_view_model* model = df_make_faces_view_model(&p->fx->index, f.store, f.overview, never_cancelled,
+		                                                            NULL, (df_faces_scope){0}, false);
+		df_view_faces_model_arrived_for_tests(s, model);
+		size_t rows_count = 0;
+		const df_face_row* rows = df_view_faces_rows(&rows_count);
+		for (int32_t i = 0; i < (int32_t)rows_count; ++i)
+		{
+			if (dd_string_eq(dd_string_cstr(rows[i].title), df_cs("Robin")))
+			{
+				df_view_faces_select_rows(s, (dd_view_i32){&i, 1});
+				break;
+			}
+		}
+		settle_faces_page(t, p);
+
+		const dd_string confirm = df_tt(DF_T_BUTTON_CONFIRM);
+		const int32_t offered = face_cell_of_member(DF_MEMBER_SUGGESTED);
+		const int32_t settled = face_cell_of_member(DF_MEMBER_CONFIRMED);
+		if (DD_EXPECT(t, offered >= 0 && settled >= 0))
+		{
+			const ld_rectf tile = df_view_faces_cell_bounds(offered);
+			df_expect_bool_eq(t, true, tile.height > tile.width && tile.height < tile.width + 24.0f,
+			                  "a face's tile is its square picture and a line under it", __FILE__, __LINE__);
+			point_at_face_cell(p, settled);
+			settle_faces_page(t, p);
+			df_expect_bool_eq(t, false, press_item_faces(t, p, UI_ROLE_BUTTON, confirm),
+			                  "nothing to say of one settled", __FILE__, __LINE__);
+			point_at_face_cell(p, offered);
+			settle_faces_page(t, p);
+			DD_EXPECT(t, press_item_faces(t, p, UI_ROLE_BUTTON, confirm));
+			df_expect_bool_eq(t, true, face_cell_of_member(DF_MEMBER_SUGGESTED) < 0, "its Confirm settles it", __FILE__,
+			                  __LINE__);
+		}
+		df_faces_view_model_release(model);
+		ops->deactivate(s);
+		ui_view_close(ops->view());
+		df_view_faces_reset();
+	}
+
+	s->full_screen_from_faces = true;
+	DD_EXPECT(t, df_view_state_full_screen_leads_back(s) == DF_VIEW_TYPE_FACES);
+	DD_EXPECT(t, df_view_state_full_screen_leads_back(s) == DF_VIEW_TYPE_ITEMS);
+	item_faces_end(t, &f);
+}
+
 // One press confirms every suggestion below an item.
 static void should_confirm_every_suggestion_below_an_item(dd_test* t)
 {
@@ -9937,6 +10040,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should show every tag as text to copy", should_show_every_tag_as_text_to_copy},
 	{"Should list the faces of the shown item", should_list_the_faces_of_the_shown_item},
 	{"Should name several faces of the shown item at once", should_name_several_faces_of_the_shown_item_at_once},
+	{"Should show buttons on the suggested face pointed at", should_show_buttons_on_the_suggested_face_pointed_at},
 	{"Should confirm every suggestion below an item", should_confirm_every_suggestion_below_an_item},
 	{"Should size the tiles as the size slider moves", should_size_the_tiles_as_the_size_slider_moves},
 	{"Should leave a video untagged when the tag window is cancelled",

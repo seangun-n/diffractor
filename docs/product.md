@@ -899,9 +899,10 @@ one being taken off, after its `-`, too. It offers matches from the collection's
 first, then the favourite and recent ones, quoting a tag that holds a space as the field needs.
 
 Tag (T) works on the selection in a small window over Items or Fullscreen, not in a view of its own, so a video
-goes on playing in sight while it is tagged. The window has that editor in one line, where choosing a completion
-fills in the tag and Enter accepts, and the favourite, common and present tags as buttons that put a tag into the
-editor or take it out. The tags last accepted are there again the next time, selected, so typing replaces them.
+goes on playing in sight while it is tagged. The window has that editor in one line, which grows to several as the
+tags typed need them; choosing a completion fills in the tag and Enter accepts. Under it are tags as buttons that put
+a tag into the editor or take it out: the removable ones - every tag the selection has - first, then the common and
+the favourite ones. The window is as tall as they need, up to the main window's height. The tags last accepted are there again the next time, selected, so typing replaces them.
 What it writes goes to the items selected as it opened, although the next may be playing by then. Escape and
 Cancel write nothing. The Tags view reviews a tag renamed or removed everywhere.
 

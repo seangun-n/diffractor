@@ -271,6 +271,11 @@ typedef enum df_face_suggestion_action
 	DF_SUGGESTION_ACTION_NOT_A_FACE
 } df_face_suggestion_action;
 
+enum
+{
+	DF_SUGGESTION_ACTION_COUNT = DF_SUGGESTION_ACTION_NOT_A_FACE + 1
+};
+
 typedef struct df_face_heading_button
 {
 	df_face_heading_action action;
@@ -389,6 +394,9 @@ ld_rectf df_view_faces_cell_bounds(int32_t cell);
 const df_face_heading* df_view_faces_headings(size_t* out_count);
 ld_rectf df_view_faces_heading_button_bounds(const df_face_heading_button* button);
 dd_status df_view_faces_cells_under(int32_t heading, df_array* out_indices); /* int32_t */
+
+/* Once a frame: keeps the tiles square, and lays the review buttons over the face the pointer is on. */
+void df_view_faces_tick(ui_window* w);
 
 size_t df_view_faces_shortcuts_of(int32_t cell, df_face_suggestion_action out[4]);
 size_t df_view_faces_suggestion_buttons(int32_t cell, df_face_suggestion_button out[4]);

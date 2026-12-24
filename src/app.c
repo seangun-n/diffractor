@@ -1879,7 +1879,7 @@ void df_frame_toggle_full_screen(void)
 		}
 		if (was_media)
 		{
-			df_view_state_set_view_mode(vs, DF_VIEW_TYPE_ITEMS);
+			df_view_state_set_view_mode(vs, df_view_state_full_screen_leads_back(vs));
 		}
 	}
 
@@ -3641,6 +3641,7 @@ static void tick(void)
 		settle_keyboard();
 		df_view_state_tick(vs, now);
 		df_view_items_tick(vs, now);
+		df_view_faces_tick(df_frame_window());
 		df_tutorial_tick();
 
 		pf_monitor monitors[DF_MAX_MONITORS];
