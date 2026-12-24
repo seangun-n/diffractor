@@ -427,7 +427,7 @@ typedef struct df_order_unknown_ctx
 	const df_array* unknown;
 	const df_array* comparable;
 	const uint64_t* projections;
-	float floor;
+	const df_faces_tuning* tuning;
 	bool exact;
 	df_array* found; /* array of df_array of df_unknown_neighbour */
 	df_faces_cancel_fn* cancel;
@@ -517,7 +517,9 @@ static void order_unknown_look(void* task_ctx, size_t begin, size_t end)
 			}
 			const size_t i = ord_p[a];
 			const uint32_t f = unk_p[i];
-			const uint32_t run = df_face_store_entry(ctx->store, f)->run;
+			const df_face_entry* entry = df_face_store_entry(ctx->store, f);
+			const uint32_t run = entry->run;
+			const bool good = df_face_entry_is_good(entry);
 			const size_t end_at = ctx->exact ? order.count
 			                                 : (order.count < a + nearby + 1u ? order.count : a + nearby + 1u);
 			const df_faces_hash hf = df_face_store_hash(ctx->store, f);
@@ -525,13 +527,15 @@ static void order_unknown_look(void* task_ctx, size_t begin, size_t end)
 			{
 				const size_t j = ord_p[b];
 				const uint32_t fj = unk_p[j];
-				if (df_face_store_entry(ctx->store, fj)->run == run)
+				const df_face_entry* other = df_face_store_entry(ctx->store, fj);
+				if (other->run == run)
 				{
 					continue;
 				}
 				const df_faces_hash hfj = df_face_store_hash(ctx->store, fj);
 				const float score = df_faces_similarity_hash(&hf, &hfj);
-				if (score < ctx->floor)
+				/* Small and turned faces of different people look more alike than good ones do. */
+				if (score < (good && df_face_entry_is_good(other) ? ctx->tuning->confident : ctx->tuning->clear_alike))
 				{
 					continue;
 				}
@@ -624,7 +628,7 @@ static size_t dsu_root(size_t* parent, size_t i)
 }
 
 static void order_unknown(const df_face_store* store, const df_array* unknown, const df_array* apart,
-                          const df_array* taken, float floor, df_faces_cancel_fn* cancel, void* cancel_ctx,
+                          const df_array* taken, const df_faces_tuning* t, df_faces_cancel_fn* cancel, void* cancel_ctx,
                           df_faces_parallel_fn* parallel, void* parallel_ctx, df_array* out_faces, df_array* out_runs,
                           size_t* out_unclear_from)
 {
@@ -657,7 +661,7 @@ static void order_unknown(const df_face_store* store, const df_array* unknown, c
 			return;
 		}
 		const df_face_entry* entry = df_face_store_entry(store, unk_p[i]);
-		if (!entry->has_hash || !df_face_entry_is_good(entry) || binary_search_u32(apart, unk_p[i]))
+		if (!df_face_entry_is_clear(entry, t) || binary_search_u32(apart, unk_p[i]))
 		{
 			continue;
 		}
@@ -692,7 +696,7 @@ static void order_unknown(const df_face_store* store, const df_array* unknown, c
 	lctx.unknown = unknown;
 	lctx.comparable = &comparable;
 	lctx.projections = proj_p;
-	lctx.floor = floor;
+	lctx.tuning = t;
 	lctx.exact = exact;
 	lctx.found = found_arr;
 	lctx.cancel = cancel;
@@ -818,7 +822,7 @@ static void order_unknown(const df_face_store* store, const df_array* unknown, c
 		{
 			*(uint32_t*)df_array_push(&unlike) = f;
 		}
-		else if (e->has_hash && df_face_entry_is_good(e))
+		else if (df_face_entry_is_clear(e, t))
 		{
 			*(uint32_t*)df_array_push(&clear) = f;
 		}
@@ -2351,8 +2355,8 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 	o->unknown.count = write_idx;
 	df_array_free(&like_not_a_face);
 
-	order_unknown(store, &o->unknown, &o->probably_not_faces, &taken_on, t->confident, cancel, cancel_ctx, parallel,
-	              parallel_ctx, &o->unknown_by_similarity, &o->unknown_runs, &o->unclear_from);
+	order_unknown(store, &o->unknown, &o->probably_not_faces, &taken_on, t, cancel, cancel_ctx, parallel, parallel_ctx,
+	              &o->unknown_by_similarity, &o->unknown_runs, &o->unclear_from);
 	df_array_free(&taken_on);
 
 	if (cancel != NULL && cancel(cancel_ctx))

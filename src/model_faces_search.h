@@ -84,6 +84,14 @@ static inline bool df_face_entry_is_good(const df_face_entry* e)
 	return (e->flags & DF_FACES_FLAG_GOOD) != 0;
 }
 
+/* Whether Unknown groups it with its lookalikes, or lists it under Unique faces, rather than as small or unclear. */
+static inline bool df_face_entry_is_clear(const df_face_entry* e, const df_faces_tuning* t)
+{
+	return e->has_hash && (df_face_entry_is_good(e) ||
+	                       df_faces_is_clear((df_faces_quality){(double)e->eye_distance, (double)e->frontal / 255.0},
+	                                         e->confidence, t));
+}
+
 static inline bool df_face_entry_is_hidden(const df_face_entry* e)
 {
 	return (e->flags & DF_FACES_FLAG_HIDDEN) != 0;

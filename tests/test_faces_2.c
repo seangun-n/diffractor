@@ -1280,6 +1280,55 @@ static void should_keep_unclear_lookalikes_out_of_runs(dd_test* t)
 	recognition_fixture_free(&f);
 }
 
+// docs/faces.md#91-people: a face smaller or more turned than a portrait needs, but surely a face, is grouped with those
+// very like it and otherwise listed as unique; only one too small, too turned or too doubtful is small or unclear.
+static void should_group_small_and_turned_faces_only_when_very_alike(dd_test* t)
+{
+	recognition_fixture f;
+	recognition_fixture_init(&f);
+
+	const df_faces_vector person = axis_vector(1, 0.0f, 1);
+	const df_faces_vector other = axis_vector(31, 0.0f, 2);
+	const struct
+	{
+		const char* name;
+		float likeness;
+		uint16_t eyes;
+		uint8_t frontal;
+		uint8_t confidence;
+	} faces[] = {
+		{"small.jpg", 1.0f, 15, 230, 95}, {"turned.jpg", 1.0f, 60, 85, 95},  {"somewhat.jpg", 0.55f, 15, 230, 95},
+		{"tiny.jpg", 1.0f, 10, 230, 95},  {"profile.jpg", 1.0f, 60, 40, 95}, {"doubted.jpg", 1.0f, 15, 230, 72},
+	};
+	uint32_t added[6] = {0};
+	for (size_t i = 0; i < sizeof faces / sizeof faces[0]; ++i)
+	{
+		df_faces_vector v;
+		const float aside = sqrtf(1.0f - faces[i].likeness * faces[i].likeness);
+		for (size_t k = 0; k < DF_FACES_VECTOR_SIZE; ++k)
+		{
+			v.v[k] = faces[i].likeness * person.v[k] + aside * other.v[k];
+		}
+		df_faces_found_face ff = face_like(&v, f.left, false);
+		ff.eye_distance = faces[i].eyes;
+		ff.frontal = faces[i].frontal;
+		ff.confidence = faces[i].confidence;
+		added[i] = recognition_add(&f, dd_string_cstr(faces[i].name), (df_faces_found_face_view){&ff, 1});
+		df_faces_found_face_free(&ff);
+	}
+
+	const df_overview* o = recognition_compare(&f);
+	const uint32_t runs[1] = {2};
+	const uint32_t* listed = (const uint32_t*)df_overview_unknown_for_review(o)->p;
+	df_expect_bool_eq(t, true,
+	                  u32_array_eq(&o->unknown_runs, runs, 1) && listed[0] == added[0] && listed[1] == added[1],
+	                  "the small face and the turned one are one group", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, listed[2] == added[2], "one only somewhat like them is unique", __FILE__, __LINE__);
+	df_expect_size_eq(t, 3, (size_t)o->unclear_from, "the rest are small or unclear", __FILE__, __LINE__);
+	df_overview_release(o);
+	recognition_fixture_free(&f);
+}
+
 // docs/faces.md#91-people: a run's heading can name or hide every face under it, and the unique and the unclear faces'
 // headings can hide theirs; Hide all hides just those faces, with an Undo, and Name all selects its run to be named.
 // The scroll bar beside them is as wide as their widest word, not their widest name.
@@ -4915,6 +4964,8 @@ static const dd_test_case faces_2_cases[] = {
 	{"Should list unknown faces as runs of lookalikes, largest first",
      should_list_unknown_faces_as_runs_of_lookalikes_largest_first},
 	{"Should keep unclear lookalikes out of runs", should_keep_unclear_lookalikes_out_of_runs},
+	{"Should group small and turned faces only when very alike",
+     should_group_small_and_turned_faces_only_when_very_alike},
 	{"Should name or hide a whole unknown group from its heading",
      should_name_or_hide_a_whole_unknown_group_from_its_heading},
 	{"Should order Unknown faces by date taken within their groups",

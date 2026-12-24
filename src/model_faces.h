@@ -119,6 +119,9 @@ typedef struct df_faces_tuning
 	double good_eye_distance;
 	double good_frontal;
 	int32_t good_confidence;
+	double clear_eye_distance; /* what Unknown takes for clear enough to group, below what a portrait needs */
+	double clear_frontal;
+	float clear_alike; /* how alike two faces must be to group where either is clear but not good */
 	float similar;
 	float confident;
 	float margin;
@@ -190,6 +193,10 @@ typedef struct df_faces_quality
 
 df_faces_quality df_faces_measure_quality(df_faces_landmarks marks);
 bool df_faces_is_good(df_faces_quality quality, int32_t confidence, const df_faces_tuning* t);
+
+/* Whether a face can be told from others in Unknown: every good face, and those smaller or more turned that are still
+   surely a face. Wider than good, which chooses portraits and what a video keeps. */
+bool df_faces_is_clear(df_faces_quality quality, int32_t confidence, const df_faces_tuning* t);
 
 /* ---- Face hashes (docs/faces.md#51-the-face-record) --------------------------------------------------- */
 

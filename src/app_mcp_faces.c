@@ -635,7 +635,8 @@ static void write_faces_answer(size_t listed, size_t offset, ui_agent_result* re
 				txt_json_writer_member_integer(json, df_cs("eye_distance"), (int64_t)entry->eye_distance);
 				txt_json_writer_member_number(json, df_cs("frontal"),
 				                              round((double)entry->frontal / 255.0 * 100.0) / 100.0);
-				txt_json_writer_member_boolean(json, df_cs("clear"), entry->has_hash && df_face_entry_is_good(entry));
+				txt_json_writer_member_boolean(json, df_cs("clear"),
+				                               df_face_entry_is_clear(entry, df_faces_defaults()));
 				txt_json_writer_end_object(json);
 			}
 
