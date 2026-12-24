@@ -1,6 +1,7 @@
 # Purpose: Build a Windows version to try, from the branch windows-test-version alone. The finished program is kept
-# only once its tests pass, as a folder that runs in place with a profile of its own beside it. The program is in a folder
-# within, so what is there to open is what starts it with that profile: started alone it uses the user's own index.
+# only once its tests pass, as a folder that runs in place. The program is in a folder within, so what is there to open
+# says which library it opens: "Start test version" one of its own, empty at first, and "Start with my library" the
+# user's own, with its face names, as the program started alone does.
 
 name: Windows test version
 
@@ -67,6 +68,10 @@ jobs:
           '@echo off'
           'if not exist "%~dp0profile" mkdir "%~dp0profile"'
           'start "" "%~dp0program\diffractor64.exe" "-profile:%~dp0profile"'
+        )
+        Set-Content -Encoding ascii "out\Start with my library.cmd" @(
+          '@echo off'
+          'start "" "%~dp0program\diffractor64.exe"'
         )
         Get-ChildItem out, out\program
 
