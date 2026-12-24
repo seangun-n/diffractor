@@ -3608,6 +3608,11 @@ static void settle_keyboard(void)
 	if (pf_window_get(DF_WINDOW_MAIN, &info) == DD_OK)
 	{
 		df_dialog_settle_keyboard(ops != NULL && ops->view != NULL ? ops->view() : NULL, info.focused);
+		const df_dialog_claim claim = df_dialog_claim_keyboard(info.focused, df_av_now(), pf_idle_seconds());
+		if (claim != DF_DIALOG_CLAIM_NONE && !info.minimised)
+		{
+			(void)pf_window_command(DF_WINDOW_MAIN, claim == DF_DIALOG_CLAIM_ACTIVATE ? PF_CMD_ACTIVATE : PF_CMD_FOCUS);
+		}
 	}
 }
 

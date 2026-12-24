@@ -127,6 +127,21 @@ void df_dialog_untrack(ui_view* view);
    thread only. */
 void df_dialog_settle_keyboard(ui_view* page, bool focused);
 
+typedef enum df_dialog_claim
+{
+	DF_DIALOG_CLAIM_NONE = 0,
+	DF_DIALOG_CLAIM_FOCUS,    /* take the keyboard within the program */
+	DF_DIALOG_CLAIM_ACTIVATE, /* and bring the program back in front */
+} df_dialog_claim;
+
+/* What the main window does to have the keyboard back after its dialogs. A dialog opened as another closes, and closed
+   before its first frame, is never the system's active window: Windows then gives the keyboard to no window of the
+   program, or to another program, and every shortcut is lost until the window is clicked. The main window asks a few
+   times, as its dialog's window closes a pass later, and only where it had the keyboard before. idle is the seconds
+   since the user's last input to the program: only a dialog just answered brings the program in front of another. UI
+   thread only. */
+df_dialog_claim df_dialog_claim_keyboard(bool focused, double now, double idle);
+
 /* ---- Extra row kinds for C++ dialog controls that do not map onto UI_FORM ------------------------------------ */
 
 typedef enum df_dialog_extra_kind

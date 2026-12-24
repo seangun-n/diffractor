@@ -248,6 +248,10 @@ typedef struct df_dialog_state
 	size_t stack_count;
 	uint64_t generation;
 	uint64_t caret_generation; /* the generation whose dialog was last told it has the keyboard; 0: none */
+	uint64_t claim_generation; /* the generation of the last dialog the main window took the keyboard back from */
+	double claim_next;         /* when the next claim is due */
+	uint32_t claims_left;
+	bool window_had_keyboard; /* whether the main window had it before the dialogs that are open, or just closed */
 } df_dialog_state;
 
 static df_dialog_state state;
@@ -1002,6 +1006,45 @@ void df_dialog_settle_keyboard(ui_view* page, bool focused)
 		ui_window_set_focus(w, page);
 	}
 	df_commands_leave_typing(w);
+}
+
+df_dialog_claim df_dialog_claim_keyboard(bool focused, double now, double idle)
+{
+	enum
+	{
+		CLAIMS = 5
+	};
+	static const double claim_interval = 0.1;
+	static const double answered_within = 2.0;
+	if (df_dialog_is_open())
+	{
+		return DF_DIALOG_CLAIM_NONE;
+	}
+	const bool closed = state.claim_generation != state.generation;
+	state.claim_generation = state.generation;
+	if (focused)
+	{
+		state.window_had_keyboard = true;
+		state.claims_left = 0;
+		return DF_DIALOG_CLAIM_NONE;
+	}
+	if (closed && state.window_had_keyboard)
+	{
+		state.claims_left = CLAIMS;
+		state.claim_next = now;
+	}
+	if (state.claims_left == 0)
+	{
+		state.window_had_keyboard = false;
+		return DF_DIALOG_CLAIM_NONE;
+	}
+	if (now < state.claim_next)
+	{
+		return DF_DIALOG_CLAIM_NONE;
+	}
+	state.claims_left -= 1;
+	state.claim_next = now + claim_interval;
+	return idle < answered_within ? DF_DIALOG_CLAIM_ACTIVATE : DF_DIALOG_CLAIM_FOCUS;
 }
 
 bool df_dialog_shows_work(void)

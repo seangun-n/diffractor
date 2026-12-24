@@ -9638,6 +9638,45 @@ static void should_keep_the_caret_in_a_dialog_and_give_the_keyboard_back(dd_test
 	dd_free(t->alloc, settings, sizeof *settings);
 }
 
+/* A dialog closed before its first frame leaves Windows with no window of the program active. */
+static void should_take_the_keyboard_back_after_a_dialog_that_was_never_shown(dd_test* t)
+{
+	dlg_test_window dw;
+	if (!dlg_window_open_with_tables(t, &dw, df_ui_app()))
+	{
+		return;
+	}
+	const df_dialog_claim none = DF_DIALOG_CLAIM_NONE;
+	DD_EXPECT(t, df_dialog_claim_keyboard(true, 1.0, 0.0) == none);
+	DD_EXPECT_OK(t, df_dialog_status_show(0, df_cs("Saving"), true, NULL, NULL));
+	DD_EXPECT(t, df_dialog_claim_keyboard(false, 1.1, 0.1) == none);
+	df_dialog_status_close();
+	DD_EXPECT(t, df_dialog_claim_keyboard(false, 1.2, 0.1) == DF_DIALOG_CLAIM_ACTIVATE);
+	DD_EXPECT(t, df_dialog_claim_keyboard(false, 1.21, 0.1) == none);
+	DD_EXPECT(t, df_dialog_claim_keyboard(false, 1.4, 0.3) == DF_DIALOG_CLAIM_ACTIVATE);
+	DD_EXPECT(t, df_dialog_claim_keyboard(true, 1.6, 0.3) == none);
+	DD_EXPECT(t, df_dialog_claim_keyboard(false, 1.8, 0.3) == none); /* the user went to another program */
+
+	/* Opened and closed between two ticks, after a long wait: the keyboard, but not in front of another program. */
+	DD_EXPECT(t, df_dialog_claim_keyboard(true, 2.0, 0.0) == none);
+	DD_EXPECT_OK(t, df_dialog_status_show(0, df_cs("Saving"), true, NULL, NULL));
+	df_dialog_status_close();
+	int claims = 0;
+	for (int i = 0; i < 20; ++i)
+	{
+		const df_dialog_claim claim = df_dialog_claim_keyboard(false, 3.0 + i * 0.2, 30.0);
+		DD_EXPECT(t, claim != DF_DIALOG_CLAIM_ACTIVATE);
+		claims += claim == DF_DIALOG_CLAIM_FOCUS ? 1 : 0;
+	}
+	DD_EXPECT(t, claims == 5);
+
+	/* A window that did not have the keyboard before the dialog leaves it where it is. */
+	DD_EXPECT_OK(t, df_dialog_status_show(0, df_cs("Saving"), true, NULL, NULL));
+	df_dialog_status_close();
+	DD_EXPECT(t, df_dialog_claim_keyboard(false, 9.0, 0.1) == none);
+	dlg_window_close(t, &dw);
+}
+
 static void should_show_and_apply_each_multiline_metadata_field_independently(dd_test* t)
 {
 	df_test_fixture* const fx = df_test_fixture_create(t, DF_ASYNC_INLINE);
@@ -10213,6 +10252,8 @@ static const dd_test_case view_2_cases[] = {
      should_show_and_apply_each_multiline_metadata_field_independently},
 	{"Should fit Options sections and keep folder choices independent",
      should_fit_options_sections_and_keep_folder_choices_independent},
+	{"Should take the keyboard back after a dialog that was never shown",
+     should_take_the_keyboard_back_after_a_dialog_that_was_never_shown},
 	{"Should drop late command status updates after destruction",
      should_drop_late_command_status_updates_after_destruction},
 	{"Should finish a run whose completion post was refused", should_finish_a_run_whose_completion_post_was_refused},
