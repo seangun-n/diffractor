@@ -200,6 +200,9 @@ uint32_t df_view_items_tiles_id_for_tests(void);
 
 /* The faces found, or whom they are taken for, may have changed: the shown item's are listed again. UI thread. */
 void df_view_items_faces_changed(df_view_state* s);
+/* Paints where the clip shown matches the starting clip over the timeline it plays on (docs/looks.md#playing). */
+void df_media_timeline_paint_look(const df_view_state* s, const ui_paint_event* p);
+
 void df_view_items_show_hover_frame(df_view_state* state, uint64_t key, int64_t timestamp, const df_image* frame,
                                     bool poster_changed);
 struct ui_slider_state;

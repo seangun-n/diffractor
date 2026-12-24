@@ -171,10 +171,10 @@ int df_test_run(dd_view_string args)
 	static const dd_test_suite* const portable_suites[] = {
 		&df_test_util_suite,    &df_test_text_suite,     &df_test_render_suite,     &df_test_files_suite,
 		&df_test_files_2_suite, &df_test_metadata_suite, &df_test_media_edit_suite, &df_test_faces_suite,
-		&df_test_faces_2_suite, &df_test_av_suite,       &df_test_av_2_suite,       &df_test_index_suite,
-		&df_test_index_2_suite, &df_test_search_suite,   &df_test_locations_suite,  &df_test_movie_suite,
-		&df_test_view_suite,    &df_test_view_2_suite,   &df_test_view_3_suite,     &df_test_app_suite,
-		&df_test_app_2_suite,   &df_test_app_3_suite,
+		&df_test_faces_2_suite, &df_test_looks_suite,    &df_test_av_suite,         &df_test_av_2_suite,
+		&df_test_index_suite,   &df_test_index_2_suite,  &df_test_search_suite,     &df_test_locations_suite,
+		&df_test_movie_suite,   &df_test_view_suite,     &df_test_view_2_suite,     &df_test_view_3_suite,
+		&df_test_app_suite,     &df_test_app_2_suite,    &df_test_app_3_suite,
 	};
 
 	const df_test_suite_list platform_suites = df_test_platform_suites();

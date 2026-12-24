@@ -798,6 +798,15 @@ typedef struct df_view_state
 	bool has_opened_face;
 	uint32_t opened_face;
 
+	/* docs/looks.md: the starting clip df_view_state_looks_tick last began with, and what the listing shows of the
+	   store's answers. */
+	dd_string looks_start; /* interned */
+	uint32_t looks_generation;
+	uint64_t looks_refreshed_ms;
+	uint64_t looks_played_ms; /* when something last played; 0: not yet */
+	bool looks_answered;      /* the starting clip has been read, so the listing compares with it */
+	bool looks_dirty;         /* the options changed since the listing was asked for */
+
 	df_drawn_region drawn_region;
 
 	bool is_full_screen;
@@ -1022,6 +1031,15 @@ dd_status df_view_state_selected_tags(const df_view_state* self, df_array* out_c
 void df_view_state_load_display_state(df_view_state* self);
 void df_view_state_close(const df_view_state* self);
 void df_view_state_tick(df_view_state* self, double time_now);
+
+/* Lists the clips that look like item, a video, closest first (docs/looks.md). */
+void df_view_state_open_looks(df_view_state* self, const df_item* item);
+/* The strip's options changed: the listing is asked for again, once if several change before it answers. */
+void df_view_state_looks_changed(df_view_state* self);
+/* Holds the reading of looks while something plays, begins it for the search shown, and lists what it finds. */
+void df_view_state_looks_tick(df_view_state* self, uint64_t now_ms);
+/* When the clip shown matches, on its own timeline in seconds; false where it is no match of one moment. */
+bool df_view_state_look_moment(const df_view_state* self, double* out_seconds);
 
 df_process_result df_view_state_can_process_selection_and_mark_errors(df_view_state* self,
                                                                       df_process_items_type file_types);

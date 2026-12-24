@@ -1,0 +1,63 @@
+# Similar looks
+
+**Find similar looks** lists the videos of the collection whose light and color are like a clip's, closest first. It
+goes by how a picture looks and not by what is in it. This document owns it; [model_looks.h](../src/model_looks.h) is
+its interface.
+
+## What it shows
+
+- **Find similar looks** is on a video's menu and in Tools. The results are an ordinary listing of one entry a clip, so
+  selecting, tagging, playing one after another and full screen are as in any other.
+- The starting clip comes first, marked **Starting clip**. Each match shows the frame that matched and says when it is:
+  **Matches at 0:14**. The frame is read as its tile is painted; until it comes, the clip's own thumbnail shows.
+- The strip above the list holds the number of matches, the slider from **Very close** to **Loosely alike**, and a
+  switch each for **Brightness**, **Warmth**, **Colors** and **Contrast**. Each change lists again at once. With all
+  four off nothing is compared, and the strip says so.
+- **Compare** chooses **Best moment**, the closest pair of frames of the two clips, or **Whole clip**, where every look
+  of either clip must have its like in the other, in any order.
+- The options hold until the program closes. Back leaves the search as it leaves any other, and the strip goes with it.
+
+Only videos in the collection are listed, and words added to the search narrow nothing.
+
+## Playing
+
+**Start at** chooses where a match begins when it is opened: **Matching moment** or **Beginning**. It is remembered.
+A match of the whole clip has no moment and plays from the beginning, as the starting clip does. While a match of one
+moment is shown, its timeline is marked there, whichever Start at is chosen.
+
+## What is measured
+
+A frame is decoded to fit 128 by 128 pixels, black bars around it are left out, and its pixels are measured in CIE
+L\*a\*b\*:
+
+| Switch | Measures |
+| --- | --- |
+| Brightness | The mean and the median lightness |
+| Warmth | The mean of blue to yellow, and of green to magenta |
+| Colors | The share of the frame in each of 12 hues, and in none; a faint color counts partly as none |
+| Contrast | The spread of the lightness, and the range between its tenth and ninetieth percentiles |
+
+Each switch gives a difference from 0 to 1, and the distance of two frames is their root mean square times 100. A frame
+that is nothing but black or white, as in a fade, is left out unless its clip holds nothing else. `df_look_limit` turns
+the slider into the greatest distance listed.
+
+Up to 12 frames are read of a clip, spread over its length: the first key frame of each twelfth, as a key frame decodes
+alone. A clip with too few key frames has six frames decoded instead, which takes longer.
+
+## What is kept
+
+Nothing is read until the first time similar looks are asked for; the setting `looks.enabled` remembers that. From then
+on `DF_QUEUE_LOOKS` reads the collection's videos in the background, one at a time: the starting clip first, then its
+folder, then the rest. Files are only read, never written.
+
+- What is read is kept in the index's database, in `item_looks`: 25 bytes a frame, with the file's modified time. A clip
+  is read again only when its file changes. A change of metadata by Diffractor keeps the pictures, so it moves the time
+  on (`df_looks_restamp`), and a file renamed or moved keeps its record (`df_looks_moved`).
+- All of it is held in memory, under `df_looks`' `rw`, and a search compares every clip there: thousands take
+  milliseconds.
+- Reading stops while something plays, and for three seconds after, so the player has the drive to itself; only the
+  starting clip is read then. It waits for the index's own scan, and shares the faces' scan gate, so a drive that seeks
+  serves one reader at a time.
+- Closing the program loses nothing: what was read is stored every eight clips, and the next session reads the rest.
+- While clips are still being read, the strip counts them and the list fills in every second and a half.
+- A video that cannot be read is passed over until the program starts again.

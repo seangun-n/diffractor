@@ -38,6 +38,7 @@
 #include "model_db.h"
 #include "model_display.h"
 #include "model_faces_search.h"
+#include "model_looks.h"
 #include "model_index.h"
 #include "model_items.h"
 #include "model_locations.h"
@@ -2895,6 +2896,7 @@ static void start_database_and_index(const df_settings* s)
 	{
 		df_face_search_configure(state.index.faces, s->faces.photos, s->faces.videos, s->faces.paused);
 	}
+	df_looks_configure(state.index.looks, s->looks.enabled);
 
 	df_array kinds;
 	df_array_init(&kinds, sizeof(df_library_type_entry));
@@ -3342,6 +3344,7 @@ void df_frame_complete_pending_events(void)
 			df_index_state_queue_update_predictions(&state.index);
 			df_index_state_queue_update_summary(&state.index);
 			df_face_search_start_scan(state.index.faces);
+			df_looks_start_scan(state.index.looks);
 			df_face_search_names_may_have_changed(state.index.faces);
 			if (vs->view_mode == DF_VIEW_TYPE_FACES)
 			{
@@ -3679,6 +3682,7 @@ static void tick(void)
 		}
 
 		df_view_items_trim_offscreen(vs, false);
+		df_view_state_looks_tick(vs, df_now_ms());
 	}
 
 	poll_folder_watch();

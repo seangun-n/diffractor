@@ -53,6 +53,8 @@ typedef enum df_queue
 	DF_QUEUE_FACES,
 	DF_QUEUE_FACES_WORK,
 	DF_QUEUE_FACES_OVERVIEW,
+	/* Find similar looks' scan: its own strand, so a face scan under way does not hold up what the user asked for. */
+	DF_QUEUE_LOOKS,
 	/* C++'s queue_location: the location cache's work. */
 	DF_QUEUE_LOCATION,
 	/* C++'s queue_database: a thread of its own, which opens, uses and closes the index's and the face book's SQLite
@@ -66,7 +68,7 @@ typedef enum df_queue
 
 enum
 {
-	DF_QUEUE_COUNT = 30,
+	DF_QUEUE_COUNT = 31,
 	/* The bytes a task's payload holds, copied at the post: sys's SYS_TASK_PAYLOAD. */
 	DF_TASK_PAYLOAD = 48
 };

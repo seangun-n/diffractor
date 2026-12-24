@@ -822,6 +822,11 @@ static const ui_command cmd_table[DF_COMMAND_COUNT] = {
 		.tip = DF_T_TOOLTIP_RELATED, .icon = DF_ICON_COMPARE, .keys = {'R'},
 		.group = DF_CMD_GROUP_TOOLS, .tier = UI_AGENT_TIER_READ
 	},
+	[DF_CMD_SEARCH_LOOKS] = {
+		.id = DF_CMD_SEARCH_LOOKS, .label = DF_T_COMMAND_LOOKS, .name = DD_STR("search_looks"),
+		.tip = DF_T_TOOLTIP_LOOKS, .icon = DF_ICON_COMPARE,
+		.group = DF_CMD_GROUP_TOOLS, .tier = UI_AGENT_TIER_READ
+	},
 	[DF_CMD_SELECT_ALL] = {
 		.id = DF_CMD_SELECT_ALL, .label = DF_T_COMMAND_SELECT_ALL, .name = DD_STR("select_all"),
 		.keys = {UI_MOD_CTRL | 'A'}, .group = DF_CMD_GROUP_SELECTION, .tier = UI_AGENT_TIER_READ
@@ -1455,6 +1460,7 @@ static const ui_menu_entry menu_tools_entries[] = {
 	{.command = DF_CMD_TOOL_SAVE_CURRENT_VIDEO_FRAME},
 	{.kind = UI_MENU_SEPARATOR},
 	{.command = DF_CMD_SEARCH_RELATED},
+	{.command = DF_CMD_SEARCH_LOOKS},
 	{.command = DF_CMD_TOOL_DESKTOP_BACKGROUND},
 	{.command = DF_CMD_TOOL_SHARE},
 	{.command = DF_CMD_TOOL_BURN},
@@ -1475,6 +1481,7 @@ static const ui_menu_entry menu_tools_toolbar_entries[] = {
 	{.command = DF_CMD_TOOL_SAVE_CURRENT_VIDEO_FRAME},
 	{.kind = UI_MENU_SEPARATOR},
 	{.command = DF_CMD_SEARCH_RELATED},
+	{.command = DF_CMD_SEARCH_LOOKS},
 	{.command = DF_CMD_TOOL_DESKTOP_BACKGROUND},
 	{.command = DF_CMD_TOOL_SHARE},
 	{.command = DF_CMD_TOOL_BURN},
@@ -2368,6 +2375,10 @@ void df_commands_update_state(void)
 
 	set_cmd_enable(DF_CMD_REPEAT_TOGGLE, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SEARCH_RELATED, is_media_or_items_view && is_displaying_item);
+	const bool is_video = command_item != NULL && !df_item_is_folder(command_item) &&
+	                      command_item->ft->group == &df_file_group_video;
+	set_cmd_visible(DF_CMD_SEARCH_LOOKS, is_video);
+	set_cmd_enable(DF_CMD_SEARCH_LOOKS, is_media_or_items_view && is_video);
 	set_cmd_enable(DF_CMD_SELECT_ALL, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SELECT_INVERT, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SELECT_NOTHING, is_media_or_items_view && (has_selection || s->focus_key != 0));
@@ -4220,6 +4231,8 @@ bool df_commands_run(df_command id, uint64_t item)
 		}
 		return true;
 	}
+
+	case DF_CMD_SEARCH_LOOKS: df_view_state_open_looks(s, df_view_state_command_item(s)); return true;
 
 	case DF_CMD_SELECT_ALL:
 		if (s->view_mode == DF_VIEW_TYPE_FACES) df_view_faces_select_all(s);

@@ -32,6 +32,7 @@
 #include "app.h"
 #include "model_db_pack.h"
 #include "model_faces_search.h"
+#include "model_looks.h"
 #include "model_index.h"
 
 #include <sqlite3.h>
@@ -1648,7 +1649,93 @@ void df_database_clean(const df_database* self, dd_view_string indexed_items)
 		self->db,
 		"DELETE FROM item_thumbnails WHERE NOT EXISTS (SELECT 1 FROM item_properties WHERE item_properties.name = item_thumbnails.name AND item_properties.folder = item_thumbnails.folder);");
 
+	db_exec(
+		self->db,
+		"DELETE FROM item_looks WHERE NOT EXISTS (SELECT 1 FROM item_properties WHERE item_properties.name = item_looks.name AND item_properties.folder = item_looks.folder);");
+
 	(void)db_commit(self->db);
+}
+
+/* ---- Similar looks ------------------------------------------------------------------------------------------- */
+
+void df_database_load_looks(const df_database* self, struct df_looks* looks)
+{
+	if (!df_database_is_open(self))
+	{
+		return;
+	}
+	LD_CHECK(is_db_thread(self));
+
+	sqlite3_stmt* items = stmt_prepare(self->db, df_cs("select folder, name, stamp, record from item_looks"));
+	if (items == NULL)
+	{
+		return;
+	}
+	while (stmt_read(self->db, items, NULL) && !df_app_is_closing())
+	{
+		char full_buf[DF_PATH_CAP];
+		const dd_string full = path_combine(stmt_col_text(items, 0), stmt_col_text(items, 1), dd_string_make(NULL, 0),
+		                                    dd_slice_u8_make((uint8_t*)full_buf, sizeof full_buf));
+		df_looks_load(looks, full, sqlite3_column_int64(items, 2), stmt_col_blob(self->db, items, 3, NULL));
+	}
+	stmt_finalize(self->db, &items);
+	sqlite3_db_release_memory(self->db);
+}
+
+void df_database_write_looks(const df_database* self, const struct df_look_write* writes, size_t count)
+{
+	if (!df_database_is_open(self) || count == 0)
+	{
+		return;
+	}
+	LD_CHECK(is_db_thread(self));
+
+	sqlite3_stmt* put = stmt_prepare(
+		self->db, df_cs("insert or replace into item_looks (folder, name, stamp, record) values (?, ?, ?, ?)"));
+	sqlite3_stmt* restamp =
+		stmt_prepare(self->db, df_cs("update item_looks set stamp = ? where folder = ? and name = ? and stamp = ?"));
+	sqlite3_stmt* move = stmt_prepare(
+		self->db, df_cs("update or replace item_looks set folder = ?, name = ? where folder = ? and name = ?"));
+	if (put != NULL && restamp != NULL && move != NULL && db_begin(self->db))
+	{
+		for (size_t i = 0; i < count; ++i)
+		{
+			const df_look_write* w = &writes[i];
+			const dd_string folder = sys_path_folder(w->path);
+			const dd_string name = sys_path_file_name(w->path);
+			if (w->moved_to.len > 0)
+			{
+				stmt_bind_str(self->db, move, 1, sys_path_folder(w->moved_to));
+				stmt_bind_str(self->db, move, 2, sys_path_file_name(w->moved_to));
+				stmt_bind_str(self->db, move, 3, folder);
+				stmt_bind_str(self->db, move, 4, name);
+				stmt_exec(self->db, move);
+				stmt_reset(self->db, move);
+			}
+			else if (w->record.count > 0)
+			{
+				stmt_bind_str(self->db, put, 1, folder);
+				stmt_bind_str(self->db, put, 2, name);
+				stmt_bind_i64(self->db, put, 3, w->stamp);
+				stmt_bind_blob(self->db, put, 4, df_array_bytes(&w->record));
+				stmt_exec(self->db, put);
+				stmt_reset(self->db, put);
+			}
+			else
+			{
+				stmt_bind_i64(self->db, restamp, 1, w->stamp);
+				stmt_bind_str(self->db, restamp, 2, folder);
+				stmt_bind_str(self->db, restamp, 3, name);
+				stmt_bind_i64(self->db, restamp, 4, w->from);
+				stmt_exec(self->db, restamp);
+				stmt_reset(self->db, restamp);
+			}
+		}
+		(void)db_commit(self->db);
+	}
+	stmt_finalize(self->db, &put);
+	stmt_finalize(self->db, &restamp);
+	stmt_finalize(self->db, &move);
 }
 
 /* ---- Face records and face database -------------------------------------------------------------------------- */

@@ -318,6 +318,7 @@ static const named_command named_commands[] = {
 	{DD_STR("label-none"), DF_CMD_LABEL_NONE},
 	{DD_STR("pin"), DF_CMD_PIN_ITEM},
 	{DD_STR("related"), DF_CMD_SEARCH_RELATED},
+	{DD_STR("looks"), DF_CMD_SEARCH_LOOKS},
 	{DD_STR("select-all"), DF_CMD_SELECT_ALL},
 	{DD_STR("select-none"), DF_CMD_SELECT_NOTHING},
 	{DD_STR("group-taken"), DF_CMD_GROUP_ORIGINAL},

@@ -33,6 +33,8 @@ struct sqlite3;
 struct sqlite3_stmt;
 struct df_index_state;
 struct df_face_search;
+struct df_look_write;
+struct df_looks;
 
 /* The index's database, in the profile's cache folder: its file's name, without the extension. */
 static const dd_string DF_INDEX_DATABASE_NAME = DD_STR("diffractor-cache");
@@ -231,6 +233,10 @@ dd_status df_database_load_index_values(const df_database* self, dd_error* error
    Runs on DF_QUEUE_DATABASE. */
 void df_database_load_face_records(const df_database* self, struct df_face_search* faces);
 void df_database_delete_face_records(const df_database* self);
+
+/* Hands looks every stored look (docs/looks.md#what-is-kept), and makes count changes to them in one transaction. */
+void df_database_load_looks(const df_database* self, struct df_looks* looks);
+void df_database_write_looks(const df_database* self, const struct df_look_write* writes, size_t count);
 
 /* Opens, writes, polls, and closes the face database on DF_QUEUE_DATABASE. */
 void df_database_open_faces(df_database* self, dd_string path);

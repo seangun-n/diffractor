@@ -143,6 +143,7 @@ static const dd_string queue_names[DF_QUEUE_COUNT] = {
 	DD_STR("faces"),                /* DF_QUEUE_FACES */
 	DD_STR("faces_work"),           /* DF_QUEUE_FACES_WORK */
 	DD_STR("faces_overview"),       /* DF_QUEUE_FACES_OVERVIEW */
+	DD_STR("looks"),                /* DF_QUEUE_LOOKS */
 	DD_STR("locations"),            /* DF_QUEUE_LOCATION */
 	DD_STR("database"),             /* DF_QUEUE_DATABASE */
 	DD_STR("map_tile_db"),          /* DF_QUEUE_TILE_DB */
@@ -157,7 +158,7 @@ static bool is_valid_queue(df_queue queue)
 static bool is_background_queue(df_queue queue)
 {
 	return queue != DF_QUEUE_AGENT && queue != DF_QUEUE_FACES && queue != DF_QUEUE_FACES_WORK &&
-	       queue != DF_QUEUE_FACES_OVERVIEW;
+	       queue != DF_QUEUE_FACES_OVERVIEW && queue != DF_QUEUE_LOOKS;
 }
 
 static bool is_single_replace_queue(df_queue queue)
@@ -330,27 +331,31 @@ static void trampoline_25(void* ctx, dd_view_u8 p)
 }
 static void trampoline_26(void* ctx, dd_view_u8 p)
 {
-	run_queue_task(DF_QUEUE_LOCATION, ctx, p);
+	run_queue_task(DF_QUEUE_LOOKS, ctx, p);
 }
 static void trampoline_27(void* ctx, dd_view_u8 p)
 {
-	run_queue_task(DF_QUEUE_DATABASE, ctx, p);
+	run_queue_task(DF_QUEUE_LOCATION, ctx, p);
 }
 static void trampoline_28(void* ctx, dd_view_u8 p)
 {
-	run_queue_task(DF_QUEUE_TILE_DB, ctx, p);
+	run_queue_task(DF_QUEUE_DATABASE, ctx, p);
 }
 static void trampoline_29(void* ctx, dd_view_u8 p)
+{
+	run_queue_task(DF_QUEUE_TILE_DB, ctx, p);
+}
+static void trampoline_30(void* ctx, dd_view_u8 p)
 {
 	run_queue_task(DF_QUEUE_MEDIA_PREVIEW, ctx, p);
 }
 
 static const sys_task_fn queue_trampolines[DF_QUEUE_COUNT] =
-	{trampoline_0,  trampoline_1,  trampoline_2,  trampoline_3,  trampoline_4,  trampoline_5,
-     trampoline_6,  trampoline_7,  trampoline_8,  trampoline_9,  trampoline_10, trampoline_11,
-     trampoline_12, trampoline_13, trampoline_14, trampoline_15, trampoline_16, trampoline_17,
-     trampoline_18, trampoline_19, trampoline_20, trampoline_21, trampoline_22, trampoline_23,
-     trampoline_24, trampoline_25, trampoline_26, trampoline_27, trampoline_28, trampoline_29};
+	{trampoline_0,  trampoline_1,  trampoline_2,  trampoline_3,  trampoline_4,  trampoline_5,  trampoline_6,
+     trampoline_7,  trampoline_8,  trampoline_9,  trampoline_10, trampoline_11, trampoline_12, trampoline_13,
+     trampoline_14, trampoline_15, trampoline_16, trampoline_17, trampoline_18, trampoline_19, trampoline_20,
+     trampoline_21, trampoline_22, trampoline_23, trampoline_24, trampoline_25, trampoline_26, trampoline_27,
+     trampoline_28, trampoline_29, trampoline_30};
 
 /* ---- Owned posts --------------------------------------------------------------------------------------------- */
 
@@ -1419,6 +1424,7 @@ dd_status df_async_start(dd_error* error)
 		{DF_QUEUE_FACES, SYS_PRIORITY_BULK, 1},
 		{DF_QUEUE_FACES_WORK, SYS_PRIORITY_BULK, face_threads},
 		{DF_QUEUE_FACES_OVERVIEW, SYS_PRIORITY_BACKGROUND, 1},
+		{DF_QUEUE_LOOKS, SYS_PRIORITY_BULK, 1},
 		{DF_QUEUE_LOCATION, SYS_PRIORITY_BACKGROUND, 1},
 		{DF_QUEUE_MEDIA_PREVIEW, SYS_PRIORITY_INTERACTIVE, 1},
 	};

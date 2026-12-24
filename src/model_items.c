@@ -2995,6 +2995,58 @@ static df_group_key related_group_key(df_search_result_type search_result_type)
 	return result;
 }
 
+static df_group_key look_group_key(const df_item* item)
+{
+	const bool start = item->look == DF_ITEM_LOOK_START;
+	df_group_key result = make_typed_group_key(DF_GROUP_KEY_GROUPED_VALUE);
+	result.order1 = start ? 0 : 1;
+	result.text1 = df_intern(df_tt(start ? DF_T_LOOKS_STARTING_CLIP : DF_T_LOOKS_TITLE));
+	result.icon = DF_ICON_COMPARE;
+	return result;
+}
+
+void df_item_set_look(df_item* item, const df_search_result* match)
+{
+	item->look = DF_ITEM_LOOK_NONE;
+	item->look_distance = 0;
+	item->look_ms = 0;
+	item->look_text = df_string_empty();
+	if (match->type != DF_SEARCH_RESULT_LOOK && match->type != DF_SEARCH_RESULT_LOOK_WHOLE)
+	{
+		return;
+	}
+	item->look_distance = match->distance;
+	if (match->distance < 0)
+	{
+		item->look = DF_ITEM_LOOK_START;
+		item->look_text = df_tt(DF_T_LOOKS_STARTING_CLIP);
+	}
+	else if (match->type == DF_SEARCH_RESULT_LOOK_WHOLE)
+	{
+		item->look = DF_ITEM_LOOK_WHOLE;
+		item->look_text = df_tt(DF_T_LOOKS_WHOLE_MATCHES);
+	}
+	else
+	{
+		char time[32];
+		char text[DF_SHORT_TEXT_CAP];
+		const uint32_t at = match->look_ms / 1000u;
+		if (at >= 3600u)
+		{
+			(void)snprintf(time, sizeof time, "%u:%02u:%02u", at / 3600u, at / 60u % 60u, at % 60u);
+		}
+		else
+		{
+			(void)snprintf(time, sizeof time, "%u:%02u", at / 60u, at % 60u);
+		}
+		const df_fmt_arg arg = df_arg_text(df_cs(time));
+		item->look = DF_ITEM_LOOK_MOMENT;
+		item->look_ms = match->look_ms;
+		item->look_text = df_intern(
+			df_format(df_tt(DF_T_LOOKS_MATCHES_AT_FMT), (df_fmt_args){&arg, 1}, dd_slice_of(text, sizeof text)));
+	}
+}
+
 static df_group_key rating_group_key(const df_item* item)
 {
 	const df_file_type_ref ft = item->ft != NULL ? item->ft : &df_file_type_other;
@@ -3232,7 +3284,8 @@ df_group_key df_item_group_key(const df_item* item, df_group_by group_order, uin
 	case DF_GROUP_BY_GENRE: return genre_group_key(item);
 	case DF_GROUP_BY_SHUFFLE: return make_typed_group_key(DF_GROUP_KEY_GROUPED_VALUE);
 	case DF_GROUP_BY_PRESENCE: return presence_group_key((df_item_presence)item->presence);
-	case DF_GROUP_BY_RELATED: return related_group_key(search_result_type);
+	case DF_GROUP_BY_RELATED:
+		return item->look != DF_ITEM_LOOK_NONE ? look_group_key(item) : related_group_key(search_result_type);
 	case DF_GROUP_BY_FILE_TYPE: return media_type_group_key(item);
 	}
 	return media_type_group_key(item);
@@ -3334,7 +3387,11 @@ static int32_t cmp_items_core(item_sort_kind kind, const df_item* l, const df_it
 		return 0;
 
 	case SORT_KIND_RELATED:
-		/* Distance is not stored on df_item directly; order by natural name as fallback. */
+		/* Only a look's distance is kept on the item; the other related searches' order by name. */
+		if (l->look_distance != r->look_distance)
+		{
+			return l->look_distance < r->look_distance ? -1 : 1;
+		}
 		return txt_natural_cmp(l->name, r->name);
 
 	case SORT_KIND_SIZE_DESC: return cmp_u64_desc(l->size, r->size, l->name, r->name);

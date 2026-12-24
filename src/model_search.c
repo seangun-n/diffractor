@@ -1927,6 +1927,11 @@ bool df_search_has_related(const df_search* self)
 	return self->related.path.len > 0;
 }
 
+bool df_search_is_look(const df_search* self)
+{
+	return df_search_has_related(self) && self->related.look;
+}
+
 bool df_search_has_date(const df_search* self)
 {
 	for (size_t i = 0; i < self->term_count; ++i)
@@ -2657,7 +2662,7 @@ dd_string df_search_format_terms(const df_search* self, dd_slice_u8 out)
 
 	if (df_search_has_related(self))
 	{
-		term_join_scope(&b, df_tt(DF_T_QUERY_RELATED), self->related.path);
+		term_join_scope(&b, df_tt(self->related.look ? DF_T_QUERY_LOOKS : DF_T_QUERY_RELATED), self->related.path);
 	}
 
 	for (size_t i = 0; i < self->term_count; ++i)
@@ -3656,6 +3661,12 @@ dd_status df_search_parse_part(df_search* self, const df_search_part* part)
 		if (txt_icmp(part->scope, df_cs("related")) == 0 || txt_icmp(part->scope, df_tt(DF_T_QUERY_RELATED)) == 0)
 		{
 			self->related.path = df_intern(part->term);
+			return DD_OK;
+		}
+		if (txt_icmp(part->scope, df_cs("looks")) == 0 || txt_icmp(part->scope, df_tt(DF_T_QUERY_LOOKS)) == 0)
+		{
+			self->related.path = df_intern(part->term);
+			self->related.look = true;
 			return DD_OK;
 		}
 

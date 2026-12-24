@@ -51,6 +51,7 @@ route a task by this table, then by that comment.
 | `model_property.c`, `model_property_ids.h`, `model_dates.c`, `model_tags.c` | Properties, the date pack, tags |
 | `model_location.c`, `model_locations.c`, `model_visits.c`, `model_explore.c` | GPS values, the gazetteer, visits, Explore ([locations.md](locations.md)) |
 | `model_faces*.c` | Faces ([faces.md](faces.md)) |
+| `model_looks.c` | Similar looks ([looks.md](looks.md)) |
 | `model_movie.c`, `model_zoom.c`, `model_bulk_change.c`, `model_document.c` | The Movie document ([movie.md](movie.md)); zoom's maths ([zoom.md](zoom.md)); bulk changes, for Undo; the read-only text or hex document of a file no viewer shows |
 | `view_*.c` | A view each: Items (`view_items.c`), the media view and its presentation on another screen (`view_media.c`), the strip (`view_selector.c`), the task views' row list (`view_list.c`), and the batch, edit, explore, faces, import, locate, map, movie, options, rename, sync, tag review and tags views |
 | `ui_view.c`, `ui_view.h` | `df_view_ops`, the invalidation flags, bars and menus |
@@ -208,6 +209,7 @@ The translations are published by one atomic pointer store (`sys_atomic_store_up
 | `visible_plan.mutex` | The plan for decoding the visible items |
 | `stats.database_size_lock` | The database's size and path, published together by the database thread and copied together before the UI formats them |
 | The scan I/O gate's mutex | Which index and face reads run ([The index and search](#the-index-and-search)) |
+| `df_looks`' `rw` | What was read of each video for [similar looks](looks.md), the starting clip, the options and the scan's progress. A search copies the clips out in pieces and compares them without it |
 | `db_writes`' lock | The database's write queue, a `df_handoff_queue` |
 | `ui_map_common.c`'s mutexes | The tile cache, each tile entry, the download queue |
 | `df_crash_files_db`'s `mtx` | The crash-files list |
@@ -226,7 +228,7 @@ the rest of the program posts to a `df_queue` and never names a strand or a thre
 
 ### Queues and strands
 
-There are 30 queues. `df_async_start` makes the pool, clamp(processors * 2, 4, 32) threads, and maps the queues to
+There are 31 queues. `df_async_start` makes the pool, clamp(processors * 2, 4, 32) threads, and maps the queues to
 strands (at most `DF_SCHEDULER_MAX_STRANDS`, 32). Each queue's ring holds `DF_QUEUE_RING_CAP` (512) tasks; a post to a
 full one answers `DD_LIMIT`.
 
@@ -240,6 +242,7 @@ full one answers `DD_LIMIT`.
 | A strand each | `CLOUD`, `INDEX`, `WEB`, `FACES_OVERVIEW`, `LOCATION` | Background | 1 |
 | Map tiles | `MAP_TILE` | Normal | `DF_MAP_TILE_WORKERS`: twice `DF_MAP_TILE_DOWNLOADS` (2), so a stored tile decodes while downloads wait |
 | Faces | `FACES` | Bulk | 1 |
+| Similar looks | `LOOKS` | Bulk | 1 |
 | Face work | `FACES_WORK` | Bulk | clamp(processors / 2, 1, 8) |
 | Threads of their own | `DATABASE` ("database"), `TILE_DB` ("map tile database") | - | 1 |
 
