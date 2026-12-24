@@ -54,6 +54,9 @@ static inline int64_t df_map_tile_db_key(int32_t z, int32_t x, int32_t y)
    (at least DF_PATH_CAP bytes) and returns a view of it; empty when there is no cache folder. */
 dd_string df_resolve_tile_cache_db_path(dd_slice_u8 out);
 
+/* The same for another rebuildable store of small pictures, by its file's name. */
+dd_string df_resolve_cache_db_path(dd_string name, dd_slice_u8 out);
+
 /* SQLite tile cache instance. Owned by the DF_QUEUE_TILE_DB thread once opened. */
 typedef struct df_tile_cache_db
 {
@@ -73,12 +76,23 @@ typedef struct df_tile_cache_db
 
 	bool in_transaction;
 	uint32_t writes_since_prune;
+	uint32_t max_unused_days; /* what a prune holds it to: the map tiles' limits unless set */
+	int64_t max_bytes;
 } df_tile_cache_db;
 
 /* Initializes a zeroed or uninitialized tile cache struct. Does not open any file. */
 void df_tile_cache_db_init(df_tile_cache_db* self);
 
-/* Whether the calling thread is the thread that opened self. */
+/* Sets what a prune holds the store to. After df_tile_cache_db_init. */
+void df_tile_cache_db_set_limits(df_tile_cache_db* self, uint32_t unused_days, int64_t max_size_bytes);
+
+/* Hands the store to the calling thread. Its callers take turns under a lock of their own. */
+void df_tile_cache_db_adopt(df_tile_cache_db* self);
+
+/* Deletes a closed store's file, and the log beside it. */
+void df_tile_cache_delete_files(dd_string path);
+
+/* Whether the calling thread is the thread that opened self, or last adopted it. */
 bool df_tile_cache_db_is_db_thread(const df_tile_cache_db* self);
 
 /* Whether the SQLite connection is currently open. */
@@ -110,7 +124,7 @@ void df_tile_cache_db_store_at(df_tile_cache_db* self, int64_t key, dd_view_u8 d
    DF_QUEUE_TILE_DB thread. */
 void df_tile_cache_db_flush(df_tile_cache_db* self);
 
-/* Prunes with default limits (DF_TILE_CACHE_MAX_UNUSED_DAYS, DF_TILE_CACHE_MAX_BYTES).
+/* Prunes with the store's limits (DF_TILE_CACHE_MAX_UNUSED_DAYS, DF_TILE_CACHE_MAX_BYTES unless set).
    DF_QUEUE_TILE_DB thread. */
 void df_tile_cache_db_prune(df_tile_cache_db* self);
 

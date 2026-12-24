@@ -50,7 +50,7 @@ route a task by this table, then by that comment.
 | `model_db*.c`, `model_tile_cache.c` | SQLite: the index's database and its packed properties, the face book, the map tile cache |
 | `model_property.c`, `model_property_ids.h`, `model_dates.c`, `model_tags.c` | Properties, the date pack, tags |
 | `model_location.c`, `model_locations.c`, `model_visits.c`, `model_explore.c` | GPS values, the gazetteer, visits, Explore ([locations.md](locations.md)) |
-| `model_faces*.c` | Faces ([faces.md](faces.md)) |
+| `model_faces*.c`, `model_face_pictures.c` | Faces ([faces.md](faces.md)) |
 | `model_looks.c` | Similar looks ([looks.md](looks.md)) |
 | `model_movie.c`, `model_zoom.c`, `model_bulk_change.c`, `model_document.c` | The Movie document ([movie.md](movie.md)); zoom's maths ([zoom.md](zoom.md)); bulk changes, for Undo; the read-only text or hex document of a file no viewer shows |
 | `view_*.c` | A view each: Items (`view_items.c`), the media view and its presentation on another screen (`view_media.c`), the strip (`view_selector.c`), the task views' row list (`view_list.c`), and the batch, edit, explore, faces, import, locate, map, movie, options, rename, sync, tag review and tags views |
@@ -373,6 +373,7 @@ connection belongs to one thread for its life.
 | The face book | `model_db_faces.c` | `DATABASE` | `diffractor-people.db`, in the data folder |
 | The import history | `model_db.c` (`df_import_history`) | The thread that runs an import without the index (`df_run_import_batch`) | The index's file, beside the index's own connection in this process or another |
 | The tile cache | `model_tile_cache.c` | `TILE_DB` | `map-tiles-cache.db`, beside the index |
+| The kept face pictures | `model_face_pictures.c`, over `model_tile_cache.c` | Any worker, under its lock | `face-pictures-cache.db`, beside the index |
 
 - **Containment.** Only `model_db*.c`, `model_tile_cache.c` and the tests call `sqlite3_`: `tools/lint_repo.ps1`'s
   `sqlite-containment` rule fails any other source that does, so a connection's thread is one module's to keep.

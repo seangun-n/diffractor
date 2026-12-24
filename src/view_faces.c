@@ -26,6 +26,7 @@
 #include "libdesktop/text/utf.h"
 #include "libdesktop/text/wildcard.h"
 #include "libdesktop/ui/window.h"
+#include "model_face_pictures.h"
 #include "model_index.h"
 #include "model_location.h"
 
@@ -103,6 +104,8 @@ typedef struct df_crop_job
 	df_array faces; /* df_crop_job_face */
 	bool whole_picture;
 	bool video;
+	bool looked; /* what is kept of its faces was shown already: the rest are read from the file */
+	bool ahead;  /* kept for when the page scrolls to them, and shown nowhere yet */
 } df_crop_job;
 
 typedef struct df_crop_result
@@ -116,6 +119,7 @@ typedef struct df_crop_delivery
 	uint64_t generation;
 	int32_t edge;
 	df_array results; /* df_crop_result, owned by delivery until UI handles it */
+	bool ahead;
 } df_crop_delivery;
 
 typedef struct df_crop_cache_entry
@@ -279,6 +283,7 @@ typedef struct df_view_faces_state
 
 	df_array crops; /* df_crop_cache_entry */
 	uint64_t crop_generation;
+	uint32_t kept_ahead; /* the faces from the first shown on that were asked for ahead of the view */
 
 	dd_string test_anchor_key;
 	float test_anchor_screen_y;
@@ -301,6 +306,7 @@ static df_view_faces_state g_faces;
 /* ---- Forward declarations ------------------------------------------------------------------------------------ */
 
 static void request_crops(df_view_state* s);
+static bool crop_queue_idle(void);
 static int32_t crop_edge_now(void);
 static void build_rows_internal(df_view_state* s);
 static void build_cells_internal(df_view_state* s, bool has_focus_face, uint32_t focus_face);
@@ -1306,6 +1312,16 @@ static void crop_deliver_ui(void* block)
 		return;
 	}
 
+	if (d->ahead)
+	{
+		df_crop_delivery_release(d);
+		if (crop_queue_idle())
+		{
+			request_crops(df_view_state_instance());
+		}
+		return;
+	}
+
 	char preview_key_buf[DF_CROP_KEY_CAP];
 	dd_string preview_key = g_faces.preview_face.path.len > 0
 	                            ? df_faces_crop_key(&g_faces.preview_face,
@@ -1376,14 +1392,63 @@ static void crop_deliver_ui(void* block)
 
 	df_frame_invalidate_view(preview_cut ? (DF_VIEW_INVALID_VIEW_REDRAW | DF_VIEW_INVALID_TOOLTIP)
 	                                     : DF_VIEW_INVALID_VIEW_REDRAW);
-	if (edge_done < target_edge)
+	if (edge_done < target_edge || crop_queue_idle())
 	{
 		request_crops(df_view_state_instance());
 	}
 }
 
+static df_face_place crop_place(const df_crop_job* j, const df_crop_job_face* face)
+{
+	return (df_face_place){j->path, face->area, j->video, face->frame_ms};
+}
+
+/* Purpose: takes the faces whose pictures are kept out of the job: into out_results, or for one ahead of the view just
+   out. Answers whether any are left to read from the file. */
+static bool take_kept_pictures(df_crop_job* j, df_array* out_results)
+{
+	if (j->whole_picture)
+	{
+		return true;
+	}
+	df_files ff;
+	const bool have_files = df_files_init(&ff) == DD_OK;
+	for (size_t i = j->faces.count; i-- > 0 && have_files;)
+	{
+		const df_crop_job_face face = *(const df_crop_job_face*)df_array_at(&j->faces, i);
+		const df_face_place place = crop_place(j, &face);
+		if (j->ahead)
+		{
+			if (df_face_pictures_has(&place, j->edge))
+			{
+				df_array_remove(&j->faces, i);
+			}
+			continue;
+		}
+		const df_image* image = df_face_pictures_load(&ff, &place, j->edge);
+		df_crop_result* r = image != NULL ? (df_crop_result*)df_array_push(out_results) : NULL;
+		if (r == NULL)
+		{
+			df_image_release(image);
+			continue;
+		}
+		*r = (df_crop_result){face.key, image};
+		df_array_remove(&j->faces, i);
+	}
+	if (have_files)
+	{
+		df_files_free(&ff);
+	}
+	return j->faces.count > 0;
+}
+
 static void cut_job(const df_crop_job* j, df_array* out_results)
 {
+	df_files ff;
+	if (df_files_init(&ff) != DD_OK)
+	{
+		return;
+	}
 	double smallest = 1.0;
 	const df_crop_job_face* faces = (const df_crop_job_face*)j->faces.p;
 	for (size_t i = 0; i < j->faces.count; ++i)
@@ -1399,7 +1464,8 @@ static void cut_job(const df_crop_job* j, df_array* out_results)
 		}
 	}
 	const int32_t max_edge = df_faces_defaults()->decode_edge;
-	int32_t bound = (int32_t)ceil((double)j->edge / smallest);
+	int32_t bound = (int32_t)ceil((double)(j->whole_picture ? j->edge : df_face_pictures_kept_edge(j->edge)) /
+	                              smallest);
 	bound = df_clamp_i32(bound, j->edge, max_edge);
 
 	if (j->video)
@@ -1454,9 +1520,10 @@ static void cut_job(const df_crop_job* j, df_array* out_results)
 					{
 						dp[at] = df_decode_face_frame(&read, at, (ld_size){bound, bound});
 					}
+					const df_face_place place = crop_place(j, &faces[i]);
 					const df_image* img = (j->whole_picture || dp[at] == NULL)
 					                          ? df_image_retain(dp[at])
-					                          : df_faces_cut_tile(dp[at], faces[i].area, j->edge);
+					                          : df_face_pictures_cut(&ff, &place, dp[at], j->edge);
 					df_crop_result* r = (df_crop_result*)df_array_push(out_results);
 					if (r != NULL)
 					{
@@ -1480,8 +1547,6 @@ static void cut_job(const df_crop_job* j, df_array* out_results)
 	}
 	else
 	{
-		df_files ff;
-		df_files_init(&ff);
 		df_array owned;
 		df_array_init(&owned, sizeof(uint8_t));
 
@@ -1493,9 +1558,10 @@ static void cut_job(const df_crop_job* j, df_array* out_results)
 		                                              (ld_size){bound, bound});
 		for (size_t i = 0; i < j->faces.count; ++i)
 		{
+			const df_face_place place = crop_place(j, &faces[i]);
 			const df_image* img = (j->whole_picture || decoded == NULL)
 			                          ? df_image_retain(decoded)
-			                          : df_faces_cut_tile(decoded, faces[i].area, j->edge);
+			                          : df_face_pictures_cut(&ff, &place, decoded, j->edge);
 			df_crop_result* r = (df_crop_result*)df_array_push(out_results);
 			if (r != NULL)
 			{
@@ -1509,8 +1575,9 @@ static void cut_job(const df_crop_job* j, df_array* out_results)
 		}
 		df_image_release(decoded);
 		df_array_free(&owned);
-		df_files_free(&ff);
 	}
+	df_files_free(&ff);
+	df_face_pictures_flush();
 
 	/* Ensure every requested face has an answer so it isn't requested again immediately. */
 	for (size_t i = 0; i < j->faces.count; ++i)
@@ -1551,16 +1618,33 @@ static void crop_worker(dd_view_u8 payload)
 			sys_mutex_unlock_exclusive(&g_faces.crop_queue.rw);
 			return;
 		}
-		j = *(df_crop_job*)df_array_at(&g_faces.crop_queue.jobs, 0);
-		df_array_remove(&g_faces.crop_queue.jobs, 0);
-		generation = g_faces.crop_queue.generation;
-		const df_crop_job_face* fp = (const df_crop_job_face*)j.faces.p;
-		for (size_t i = 0; i < j.faces.count; ++i)
+		/* Pictures kept on disk show before any file is read: a slow read holds none of them back. */
+		size_t next = 0;
+		const df_crop_job* queued = (const df_crop_job*)g_faces.crop_queue.jobs.p;
+		for (size_t i = 0; i < g_faces.crop_queue.jobs.count; ++i)
 		{
-			dd_string* slot = (dd_string*)df_array_push(&g_faces.crop_queue.cutting);
+			if (!queued[i].looked)
+			{
+				next = i;
+				break;
+			}
+		}
+		j = *(df_crop_job*)df_array_at(&g_faces.crop_queue.jobs, next);
+		df_array_remove(&g_faces.crop_queue.jobs, next);
+		generation = g_faces.crop_queue.generation;
+		const size_t taken = j.faces.count;
+		dd_string* const taken_keys = dd_alloc(df_alloc(), taken * sizeof *taken_keys);
+		const df_crop_job_face* fp = (const df_crop_job_face*)j.faces.p;
+		for (size_t i = 0; i < taken; ++i)
+		{
+			dd_string* slot = taken_keys != NULL ? (dd_string*)df_array_push(&g_faces.crop_queue.cutting) : NULL;
 			if (slot != NULL)
 			{
 				*slot = fp[i].key;
+			}
+			if (taken_keys != NULL)
+			{
+				taken_keys[i] = fp[i].key;
 			}
 		}
 		sys_mutex_unlock_exclusive(&g_faces.crop_queue.rw);
@@ -1571,27 +1655,48 @@ static void crop_worker(dd_view_u8 payload)
 			d->generation = generation;
 			d->edge = j.edge;
 			df_array_init(&d->results, sizeof(df_crop_result));
-			cut_job(&j, &d->results);
+			d->ahead = j.ahead;
+			if (j.looked)
+			{
+				cut_job(&j, &d->results);
+				df_array_clear(&j.faces);
+			}
+			else if (take_kept_pictures(&j, &d->results))
+			{
+				j.looked = true;
+			}
 		}
+		const bool again = d != NULL && j.faces.count > 0;
 
 		sys_mutex_lock_exclusive(&g_faces.crop_queue.rw);
-		for (size_t i = 0; i < j.faces.count; ++i)
+		for (size_t i = 0; i < taken && taken_keys != NULL; ++i)
 		{
 			dd_string* cp = (dd_string*)g_faces.crop_queue.cutting.p;
 			for (size_t k = 0; k < g_faces.crop_queue.cutting.count; ++k)
 			{
-				if (dd_string_eq(cp[k], fp[i].key))
+				if (dd_string_eq(cp[k], taken_keys[i]))
 				{
 					df_array_remove(&g_faces.crop_queue.cutting, k);
 					break;
 				}
 			}
 		}
+		df_crop_job* const waiting = again ? (df_crop_job*)df_array_push(&g_faces.crop_queue.jobs) : NULL;
+		if (waiting != NULL)
+		{
+			*waiting = j;
+			df_array_init(&j.faces, sizeof(df_crop_job_face));
+		}
 		sys_mutex_unlock_exclusive(&g_faces.crop_queue.rw);
 
+		dd_free(df_alloc(), taken_keys, taken * sizeof *taken_keys);
 		crop_job_free(&j);
 
-		if (d != NULL)
+		if (d != NULL && again && d->results.count == 0)
+		{
+			crop_delivery_free(d);
+		}
+		else if (d != NULL)
 		{
 			/* Refused, the crops are released: the view keeps the ones it has. */
 			(void)df_ui_post_owned(crop_deliver_ui, d, df_crop_delivery_release);
@@ -1760,6 +1865,61 @@ static int32_t cmp_crop_wanted_dist(void* ctx, const void* a, const void* b)
 	const df_crop_wanted* wa = (const df_crop_wanted*)a;
 	const df_crop_wanted* wb = (const df_crop_wanted*)b;
 	return wa->distance < wb->distance ? -1 : (wa->distance > wb->distance ? 1 : 0);
+}
+
+/* Purpose: with every picture in view shown, has those the page scrolls to next cut and kept, a few files at a time, so
+   that they are there when it does. */
+static void add_jobs_ahead(const df_view_state* s, int32_t edge, uint32_t first, df_array* jobs)
+{
+	enum
+	{
+		AHEAD_AT_ONCE = 24,
+		AHEAD_AT_MOST = 600
+	};
+	const df_face_cell* cells = (const df_face_cell*)g_faces.cells.p;
+	for (uint32_t n = 0; n < AHEAD_AT_ONCE && g_faces.kept_ahead < AHEAD_AT_MOST; ++n)
+	{
+		const size_t at = (size_t)first + g_faces.kept_ahead;
+		if (at >= g_faces.cells.count)
+		{
+			return;
+		}
+		g_faces.kept_ahead += 1;
+		const df_faces_shown* shown = &cells[at].shown;
+		df_index_file file;
+		if (shown->path.len == 0 || !df_index_state_find_item(s->item_index, shown->path, &file) || file.ft == NULL)
+		{
+			continue;
+		}
+		df_crop_job* last = jobs->count > 0 ? (df_crop_job*)df_array_at(jobs, jobs->count - 1) : NULL;
+		if (last == NULL || !dd_string_eq(last->path, shown->path))
+		{
+			last = (df_crop_job*)df_array_push(jobs);
+			if (last == NULL)
+			{
+				return;
+			}
+			last->path = shown->path;
+			last->ft = file.ft;
+			last->edge = edge;
+			last->video = shown->has_frame_ms;
+			last->ahead = true;
+			df_array_init(&last->faces, sizeof(df_crop_job_face));
+		}
+		df_crop_job_face* face = (df_crop_job_face*)df_array_push(&last->faces);
+		if (face != NULL)
+		{
+			*face = (df_crop_job_face){cells[at].str_key, shown->area, shown->has_frame_ms ? shown->frame_ms : 0u};
+		}
+	}
+}
+
+static bool crop_queue_idle(void)
+{
+	sys_mutex_lock_exclusive(&g_faces.crop_queue.rw);
+	const bool idle = g_faces.crop_queue.jobs.count == 0 && g_faces.crop_queue.cutting.count == 0;
+	sys_mutex_unlock_exclusive(&g_faces.crop_queue.rw);
+	return idle;
 }
 
 static void request_crops(df_view_state* s)
@@ -2008,6 +2168,14 @@ static void request_crops(df_view_state* s)
 
 	df_hash_free(&job_of);
 	df_array_free(&wants);
+	if (jobs.count > 0)
+	{
+		g_faces.kept_ahead = 0;
+	}
+	else
+	{
+		add_jobs_ahead(s, edge, first, &jobs);
+	}
 	crop_queue_plan(&jobs, g_faces.crop_generation);
 	df_array_free(&jobs);
 }

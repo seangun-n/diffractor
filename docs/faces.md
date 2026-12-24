@@ -706,6 +706,15 @@ pictures and videos with faces found, and in more than half of them, and that gr
 all of it lists the folder's name after the people they most likely are: as whoever is called so, or as a new person. It
 never starts chosen, so nothing is named after a folder unless the user chooses it.
 
+### 9.7 Kept face pictures
+
+The picture of a face shown in Faces, the sidebar and Explore is cut from its photo or its video's frame once, and kept
+in `face-pictures-cache.db` in the cache folder, apart from the index and the face book. After that it is shown from
+there, without its file being read, and shows while the file's drive is slow, busy or away. In Faces the kept pictures
+in view are shown first, before any file is read for the rest; with everything in view shown, the pictures the page
+scrolls to next are cut, up to 600 faces on. The file holds up to 512 MB, dropping pictures not shown for a year and
+then the oldest. **Delete face data** empties it, and deleting it by hand loses nothing but the time to cut them again.
+
 ## 10. Saving names to files
 
 Diffractor writes names into files only when a person is renamed. **Save names to files** (`DF_CMD_FACE_SAVE_NAMES`) is

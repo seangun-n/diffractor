@@ -21,6 +21,7 @@
 #include "app_settings.h"
 #include "app_text.h"
 #include "files.h"
+#include "model_face_pictures.h"
 #include "model_faces_search.h"
 #include "model_index.h"
 #include "model_locations.h"
@@ -2027,16 +2028,22 @@ static void on_face_tiles_worker(void* block)
 		{
 			continue;
 		}
+		const df_face_place place = {faces[i].path, faces[i].area, from_video, faces[i].frame_ms};
+		*slot = df_face_pictures_load(&ff, &place, edge);
+		if (*slot != NULL)
+		{
+			continue;
+		}
 		const double scale = faces[i].area.width > faces[i].area.height ? faces[i].area.width * 1.6
 		                                                                : faces[i].area.height * 1.6;
-		double bound_d = ceil((double)edge / (scale > 1e-6 ? scale : 1e-6));
+		double bound_d = ceil((double)df_face_pictures_kept_edge(edge) / (scale > 1e-6 ? scale : 1e-6));
 		bound_d = f64_clamp(bound_d, (double)edge, decode_edge);
 		const int32_t bound = (int32_t)bound_d;
 		const df_image* src = df_decode_face_source(&ff, faces[i].path, file.ft, from_video,
 		                                            from_video ? faces[i].frame_ms : 0u, (ld_size){bound, bound});
 		if (src != NULL)
 		{
-			*slot = df_faces_cut_tile(src, faces[i].area, edge);
+			*slot = df_face_pictures_cut(&ff, &place, src, edge);
 			df_image_release(src);
 		}
 	}
@@ -2045,6 +2052,7 @@ static void on_face_tiles_worker(void* block)
 	{
 		df_files_free(&ff);
 	}
+	df_face_pictures_flush();
 	(void)df_ui_post_owned(on_face_tiles_ui, job, explore_faces_job_release);
 }
 

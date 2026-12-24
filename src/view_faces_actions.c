@@ -30,6 +30,7 @@
 #include "libdesktop/ui/def.h"
 #include "libdesktop/ui/event.h"
 #include "libdesktop/ui/window.h"
+#include "model_face_pictures.h"
 #include "model_index.h"
 #include "model_search.h"
 #include "ui_dialog.h"
@@ -382,20 +383,27 @@ static void cut_tiles_worker(void* block)
 			{
 				continue;
 			}
+			const df_face_place place = {s->path, s->area, s->has_frame_ms, s->frame_ms};
+			task->tiles[i] = df_face_pictures_load(&ff, &place, task->edge);
+			if (task->tiles[i] != NULL)
+			{
+				continue;
+			}
 			const double scale = fmax(s->area.width, s->area.height) * 1.6;
-			const int32_t raw_bound = (int32_t)ceil((double)task->edge / scale);
+			const int32_t raw_bound = (int32_t)ceil((double)df_face_pictures_kept_edge(task->edge) / scale);
 			const int32_t bound = df_clamp_i32(raw_bound, task->edge, t->decode_edge);
 			const df_image* src = df_decode_face_source(&ff, s->path, item.ft, from_video,
 			                                            s->has_frame_ms ? s->frame_ms : 0u, (ld_size){bound, bound});
 			if (src != NULL)
 			{
-				task->tiles[i] = df_faces_cut_tile(src, s->area, task->edge);
+				task->tiles[i] = df_face_pictures_cut(&ff, &place, src, task->edge);
 				df_image_release(src);
 			}
 		}
 		df_files_free(&ff);
 	}
 
+	df_face_pictures_flush();
 	(void)df_ui_post_owned(cut_tiles_ui, task, cut_tiles_release);
 }
 
@@ -5204,6 +5212,7 @@ static void finish_delete_face_data(df_delete_faces_ctx* c, bool ok)
 		st->faces.videos = false;
 		st->faces.paused = false;
 		df_face_search_delete_data(c->view_state->item_index->faces);
+		df_face_pictures_forget();
 		if (c->forget)
 		{
 			df_face_book_clear(&c->view_state->item_index->faces->book);

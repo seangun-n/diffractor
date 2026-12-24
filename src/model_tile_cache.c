@@ -291,14 +291,14 @@ static bool tile_path_exists(dd_string path)
 	return sys_path_info(path, &info, NULL) == DD_OK;
 }
 
-static void tile_delete_database_files(const df_tile_cache_db* self)
+void df_tile_cache_delete_files(dd_string path)
 {
-	if (!tile_path_exists(self->db_path))
+	if (!tile_path_exists(path))
 	{
 		return;
 	}
 
-	if (sys_path_delete(self->db_path, NULL) == DD_OK)
+	if (sys_path_delete(path, NULL) == DD_OK)
 	{
 		/* A leftover write-ahead log is replayed into whatever file appears next, which would restore
 		   the very content that could not be read. */
@@ -307,7 +307,7 @@ static void tile_delete_database_files(const df_tile_cache_db* self)
 		{
 			char sibling_buf[DF_PATH_CAP];
 			dd_slice_u8 slice = dd_slice_u8_make((uint8_t*)sibling_buf, sizeof sibling_buf);
-			df_text_copy(slice, self->db_path);
+			df_text_copy(slice, path);
 			const dd_string sibling = df_text_append(slice, df_cs(suffixes[i]));
 			if (tile_path_exists(sibling))
 			{
@@ -328,6 +328,11 @@ static void tile_begin(df_tile_cache_db* self)
 /* ---- Public API ---------------------------------------------------------------------------------------------- */
 
 dd_string df_resolve_tile_cache_db_path(dd_slice_u8 out)
+{
+	return df_resolve_cache_db_path(df_cs("map-tiles-cache.db"), out);
+}
+
+dd_string df_resolve_cache_db_path(dd_string name, dd_slice_u8 out)
 {
 	LD_CHECK(out.p != NULL && out.len > 0);
 	char base_buf[DF_PATH_CAP];
@@ -358,7 +363,7 @@ dd_string df_resolve_tile_cache_db_path(dd_slice_u8 out)
 	{
 		df_text_append(out, sep);
 	}
-	return df_text_append(out, df_cs("map-tiles-cache.db"));
+	return df_text_append(out, name);
 }
 
 void df_tile_cache_db_init(df_tile_cache_db* self)
@@ -366,6 +371,18 @@ void df_tile_cache_db_init(df_tile_cache_db* self)
 	LD_CHECK(self != NULL);
 	memset(self, 0, sizeof *self);
 	df_array_init(&self->touched, sizeof(int64_t));
+	df_tile_cache_db_set_limits(self, DF_TILE_CACHE_MAX_UNUSED_DAYS, DF_TILE_CACHE_MAX_BYTES);
+}
+
+void df_tile_cache_db_set_limits(df_tile_cache_db* self, uint32_t unused_days, int64_t max_size_bytes)
+{
+	self->max_unused_days = unused_days;
+	self->max_bytes = max_size_bytes;
+}
+
+void df_tile_cache_db_adopt(df_tile_cache_db* self)
+{
+	self->db_thread_id = sys_thread_id();
 }
 
 bool df_tile_cache_db_is_db_thread(const df_tile_cache_db* self)
@@ -415,7 +432,7 @@ void df_tile_cache_db_open(df_tile_cache_db* self, dd_string path)
 	}
 
 	df_tile_cache_db_close(self);
-	tile_delete_database_files(self);
+	df_tile_cache_delete_files(self->db_path);
 
 	if (tile_connect_and_prepare(self))
 	{
@@ -552,7 +569,7 @@ void df_tile_cache_db_flush(df_tile_cache_db* self)
 
 void df_tile_cache_db_prune(df_tile_cache_db* self)
 {
-	df_tile_cache_db_prune_limits(self, DF_TILE_CACHE_MAX_UNUSED_DAYS, DF_TILE_CACHE_MAX_BYTES);
+	df_tile_cache_db_prune_limits(self, self->max_unused_days, self->max_bytes);
 }
 
 static int64_t tile_days_before(int64_t now, uint32_t count)

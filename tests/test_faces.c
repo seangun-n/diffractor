@@ -30,6 +30,7 @@
 #include "libdesktop/text/strings.h"
 #include "model_db.h"
 #include "model_db_faces.h"
+#include "model_face_pictures.h"
 #include "model_faces.h"
 #include "model_faces_book.h"
 #include "model_faces_groups.h"
@@ -1108,6 +1109,61 @@ static void should_measure_how_square_on_a_face_is(dd_test* t)
 
 /* A face near the picture's edge, or larger than its shorter side allows a margin for, is cut from inside the picture
    - the square moved in, or made no wider than that side - rather than beside a smear of its edge pixels. */
+// docs/faces.md#97-kept-face-pictures: a face's picture is read from its file once, and found again after a restart.
+static void should_keep_the_picture_of_a_face_once_it_is_cut(dd_test* t)
+{
+	df_files ff;
+	df_image* const picture = df_image_create(DD_PIXEL_BGRX8, 400, 300);
+	if (!DD_EXPECT_OK(t, df_files_init(&ff)) || !DD_EXPECT(t, picture != NULL))
+	{
+		return;
+	}
+	for (int32_t y = 0; y < 300; ++y)
+	{
+		uint8_t* row = picture->pixels.pixels + (ptrdiff_t)y * picture->pixels.stride;
+		for (int32_t x = 0; x < 400; ++x)
+		{
+			const uint8_t colour[4] = {30, x < 200 ? 200 : 60, x < 200 ? 40 : 220, 255};
+			memcpy(row + (size_t)x * 4, colour, 4);
+		}
+	}
+	const df_face_place left = {df_cs("c:\\clips\\a.mp4"), {0.1, 0.3, 0.2, 0.3}, true, 1500};
+	const df_face_place right = {df_cs("c:\\clips\\a.mp4"), {0.7, 0.3, 0.2, 0.3}, true, 1500};
+	char path_buf[DF_PATH_CAP];
+	const dd_string path = df_test_temps_next_path(df_cs(".db"), dd_slice_of(path_buf, sizeof path_buf));
+
+	df_image* const unkept = df_face_pictures_cut(&ff, &left, picture, 112);
+	DD_EXPECT(t, unkept != NULL && !df_face_pictures_has(&left, 112));
+	df_image_release(unkept);
+
+	df_face_pictures_open(path);
+	df_image* const cut = df_face_pictures_cut(&ff, &left, picture, 112);
+	DD_EXPECT(t, cut != NULL && cut->pixels.width == 112 && cut->pixels.height == 112);
+	df_image_release(cut);
+	df_face_pictures_close();
+
+	df_face_pictures_open(path);
+	DD_EXPECT(t, df_face_pictures_has(&left, 112));
+	DD_EXPECT(t, !df_face_pictures_has(&right, 112));
+	DD_EXPECT(t, !df_face_pictures_has(&left, 400)); /* kept too small for the largest tiles */
+	df_image* const kept = df_face_pictures_load(&ff, &left, 112);
+	if (DD_EXPECT(t, kept != NULL && kept->pixels.width == 112))
+	{
+		const uint8_t* middle = kept->pixels.pixels + (ptrdiff_t)56 * kept->pixels.stride + 56 * 4;
+		DD_EXPECT(t, abs(middle[1] - 200) < 12 && abs(middle[2] - 40) < 12);
+	}
+	df_image_release(kept);
+	df_face_place later = left;
+	later.frame_ms = 2500;
+	DD_EXPECT(t, df_face_pictures_load(&ff, &later, 112) == NULL);
+
+	df_face_pictures_forget();
+	DD_EXPECT(t, !df_face_pictures_has(&left, 112));
+	df_face_pictures_close();
+	df_image_release(picture);
+	df_files_free(&ff);
+}
+
 static void should_keep_a_face_tile_inside_its_picture(dd_test* t)
 {
 	/* Each pixel's red is its column and its green its row, so a tile shows where in the picture it was cut from. */
@@ -4812,6 +4868,7 @@ static void should_finish_lent_face_work_whose_helpers_have_not_run(dd_test* t)
 static const dd_test_case faces_cases[] = {
 	{"Should distinguish a named face from an offer and a contradicted name",
      should_distinguish_a_named_face_from_an_offer_and_a_contradicted_name},
+	{"Should keep the picture of a face once it is cut", should_keep_the_picture_of_a_face_once_it_is_cut},
 	{"Should pack a face record as the index keeps it", should_pack_a_face_record_as_the_index_keeps_it},
 	{"Should keep the marks on faces found again", should_keep_the_marks_on_faces_found_again},
 	{"Should read a video at the first key frame of each part",
@@ -4847,17 +4904,14 @@ static const dd_test_case faces_cases[] = {
      should_backfill_face_signatures_without_choosing_between_conflicting_marks},
 	{"Should keep face marks with pictures as they move and change",
      should_keep_marks_with_pictures_as_they_move_and_change},
-	{"Should refuse an incompatible face database without changing it",
-     should_refuse_an_incompatible_face_database},
+	{"Should refuse an incompatible face database without changing it", should_refuse_an_incompatible_face_database},
 	{"Should let one window write the face book and hand it over",
      should_let_one_window_write_the_face_book_and_hand_it_over},
-	{"Should write the face book whole after a write fails",
-     should_write_the_face_book_whole_after_a_write_fails},
+	{"Should write the face book whole after a write fails", should_write_the_face_book_whole_after_a_write_fails},
 	{"Should refuse changes to a read-only face book", should_refuse_changes_to_a_read_only_face_book},
 	{"Should keep a former name when renaming someone files name in face data",
      should_keep_a_former_name_when_renaming_someone_files_name},
-	{"Should keep writing after a face database commit fails",
-     should_keep_writing_after_a_face_database_commit_fails},
+	{"Should keep writing after a face database commit fails", should_keep_writing_after_a_face_database_commit_fails},
 	{"Should embed a face alike whatever the decode's orientation",
      should_embed_a_face_alike_whatever_the_decodes_orientation},
 	{"Should quantize face hashes closely", should_quantize_face_hashes_closely},
@@ -4870,10 +4924,8 @@ static const dd_test_case faces_cases[] = {
 	{"Should read the people a picture's metadata names and their face regions",
      should_read_the_people_a_pictures_metadata_names},
 	{"Should detect the face in a portrait", should_detect_the_face_in_a_portrait},
-	{"Should detect faces whatever the picture's orientation",
-     should_detect_faces_whatever_the_pictures_orientation},
-	{"Should detect faces alike in planar and packed decodes",
-     should_detect_faces_alike_in_planar_and_packed_decodes},
+	{"Should detect faces whatever the picture's orientation", should_detect_faces_whatever_the_pictures_orientation},
+	{"Should detect faces alike in planar and packed decodes", should_detect_faces_alike_in_planar_and_packed_decodes},
 	{"Should detect faces in a picture larger than the detector reads",
      should_detect_faces_in_a_picture_larger_than_the_detector_reads},
 	{"Should detect no face where there is none", should_detect_no_face_where_there_is_none},

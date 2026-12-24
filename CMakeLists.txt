@@ -262,6 +262,7 @@ set(DIFFRACTOR_SOURCES
         src/model_document.c
         src/model_explore.c
         src/model_faces.c
+        src/model_face_pictures.c
         src/model_faces_book.c
         src/model_faces_groups.c
         src/model_faces_search.c

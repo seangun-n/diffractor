@@ -44,6 +44,7 @@
 #include "libdesktop/ui/theme.h"
 #include "model.h"
 #include "model_explore.h"
+#include "model_face_pictures.h"
 #include "model_faces.h"
 #include "model_faces_book.h"
 #include "model_faces_groups.h"
@@ -2215,10 +2216,17 @@ static void face_row_tiles_worker(void* block)
 		{
 			continue;
 		}
+		const df_face_place place = {s->path, s->area, s->has_frame_ms, s->frame_ms};
+		job->tiles[i] = df_face_pictures_load(&ff, &place, DF_FACE_TILE_EDGE);
+		if (job->tiles[i] != NULL)
+		{
+			continue;
+		}
 		const double scale = df_rectd_has_area(s->area)
 		                         ? (s->area.width > s->area.height ? s->area.width : s->area.height) * 1.6
 		                         : 1.0;
-		const double raw_bound = ceil((double)DF_FACE_TILE_EDGE / (scale > 0.001 ? scale : 0.001));
+		const double raw_bound = ceil((double)df_face_pictures_kept_edge(DF_FACE_TILE_EDGE) /
+		                              (scale > 0.001 ? scale : 0.001));
 		const int32_t bound = (int32_t)df_clamp_f64(raw_bound, (double)DF_FACE_TILE_EDGE,
 		                                            (double)df_faces_defaults()->decode_edge);
 		const ld_size bound_sz = {bound, bound};
@@ -2226,11 +2234,12 @@ static void face_row_tiles_worker(void* block)
 		                                                s->has_frame_ms ? s->frame_ms : 0u, bound_sz);
 		if (decoded != NULL)
 		{
-			job->tiles[i] = df_faces_cut_tile(decoded, s->area, DF_FACE_TILE_EDGE);
+			job->tiles[i] = df_face_pictures_cut(&ff, &place, decoded, DF_FACE_TILE_EDGE);
 			df_image_release(decoded);
 		}
 	}
 	df_files_free(&ff);
+	df_face_pictures_flush();
 
 	/* Refused, the tiles are released: no window is open to show them. */
 	(void)df_ui_post_owned(face_row_tiles_done_ui, job, face_tile_job_release);

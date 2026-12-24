@@ -37,6 +37,7 @@
 #include "model_bulk_change.h"
 #include "model_db.h"
 #include "model_display.h"
+#include "model_face_pictures.h"
 #include "model_faces_search.h"
 #include "model_looks.h"
 #include "model_index.h"
@@ -1396,6 +1397,8 @@ static void database_starting(void)
 		df_index_state_cache_load_complete(&state.index);
 	}
 
+	df_face_pictures_open(df_string_empty());
+
 	/* The worker serves whether or not the database opened: its tasks carry the continuations that close dialogs,
 	   release thumbnail queries and answer web-cache lookups, and it drains the write queue. */
 	df_frame_invalidate_view(DF_VIEW_INVALID_REFRESH_ITEMS);
@@ -1412,6 +1415,7 @@ static void database_after_batch(void)
 static void database_stopping(void)
 {
 	df_database_perform_writes(&state.db);
+	df_face_pictures_close();
 	/* The face book's file too, on the thread that wrote it, before another window may take it over. */
 	df_database_destroy(&state.db);
 }
