@@ -58,6 +58,7 @@ const df_view_menu* df_media_view_menu(void)
 				DF_CMD_BROWSE_PREVIOUS_GROUP,
 				DF_CMD_BROWSE_NEXT_GROUP,
 				DF_CMD_EXPLORE_ITEM,
+				DF_CMD_SEARCH_LOOKS_MOMENT,
 				DF_CMD_FACE_NAME_PICTURE,
 				DF_CMD_NONE,
 				DF_CMD_MENU_ZOOM,
@@ -71,7 +72,7 @@ const df_view_menu* df_media_view_menu(void)
 				DF_CMD_TOOL_MOVE_TO_FOLDER,
 				DF_CMD_EDIT_COPY_ITEM_PATH,
 			},
-		.list_count = 22,
+		.list_count = 23,
 	};
 	return &menu;
 }

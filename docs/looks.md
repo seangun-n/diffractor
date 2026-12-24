@@ -6,24 +6,29 @@ its interface.
 
 ## What it shows
 
-- **Find similar looks** is on a video's menu and in Tools. The results are an ordinary listing of one entry a clip, so
+- **Find similar looks** is on a video's menu and in Tools, and goes by the whole clip. **Find similar looks to this
+  moment**, on the menu of the picture that plays, goes by the one frame shown, paused or not, and leaves full screen for
+  the list. The results are an ordinary listing of one entry a clip, so
   selecting, tagging, playing one after another and full screen are as in any other.
 - The starting clip comes first, marked **Starting clip**. Each match shows the frame that matched and says when it is:
-  **Matches at 0:14**. The frame is read as its tile is painted; until it comes, the clip's own thumbnail shows.
+  **Matches at 0:14**, over the moment of the starting clip it is alike to: **Starting clip at 0:03**. The frame is read as its tile is painted; until it comes, the clip's own thumbnail shows.
 - The strip above the list holds the number of matches, the slider from **Very close** to **Loosely alike**, and a
-  switch each for **Brightness**, **Warmth**, **Colors** and **Contrast**. Each change lists again at once. With all
-  four off nothing is compared, and the strip says so.
-- **Compare** chooses **Best moment**, the closest pair of frames of the two clips, or **Whole clip**, where every look
+  switch each for **Brightness**, **Warmth**, **Colors**, **Contrast** and **Layout**, the last off until it is asked
+  for. Each change lists again at once. With all of them off nothing is compared, and the strip says so.
+- **Compare** chooses **Best moments**, the closest pair of frames of the two clips, or **Whole clips**, where every look
   of either clip must have its like in the other, in any order.
-- The options hold until the program closes. Back leaves the search as it leaves any other, and the strip goes with it.
+  A search that began with one moment has only that to compare, so it goes by best moments.
+- The options hold until the program closes. **Close similar looks**, on the strip, goes back in one step to what was
+  listed before the first search for looks. Back leaves the search as it leaves any other, and the strip goes with it.
+- As text, the search is `looks:` and the clip's path, and `moment:` and its milliseconds where it began with one.
 
 Only videos in the collection are listed, and words added to the search narrow nothing.
 
 ## Playing
 
-**Start at** chooses where a match begins when it is opened: **Matching moment** or **Beginning**. It is remembered.
+**Matching clip starts at** chooses where a match begins when it is opened: **Matching moment** or **Beginning**. It is remembered.
 A match of the whole clip has no moment and plays from the beginning, as the starting clip does. While a match of one
-moment is shown, its timeline is marked there, whichever Start at is chosen.
+moment is shown, its timeline is marked there, whichever is chosen.
 
 ## What is measured
 
@@ -36,6 +41,11 @@ L\*a\*b\*:
 | Warmth | The mean of blue to yellow, and of green to magenta |
 | Colors | The share of the frame in each of 12 hues, and in none; a faint color counts partly as none |
 | Contrast | The spread of the lightness, and the range between its tenth and ninetieth percentiles |
+| Layout | How far the lightness and color of each of 4 by 4 parts of the frame, as shown, are from the frame's mean |
+
+Layout leaves how light or warm the whole frame is to the other switches, so a darker picture laid out alike is alike by
+it. 4 by 4 was chosen on 37 different sample pictures, by moving each a little and a lot as a camera does and counting
+how often another picture came closer: 3 by 3 tells fewer pictures apart, and 6 by 6 loses more of those moved a lot.
 
 Each switch gives a difference from 0 to 1, and the distance of two frames is their root mean square times 100. A frame
 that is nothing but black or white, as in a fade, is left out unless its clip holds nothing else. `df_look_limit` turns
@@ -50,9 +60,11 @@ Nothing is read until the first time similar looks are asked for; the setting `l
 on `DF_QUEUE_LOOKS` reads the collection's videos in the background, one at a time: the starting clip first, then its
 folder, then the rest. Files are only read, never written.
 
-- What is read is kept in the index's database, in `item_looks`: 25 bytes a frame, with the file's modified time. A clip
+- What is read is kept in the index's database, in `item_looks`: 457 bytes a frame, with the file's modified time. A clip
   is read again only when its file changes. A change of metadata by Diffractor keeps the pictures, so it moves the time
   on (`df_looks_restamp`), and a file renamed or moved keeps its record (`df_looks_moved`).
+- The layout is kept in 12 by 12 parts, which divides into 3, 4 and 6, so what it is compared in can change with no clip
+  read again. A record from before it was kept serves the other switches until its clip is read once more.
 - All of it is held in memory, under `df_looks`' `rw`, and a search compares every clip there: thousands take
   milliseconds.
 - Reading stops while something plays, and for three seconds after, so the player has the drive to itself; only the

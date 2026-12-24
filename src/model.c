@@ -2183,6 +2183,25 @@ void df_view_state_browse_back(df_view_state* self)
 	browse_history(self, -1);
 }
 
+void df_view_state_leave_looks(df_view_state* self)
+{
+	const df_history_entry* e = NULL;
+	for (int32_t back = -1; df_history_state_entry_at(&self->history, back, &e); --back)
+	{
+		if (df_history_entry_is_view(e) || !df_search_is_look(&e->search))
+		{
+			browse_history(self, back);
+			return;
+		}
+	}
+	/* The program opened with it: there is nothing before, so its clip's folder is shown. */
+	const dd_string path = self->search.related.path;
+	df_search folder;
+	df_search_init(&folder);
+	(void)df_search_add_selector_text(&folder, sys_path_folder(path));
+	(void)df_view_state_open(self, &folder, (dd_view_string){&path, 1});
+}
+
 void df_view_state_selection_surroundings(const df_view_state* self, dd_string out[DF_HISTORY_AROUND_MAX],
                                           size_t* out_count)
 {

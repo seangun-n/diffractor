@@ -972,18 +972,21 @@ static void iterate_looks(const df_search* search, const df_iterate_sink* sink, 
                           const df_cancel* cancel, uint32_t cancel_gen, df_index_items* index)
 {
 	const dd_string start = search->related.path;
-	const bool whole_clip = df_looks_options(state->looks).whole_clip;
+	const uint32_t* const moment = df_related_info_look_moment(&search->related);
+	const bool whole_clip = moment == NULL && df_looks_options(state->looks).whole_clip;
 	df_index_file file;
 	if (is_in_collection(index, start) && df_index_state_find_item(state, start, &file))
 	{
 		df_search_result first = df_search_result_make(DF_SEARCH_RESULT_LOOK, DF_PROP_NONE, df_string_empty());
 		first.distance = -1;
+		first.look_has_moment = moment != NULL;
+		first.look_ms = search->related.look_ms;
 		sink->match_item(sink->ctx, start, &file, &first);
 	}
 
 	df_array matches;
 	df_array_init(&matches, sizeof(df_look_match));
-	const dd_status st = df_looks_query(state->looks, start, cancel, cancel_gen, &matches);
+	const dd_status st = df_looks_query(state->looks, start, moment, cancel, cancel_gen, &matches);
 	if (st != DD_OK && st != DD_NOT_FOUND)
 	{
 		df_log(df_cs("similar looks"), dd_status_name(st));
@@ -999,6 +1002,8 @@ static void iterate_looks(const df_search* search, const df_iterate_sink* sink, 
 		                                               DF_PROP_NONE, df_string_empty());
 		match.distance = (int32_t)(m->distance * 1000.0f);
 		match.look_ms = m->time_ms;
+		match.look_start_ms = m->start_ms;
+		match.look_has_moment = !whole_clip;
 		sink->match_item(sink->ctx, m->path, &file, &match);
 	}
 	df_array_free(&matches);
@@ -1674,6 +1679,8 @@ void df_index_state_query_items(df_index_state* self, const df_search* search, d
 				                                                       : DF_SEARCH_RESULT_SIMILAR,
 				                                  DF_PROP_NONE, df_string_empty());
 				qi->match.distance = -1;
+				qi->match.look_has_moment = df_related_info_look_moment(&search->related) != NULL;
+				qi->match.look_ms = search->related.look_ms;
 			}
 		}
 	}

@@ -3005,21 +3005,44 @@ static df_group_key look_group_key(const df_item* item)
 	return result;
 }
 
+/* fmt with at_ms written as a clock's time in it. */
+static dd_string moment_text(df_text_id fmt, uint32_t at_ms)
+{
+	char time[32];
+	char text[DF_SHORT_TEXT_CAP];
+	const uint32_t at = at_ms / 1000u;
+	if (at >= 3600u)
+	{
+		(void)snprintf(time, sizeof time, "%u:%02u:%02u", at / 3600u, at / 60u % 60u, at % 60u);
+	}
+	else
+	{
+		(void)snprintf(time, sizeof time, "%u:%02u", at / 60u, at % 60u);
+	}
+	const df_fmt_arg arg = df_arg_text(df_cs(time));
+	return df_intern(df_format(df_tt(fmt), (df_fmt_args){&arg, 1}, dd_slice_of(text, sizeof text)));
+}
+
 void df_item_set_look(df_item* item, const df_search_result* match)
 {
 	item->look = DF_ITEM_LOOK_NONE;
 	item->look_distance = 0;
 	item->look_ms = 0;
+	item->look_has_moment = false;
 	item->look_text = df_string_empty();
+	item->look_with_text = df_string_empty();
 	if (match->type != DF_SEARCH_RESULT_LOOK && match->type != DF_SEARCH_RESULT_LOOK_WHOLE)
 	{
 		return;
 	}
 	item->look_distance = match->distance;
+	item->look_has_moment = match->look_has_moment;
+	item->look_ms = match->look_ms;
 	if (match->distance < 0)
 	{
 		item->look = DF_ITEM_LOOK_START;
-		item->look_text = df_tt(DF_T_LOOKS_STARTING_CLIP);
+		item->look_text = item->look_has_moment ? moment_text(DF_T_LOOKS_STARTING_CLIP_AT_FMT, item->look_ms)
+		                                        : df_tt(DF_T_LOOKS_STARTING_CLIP);
 	}
 	else if (match->type == DF_SEARCH_RESULT_LOOK_WHOLE)
 	{
@@ -3028,22 +3051,9 @@ void df_item_set_look(df_item* item, const df_search_result* match)
 	}
 	else
 	{
-		char time[32];
-		char text[DF_SHORT_TEXT_CAP];
-		const uint32_t at = match->look_ms / 1000u;
-		if (at >= 3600u)
-		{
-			(void)snprintf(time, sizeof time, "%u:%02u:%02u", at / 3600u, at / 60u % 60u, at % 60u);
-		}
-		else
-		{
-			(void)snprintf(time, sizeof time, "%u:%02u", at / 60u, at % 60u);
-		}
-		const df_fmt_arg arg = df_arg_text(df_cs(time));
 		item->look = DF_ITEM_LOOK_MOMENT;
-		item->look_ms = match->look_ms;
-		item->look_text = df_intern(
-			df_format(df_tt(DF_T_LOOKS_MATCHES_AT_FMT), (df_fmt_args){&arg, 1}, dd_slice_of(text, sizeof text)));
+		item->look_text = moment_text(DF_T_LOOKS_MATCHES_AT_FMT, match->look_ms);
+		item->look_with_text = moment_text(DF_T_LOOKS_COMPARED_WITH_FMT, match->look_start_ms);
 	}
 }
 

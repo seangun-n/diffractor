@@ -827,6 +827,11 @@ static const ui_command cmd_table[DF_COMMAND_COUNT] = {
 		.tip = DF_T_TOOLTIP_LOOKS, .icon = DF_ICON_COMPARE,
 		.group = DF_CMD_GROUP_TOOLS, .tier = UI_AGENT_TIER_READ
 	},
+	[DF_CMD_SEARCH_LOOKS_MOMENT] = {
+		.id = DF_CMD_SEARCH_LOOKS_MOMENT, .label = DF_T_COMMAND_LOOKS_MOMENT, .name = DD_STR("search_looks_moment"),
+		.tip = DF_T_TOOLTIP_LOOKS_MOMENT, .icon = DF_ICON_COMPARE,
+		.group = DF_CMD_GROUP_TOOLS, .tier = UI_AGENT_TIER_READ
+	},
 	[DF_CMD_SELECT_ALL] = {
 		.id = DF_CMD_SELECT_ALL, .label = DF_T_COMMAND_SELECT_ALL, .name = DD_STR("select_all"),
 		.keys = {UI_MOD_CTRL | 'A'}, .group = DF_CMD_GROUP_SELECTION, .tier = UI_AGENT_TIER_READ
@@ -1318,6 +1323,7 @@ static const ui_menu_entry menu_media_entries[] = {
 	{.command = DF_CMD_BROWSE_PREVIOUS_GROUP},
 	{.command = DF_CMD_BROWSE_NEXT_GROUP},
 	{.command = DF_CMD_EXPLORE_ITEM},
+	{.command = DF_CMD_SEARCH_LOOKS_MOMENT},
 	{.command = DF_CMD_FACE_NAME_PICTURE},
 	{.kind = UI_MENU_SEPARATOR},
 	{.kind = UI_MENU_SUBMENU, .menu = DF_MENU_ZOOM},
@@ -2379,6 +2385,9 @@ void df_commands_update_state(void)
 	                      command_item->ft->group == &df_file_group_video;
 	set_cmd_visible(DF_CMD_SEARCH_LOOKS, is_video);
 	set_cmd_enable(DF_CMD_SEARCH_LOOKS, is_media_or_items_view && is_video);
+	const bool shows_moment = is_media_or_items_view && df_view_state_can_open_looks_of_moment(s);
+	set_cmd_visible(DF_CMD_SEARCH_LOOKS_MOMENT, shows_moment);
+	set_cmd_enable(DF_CMD_SEARCH_LOOKS_MOMENT, shows_moment);
 	set_cmd_enable(DF_CMD_SELECT_ALL, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SELECT_INVERT, is_media_or_items_view);
 	set_cmd_enable(DF_CMD_SELECT_NOTHING, is_media_or_items_view && (has_selection || s->focus_key != 0));
@@ -4232,6 +4241,14 @@ bool df_commands_run(df_command id, uint64_t item)
 		return true;
 	}
 
+	case DF_CMD_SEARCH_LOOKS_MOMENT:
+		df_view_state_open_looks_of_moment(s, df_av_now());
+		if (s->is_full_screen)
+		{
+			s->full_screen_from_faces = false; /* what was found is listed in the clips */
+			df_frame_toggle_full_screen();
+		}
+		return true;
 	case DF_CMD_SEARCH_LOOKS: df_view_state_open_looks(s, df_view_state_command_item(s)); return true;
 
 	case DF_CMD_SELECT_ALL:

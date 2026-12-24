@@ -2663,6 +2663,13 @@ dd_string df_search_format_terms(const df_search* self, dd_slice_u8 out)
 	if (df_search_has_related(self))
 	{
 		term_join_scope(&b, df_tt(self->related.look ? DF_T_QUERY_LOOKS : DF_T_QUERY_RELATED), self->related.path);
+		const uint32_t* const moment = df_related_info_look_moment(&self->related);
+		if (moment != NULL)
+		{
+			char ms[16];
+			(void)snprintf(ms, sizeof ms, "%u", *moment);
+			term_join_scope(&b, df_cs(DF_WORD_MOMENT), df_cs(ms));
+		}
 	}
 
 	for (size_t i = 0; i < self->term_count; ++i)
@@ -3668,6 +3675,16 @@ dd_status df_search_parse_part(df_search* self, const df_search_part* part)
 			self->related.path = df_intern(part->term);
 			self->related.look = true;
 			return DD_OK;
+		}
+		if (txt_icmp(part->scope, df_cs(DF_WORD_MOMENT)) == 0 && self->related.look)
+		{
+			const int32_t ms = txt_str_is_num(part->term) ? txt_to_int(part->term) : -1;
+			if (ms >= 0)
+			{
+				self->related.look_from_moment = true;
+				self->related.look_ms = (uint32_t)ms;
+				return DD_OK;
+			}
 		}
 
 		const bool names_duplicates = txt_icmp(part->scope, df_cs(DF_WORD_DUPLICATES)) == 0 ||

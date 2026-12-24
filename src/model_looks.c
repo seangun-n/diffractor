@@ -34,7 +34,11 @@ enum
 {
 	LOOK_SAMPLE_SIZE = 128, /* the size a frame is decoded to fit before it is measured */
 	LOOK_BAR_LEVEL = 20,    /* the brightest channel of a letterbox bar's pixels */
-	LOOK_FORMAT = 1         /* the packed record's: a record of another is read again */
+	LOOK_FORMAT = 2,        /* the packed record's: a record of another is read again */
+	LOOK_FORMAT_PLAIN = 1,  /* one with no layout, which serves until its clip is read again */
+	LOOK_PLAIN_BYTES = 25,  /* a frame's in it */
+	LOOK_CELLS = 4          /* the rows and columns the layout is compared in: finer, and a small move of the camera
+	                           sets two pictures apart; coarser, and different ones are alike */
 };
 
 /* The chroma a pixel is wholly counted in its hue from. Below it, it is partly counted as of no color. */
@@ -89,6 +93,41 @@ static int32_t bar_width(const dd_image_slice* px, bool row)
 	return width < most ? width : 0;
 }
 
+/* The cell of the picture as shown that the stored cell at row and col is. */
+static void shown_cell(dd_orientation o, int32_t* row, int32_t* col)
+{
+	const int32_t last = DF_LOOK_GRID - 1;
+	const int32_t r = *row;
+	const int32_t c = *col;
+	switch (o)
+	{
+	case DD_ORIENTATION_NONE:
+	case DD_ORIENTATION_TOP_LEFT: break;
+	case DD_ORIENTATION_TOP_RIGHT: *col = last - c; break;
+	case DD_ORIENTATION_BOTTOM_RIGHT:
+		*row = last - r;
+		*col = last - c;
+		break;
+	case DD_ORIENTATION_BOTTOM_LEFT: *row = last - r; break;
+	case DD_ORIENTATION_LEFT_TOP:
+		*row = c;
+		*col = r;
+		break;
+	case DD_ORIENTATION_RIGHT_TOP:
+		*row = c;
+		*col = last - r;
+		break;
+	case DD_ORIENTATION_RIGHT_BOTTOM:
+		*row = last - c;
+		*col = last - r;
+		break;
+	case DD_ORIENTATION_LEFT_BOTTOM:
+		*row = last - c;
+		*col = r;
+		break;
+	}
+}
+
 bool df_look_measure(const df_image* img, uint32_t time_ms, df_look_frame* out)
 {
 	memset(out, 0, sizeof *out);
@@ -115,6 +154,10 @@ bool df_look_measure(const df_image* img, uint32_t time_ms, df_look_frame* out)
 	double sum_a = 0.0;
 	double sum_b = 0.0;
 	uint32_t n = 0;
+	float cells[DF_LOOK_GRID][DF_LOOK_GRID][3] = {{{0}}};
+	uint32_t cell_counts[DF_LOOK_GRID][DF_LOOK_GRID] = {{0}};
+	const int32_t rows = px->height - 2 * bar_y;
+	const int32_t cols = px->width - 2 * bar_x;
 
 	for (int32_t y = bar_y; y < px->height - bar_y; ++y)
 	{
@@ -139,6 +182,13 @@ bool df_look_measure(const df_image* img, uint32_t time_ms, df_look_frame* out)
 			sum_a += (double)a;
 			sum_b += (double)b;
 			none += 1.0 - (double)colored;
+
+			const int32_t row = (y - bar_y) * DF_LOOK_GRID / rows;
+			const int32_t col = (x - bar_x) * DF_LOOK_GRID / cols;
+			cells[row][col][0] += l;
+			cells[row][col][1] += a;
+			cells[row][col][2] += b;
+			++cell_counts[row][col];
 
 			/* A hue counts in the two parts it lies between, so a small shift is a small difference. */
 			float turn = atan2f(b, a) / 6.2831853f;
@@ -185,6 +235,21 @@ bool df_look_measure(const df_image* img, uint32_t time_ms, df_look_frame* out)
 		out->color[i] = to_byte((float)(hues[i] / n) * 255.0f);
 	}
 	out->color[DF_LOOK_HUES] = to_byte((float)(none / n) * 255.0f);
+	for (int32_t row = 0; row < DF_LOOK_GRID; ++row)
+	{
+		for (int32_t col = 0; col < DF_LOOK_GRID; ++col)
+		{
+			int32_t to_row = row;
+			int32_t to_col = col;
+			shown_cell(img->orientation, &to_row, &to_col);
+			uint8_t* cell = out->layout[to_row][to_col];
+			const float count = (float)cell_counts[row][col];
+			/* A picture of fewer pixels than cells leaves some empty: they are as the whole is. */
+			cell[0] = count > 0.0f ? to_byte(cells[row][col][0] / count * 2.55f) : out->light_mean;
+			cell[1] = count > 0.0f ? to_byte(cells[row][col][1] / count + 128.0f) : out->tint;
+			cell[2] = count > 0.0f ? to_byte(cells[row][col][2] / count + 128.0f) : out->warmth;
+		}
+	}
 	out->blank = spread < 2.0 && (mean < 4.0 || mean > 97.0);
 	return true;
 }
@@ -215,6 +280,8 @@ dd_status df_look_pack(const df_look_clip* clip, df_array* out)
 		memcpy(bytes + at, f->color, DF_LOOK_COLORS);
 		at += DF_LOOK_COLORS;
 		bytes[at++] = f->blank ? 1u : 0u;
+		memcpy(bytes + at, f->layout, sizeof f->layout);
+		at += sizeof f->layout;
 	}
 	df_array_clear(out);
 	return df_array_append(out, (dd_view_u8){bytes, at});
@@ -223,8 +290,14 @@ dd_status df_look_pack(const df_look_clip* clip, df_array* out)
 dd_status df_look_unpack(dd_view_u8 bytes, df_look_clip* out)
 {
 	memset(out, 0, sizeof *out);
-	if (bytes.len < DF_LOOK_RECORD_HEADER || bytes.p[0] != LOOK_FORMAT || bytes.p[1] == 0 ||
-	    bytes.p[1] > DF_LOOK_FRAMES || bytes.len != DF_LOOK_RECORD_HEADER + (size_t)bytes.p[1] * DF_LOOK_FRAME_BYTES)
+	if (bytes.len < DF_LOOK_RECORD_HEADER || (bytes.p[0] != LOOK_FORMAT && bytes.p[0] != LOOK_FORMAT_PLAIN) ||
+	    bytes.p[1] == 0 || bytes.p[1] > DF_LOOK_FRAMES)
+	{
+		return DD_MALFORMED;
+	}
+	out->has_layout = bytes.p[0] == LOOK_FORMAT;
+	const size_t frame_bytes = out->has_layout ? DF_LOOK_FRAME_BYTES : LOOK_PLAIN_BYTES;
+	if (bytes.len != DF_LOOK_RECORD_HEADER + (size_t)bytes.p[1] * frame_bytes)
 	{
 		return DD_MALFORMED;
 	}
@@ -247,6 +320,11 @@ dd_status df_look_unpack(dd_view_u8 bytes, df_look_clip* out)
 		memcpy(f->color, p, DF_LOOK_COLORS);
 		p += DF_LOOK_COLORS;
 		f->blank = *p++ != 0;
+		if (out->has_layout)
+		{
+			memcpy(f->layout, p, sizeof f->layout);
+			p += sizeof f->layout;
+		}
 	}
 	return DD_OK;
 }
@@ -266,7 +344,8 @@ df_look_options df_look_options_default(void)
 bool df_look_options_eq(const df_look_options* a, const df_look_options* b)
 {
 	return a->brightness == b->brightness && a->warmth == b->warmth && a->colors == b->colors &&
-	       a->contrast == b->contrast && a->whole_clip == b->whole_clip && fabs(a->looseness - b->looseness) < 0.001;
+	       a->contrast == b->contrast && a->layout == b->layout && a->whole_clip == b->whole_clip &&
+	       fabs(a->looseness - b->looseness) < 0.001;
 }
 
 float df_look_limit(double looseness)
@@ -287,7 +366,61 @@ static float at_most_one(float v)
 	return v < 1.0f ? v : 1.0f;
 }
 
-float df_look_frame_distance(const df_look_frame* a, const df_look_frame* b, const df_look_options* options)
+/* A frame's layout in the cells it is compared in, each as it differs from the whole, so that a darker or a warmer
+   picture laid out alike is alike: that difference is the other switches'. */
+typedef struct look_cells
+{
+	float v[LOOK_CELLS * LOOK_CELLS][3];
+} look_cells;
+
+static void cells_of(const df_look_frame* f, look_cells* out)
+{
+	enum
+	{
+		SIDE = DF_LOOK_GRID / LOOK_CELLS
+	};
+	memset(out, 0, sizeof *out);
+	float mean[3] = {0};
+	for (size_t row = 0; row < DF_LOOK_GRID; ++row)
+	{
+		for (size_t col = 0; col < DF_LOOK_GRID; ++col)
+		{
+			float* cell = out->v[row / SIDE * LOOK_CELLS + col / SIDE];
+			for (size_t i = 0; i < 3; ++i)
+			{
+				const float v = (float)f->layout[row][col][i] * (i == 0 ? 1.0f / 2.55f : 1.0f);
+				cell[i] += v / (float)(SIDE * SIDE);
+				mean[i] += v / (float)(DF_LOOK_GRID * DF_LOOK_GRID);
+			}
+		}
+	}
+	for (size_t c = 0; c < LOOK_CELLS * LOOK_CELLS; ++c)
+	{
+		for (size_t i = 0; i < 3; ++i)
+		{
+			out->v[c][i] -= mean[i];
+		}
+	}
+}
+
+/* 0 to 1. A camera moved a little is about 0.1 away, and most pairs of unlike pictures a half or more. */
+static float cells_apart(const look_cells* a, const look_cells* b)
+{
+	float sum = 0.0f;
+	for (size_t c = 0; c < LOOK_CELLS * LOOK_CELLS; ++c)
+	{
+		for (size_t i = 0; i < 3; ++i)
+		{
+			const float d = a->v[c][i] - b->v[c][i];
+			sum += d * d;
+		}
+	}
+	return at_most_one(sqrtf(sum / (float)(LOOK_CELLS * LOOK_CELLS)) / 45.0f);
+}
+
+/* a_cells and b_cells are read only where the layout is compared. */
+static float frames_apart(const df_look_frame* a, const look_cells* a_cells, const df_look_frame* b,
+                          const look_cells* b_cells, const df_look_options* options)
 {
 	float sum = 0.0f;
 	float parts = 0.0f;
@@ -327,7 +460,22 @@ float df_look_frame_distance(const df_look_frame* a, const df_look_frame* b, con
 		sum += d * d;
 		parts += 1.0f;
 	}
+	if (options->layout)
+	{
+		const float d = cells_apart(a_cells, b_cells);
+		sum += d * d;
+		parts += 1.0f;
+	}
 	return parts > 0.0f ? 100.0f * sqrtf(sum / parts) : 0.0f;
+}
+
+float df_look_frame_distance(const df_look_frame* a, const df_look_frame* b, const df_look_options* options)
+{
+	look_cells a_cells;
+	look_cells b_cells;
+	cells_of(a, &a_cells);
+	cells_of(b, &b_cells);
+	return frames_apart(a, &a_cells, b, &b_cells, options);
 }
 
 /* Whether frame i of clip takes part: a fade's black does not, unless the clip is nothing else. */
@@ -348,9 +496,15 @@ static bool is_all_blank(const df_look_clip* clip)
 	return true;
 }
 
-df_look_distance df_look_compare(const df_look_clip* start, const df_look_clip* clip, const df_look_options* options)
+/* start_cells holds start's frames' layouts, read only where the layout is compared. */
+static df_look_distance clips_apart(const df_look_clip* start, const look_cells* start_cells, const df_look_clip* clip,
+                                    const df_look_options* options)
 {
-	df_look_distance best = {-1.0f, 0};
+	df_look_distance best = {-1.0f, 0, 0};
+	if (options->layout && !clip->has_layout)
+	{
+		return best;
+	}
 	const bool start_blank = is_all_blank(start);
 	const bool clip_blank = is_all_blank(clip);
 
@@ -369,17 +523,23 @@ df_look_distance df_look_compare(const df_look_clip* start, const df_look_clip* 
 		{
 			continue;
 		}
+		look_cells cells;
+		if (options->layout)
+		{
+			cells_of(&clip->frames[c], &cells);
+		}
 		for (uint32_t s = 0; s < start->count; ++s)
 		{
 			if (!frame_counts(start, s, start_blank))
 			{
 				continue;
 			}
-			const float d = df_look_frame_distance(&start->frames[s], &clip->frames[c], options);
+			const float d = frames_apart(&start->frames[s], &start_cells[s], &clip->frames[c], &cells, options);
 			if (best.distance < 0.0f || d < best.distance)
 			{
 				best.distance = d;
 				best.time_ms = clip->frames[c].time_ms;
+				best.start_ms = start->frames[s].time_ms;
 			}
 			if (near_clip[c] < 0.0f || d < near_clip[c])
 			{
@@ -415,7 +575,24 @@ df_look_distance df_look_compare(const df_look_clip* start, const df_look_clip* 
 	}
 	const float to_clip = sums[0] / (float)counts[0];
 	const float to_start = sums[1] / (float)counts[1];
-	return (df_look_distance){to_clip > to_start ? to_clip : to_start, 0};
+	return (df_look_distance){to_clip > to_start ? to_clip : to_start, 0, 0};
+}
+
+/* Fills cells for start; false where the layout is to be compared and it has none. */
+static bool prepare_start(const df_look_clip* start, const df_look_options* options, look_cells cells[DF_LOOK_FRAMES])
+{
+	for (uint32_t i = 0; options->layout && i < start->count; ++i)
+	{
+		cells_of(&start->frames[i], &cells[i]);
+	}
+	return !options->layout || start->has_layout;
+}
+
+df_look_distance df_look_compare(const df_look_clip* start, const df_look_clip* clip, const df_look_options* options)
+{
+	look_cells cells[DF_LOOK_FRAMES];
+	return prepare_start(start, options, cells) ? clips_apart(start, cells, clip, options)
+	                                            : (df_look_distance){-1.0f, 0, 0};
 }
 
 /* ---- Reading a clip ------------------------------------------------------------------------------------------ */
@@ -453,6 +630,7 @@ bool df_look_read_clip(dd_string path, int64_t stamp, df_look_clip* out)
 {
 	memset(out, 0, sizeof *out);
 	out->stamp = stamp;
+	out->has_layout = true;
 	df_av_format_decoder* decoder = open_decoder(path);
 	if (decoder == NULL)
 	{
@@ -500,6 +678,7 @@ bool df_look_read_clip(dd_string path, int64_t stamp, df_look_clip* out)
 		df_look_clip whole;
 		memset(&whole, 0, sizeof whole);
 		whole.stamp = stamp;
+		whole.has_layout = true;
 		const uint32_t parts = wanted < DF_LOOK_FRAMES / 2 ? wanted : DF_LOOK_FRAMES / 2;
 		for (uint32_t i = 0; i < parts && !df_app_is_closing(); ++i)
 		{
@@ -689,8 +868,34 @@ size_t df_looks_count(const df_looks* self)
 	return result;
 }
 
-dd_status df_looks_query(const df_looks* self, dd_string start, const df_cancel* cancel, uint32_t cancel_gen,
-                         df_array* out)
+/* The look the search began with, copied into out: start's own, or its frame's at *moment_ms. */
+static bool find_start(const df_looks* self, dd_string start, const uint32_t* moment_ms, df_look_clip* out)
+{
+	if (moment_ms == NULL)
+	{
+		return df_looks_find(self, start, out);
+	}
+	df_looks* const s = (df_looks*)(uintptr_t)self;
+	sys_mutex_lock_shared(&s->rw);
+	const bool found = s->from_moment && s->moment_ms == *moment_ms && s->moment.count > 0 &&
+	                   df_item_key(s->start) == df_item_key(start);
+	if (found && out != NULL)
+	{
+		*out = s->moment;
+	}
+	sys_mutex_unlock_shared(&s->rw);
+	return found;
+}
+
+bool df_looks_start_is_read(const df_looks* self, dd_string path, const uint32_t* moment_ms)
+{
+	df_look_clip start;
+	const df_look_options options = df_looks_options(self);
+	return find_start(self, path, moment_ms, &start) && (start.has_layout || !options.layout);
+}
+
+dd_status df_looks_query(const df_looks* self, dd_string start, const uint32_t* moment_ms, const df_cancel* cancel,
+                         uint32_t cancel_gen, df_array* out)
 {
 	enum
 	{
@@ -698,12 +903,18 @@ dd_status df_looks_query(const df_looks* self, dd_string start, const df_cancel*
 	};
 	df_looks* const s = (df_looks*)(uintptr_t)self;
 	df_look_clip from;
-	if (!df_looks_find(self, start, &from))
+	if (!find_start(self, start, moment_ms, &from))
 	{
 		return DD_NOT_FOUND;
 	}
 	const uint64_t start_key = df_item_key(start);
-	const df_look_options options = df_looks_options(self);
+	df_look_options options = df_looks_options(self);
+	options.whole_clip = options.whole_clip && moment_ms == NULL; /* a moment has no whole to compare */
+	look_cells from_cells[DF_LOOK_FRAMES];
+	if (!prepare_start(&from, &options, from_cells))
+	{
+		return DD_NOT_FOUND;
+	}
 	const float limit = df_look_limit(options.looseness);
 	look_entry* chunk = (look_entry*)dd_alloc(df_alloc(), CHUNK * sizeof(look_entry));
 	if (chunk == NULL)
@@ -734,7 +945,7 @@ dd_status df_looks_query(const df_looks* self, dd_string start, const df_cancel*
 			{
 				continue;
 			}
-			const df_look_distance d = df_look_compare(&from, &chunk[i].clip, &options);
+			const df_look_distance d = clips_apart(&from, from_cells, &chunk[i].clip, &options);
 			if (d.distance < 0.0f || d.distance > limit)
 			{
 				continue;
@@ -745,7 +956,7 @@ dd_status df_looks_query(const df_looks* self, dd_string start, const df_cancel*
 				st = DD_NO_MEMORY;
 				break;
 			}
-			*m = (df_look_match){chunk[i].path, d.distance, d.time_ms};
+			*m = (df_look_match){chunk[i].path, d.distance, d.time_ms, d.start_ms};
 		}
 	}
 	dd_free(df_alloc(), chunk, CHUNK * sizeof(look_entry));
@@ -931,8 +1142,10 @@ static void visit_video(void* ctx, dd_string path, const df_index_file* file, bo
 	uint64_t at = 0;
 	uint64_t stamp = 0;
 	sys_mutex_lock_shared(&v->looks->rw);
-	bool known = df_hash_get(&v->looks->by_key, key, &at) &&
-	             ((const look_entry*)df_array_at(&v->looks->clips, (size_t)at))->clip.stamp == file->file_modified;
+	const look_entry* e = df_hash_get(&v->looks->by_key, key, &at)
+	                          ? (const look_entry*)df_array_at(&v->looks->clips, (size_t)at)
+	                          : NULL;
+	bool known = e != NULL && e->clip.stamp == file->file_modified && e->clip.has_layout;
 	known = known || (df_hash_get(&v->looks->unreadable, key, &stamp) && (int64_t)stamp == file->file_modified);
 	sys_mutex_unlock_shared(&v->looks->rw);
 	if (known)
@@ -1005,9 +1218,39 @@ static void read_into_store(df_looks* self, dd_string path, int64_t modified, df
 	}
 }
 
+/* Reads the frame the search began with, if it began with one and it has not been read. */
+static void read_moment(df_looks* self)
+{
+	sys_mutex_lock_shared(&self->rw);
+	const dd_string start = self->start;
+	const uint32_t at = self->moment_ms;
+	const bool wanted = self->from_moment && self->moment.count == 0 && !self->moment_failed;
+	sys_mutex_unlock_shared(&self->rw);
+	if (!wanted || df_app_is_closing())
+	{
+		return;
+	}
+	const ld_size bound = {LOOK_SAMPLE_SIZE, LOOK_SAMPLE_SIZE};
+	const df_image* img = df_look_read_frame(start, at, bound);
+	df_look_frame frame;
+	const bool ok = df_look_measure(img, at, &frame);
+	df_image_release(img);
+	sys_mutex_lock_exclusive(&self->rw);
+	if (self->from_moment && self->moment_ms == at && dd_string_eq(self->start, start)) /* else it began again */
+	{
+		self->moment_failed = !ok;
+		self->moment.count = ok ? 1u : 0u;
+		self->moment.has_layout = true;
+		self->moment.frames[0] = frame;
+	}
+	sys_mutex_unlock_exclusive(&self->rw);
+	answers_changed(self);
+}
+
 /* The starting clip is what everything is compared with, so it is read whatever plays, and wherever it is. */
 static void read_start(df_looks* self, df_array** batch)
 {
+	read_moment(self);
 	sys_mutex_lock_shared(&self->rw);
 	const dd_string start = self->start;
 	sys_mutex_unlock_shared(&self->rw);
@@ -1023,7 +1266,7 @@ static void read_start(df_looks* self, df_array** batch)
 	df_index_file file;
 	const int64_t modified = df_index_state_find_item(self->index, start, &file) ? file.file_modified : info.modified;
 	df_look_clip held;
-	if (!df_looks_find(self, start, &held) || held.stamp != modified)
+	if (!df_looks_find(self, start, &held) || held.stamp != modified || !held.has_layout)
 	{
 		read_into_store(self, start, modified, batch);
 		write_batch_post(batch);
@@ -1169,11 +1412,15 @@ void df_looks_start_scan(df_looks* self)
 	}
 }
 
-void df_looks_begin(df_looks* self, dd_string path)
+void df_looks_begin(df_looks* self, dd_string path, const uint32_t* moment_ms)
 {
 	const dd_string start = df_intern(path);
 	sys_mutex_lock_exclusive(&self->rw);
 	self->start = start;
+	self->from_moment = moment_ms != NULL;
+	self->moment_failed = false;
+	self->moment_ms = moment_ms != NULL ? *moment_ms : 0u;
+	self->moment.count = 0;
 	(void)df_hash_remove(&self->unreadable, df_item_key(start));
 	sys_mutex_unlock_exclusive(&self->rw);
 	sys_atomic_store_u32(&self->enabled, 1u);

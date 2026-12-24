@@ -51,6 +51,7 @@
 #include "model_db.h"
 #include "model_index.h"
 #include "model_items.h"
+#include "model_looks.h"
 #include "model_locations.h"
 #include "model_property.h"
 #include "model_search.h"
@@ -8473,7 +8474,13 @@ static void should_find_similar_looks_by_the_strips_controls(dd_test* t)
 	const tile_paint_images images = tile_paint_until(p, 2);
 	DD_EXPECT(t, images.count >= 1);
 
-	df_view_state_browse_back(s);
+	/* Layout is off until asked for. */
+	DD_EXPECT(t, !df_looks_options(df_index_state_looks(index)).layout);
+	DD_EXPECT(t, press_named(t, p, UI_ROLE_CHECK_BOX, df_tt(DF_T_LOOKS_LAYOUT)));
+	DD_EXPECT(t, df_looks_options(df_index_state_looks(index)).layout);
+	looks_settle(p, &now);
+
+	DD_EXPECT(t, press_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_LOOKS_CLOSE)));
 	looks_settle(p, &now);
 	df_expect_u64_eq(t, 3, s->listing.items.count, "the folder again", __FILE__, __LINE__);
 	DD_EXPECT(t, !shows_text(t, p, df_tt(DF_T_LOOKS_TITLE)));

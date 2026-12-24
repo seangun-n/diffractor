@@ -417,8 +417,10 @@ typedef struct df_item
 	uint8_t ui_state;      /* libdesktop's collections' own byte (UI_USE_STATE: UI_ITEM_*) */
 	uint8_t look;          /* df_item_look: its place in a search for similar looks */
 	int32_t look_distance; /* how far it is from the starting clip: what the matches are ordered by */
-	uint32_t look_ms;      /* DF_ITEM_LOOK_MOMENT: when its matching frame shows */
-	dd_string look_text;   /* interned: what its tile says of the match */
+	uint32_t look_ms;      /* where look_has_moment: when its frame that matches shows, or that the search began with */
+	bool look_has_moment;
+	dd_string look_text;      /* interned: what its tile says of the match */
+	dd_string look_with_text; /* interned: and of the moment of the starting clip it is compared with */
 } df_item;
 
 /* The key of the item at path, the identity two spellings of one file share on this system (case aside on Windows, not

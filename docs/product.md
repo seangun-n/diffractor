@@ -810,7 +810,7 @@ Copy identity is [collections](collections.md#7-redundancy-one-relation-three-qu
 duplicate search and Presence. Related results never become targets automatically.
 
 **Find similar looks**, on a video's menu, lists the collection's videos whose light and color are like it, closest
-first ([looks](looks.md)).
+first; the menu of the picture that plays has it for the one moment shown ([looks](looks.md)).
 
 ## Metadata, Editing, And Files
 

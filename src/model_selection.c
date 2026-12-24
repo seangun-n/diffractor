@@ -3608,8 +3608,7 @@ void df_view_state_load_display_state(df_view_state* self)
 
 					/* docs/looks.md#playing: a match starts where the user chose, never where it was last left. */
 					const bool is_look = display_item->look != DF_ITEM_LOOK_NONE;
-					if (!has_start_at && display_item->look == DF_ITEM_LOOK_MOMENT &&
-					    !df_setting()->looks.start_at_beginning)
+					if (!has_start_at && display_item->look_has_moment && !df_setting()->looks.start_at_beginning)
 					{
 						has_start_at = true;
 						start_at = (double)display_item->look_ms / 1000.0;
@@ -5771,9 +5770,9 @@ static df_looks* looks_of(const df_view_state* self)
 	return self->item_index != NULL ? df_index_state_looks(self->item_index) : NULL;
 }
 
-static void begin_looks(df_view_state* self, df_looks* looks, dd_string path)
+static void begin_looks(df_view_state* self, df_looks* looks, const df_related_info* start)
 {
-	self->looks_start = path;
+	self->looks_start = *start;
 	self->looks_answered = false;
 	self->looks_dirty = false;
 	if (!df_setting()->looks.enabled)
@@ -5781,10 +5780,10 @@ static void begin_looks(df_view_state* self, df_looks* looks, dd_string path)
 		df_setting()->looks.enabled = true;
 		df_frame_invalidate_view(DF_VIEW_INVALID_OPTIONS_SAVE);
 	}
-	df_looks_begin(looks, path);
+	df_looks_begin(looks, start->path, df_related_info_look_moment(start));
 }
 
-void df_view_state_open_looks(df_view_state* self, const df_item* item)
+static void open_looks(df_view_state* self, const df_item* item, const uint32_t* moment_ms)
 {
 	LD_CHECK(df_is_ui_thread());
 	df_looks* const looks = looks_of(self);
@@ -5795,6 +5794,8 @@ void df_view_state_open_looks(df_view_state* self, const df_item* item)
 	df_related_info related;
 	df_related_info_load(&related, item);
 	related.look = true;
+	related.look_from_moment = moment_ms != NULL;
+	related.look_ms = moment_ms != NULL ? *moment_ms : 0u;
 	const dd_string path = related.path;
 	df_search* search = (df_search*)dd_alloc(df_alloc(), sizeof *search);
 	if (search == NULL)
@@ -5803,9 +5804,34 @@ void df_view_state_open_looks(df_view_state* self, const df_item* item)
 	}
 	df_search_init(search);
 	df_search_set_related(search, &related);
-	begin_looks(self, looks, path);
+	begin_looks(self, looks, &related);
 	(void)df_view_state_open(self, search, (dd_view_string){&path, 1});
 	dd_free(df_alloc(), search, sizeof *search);
+}
+
+void df_view_state_open_looks(df_view_state* self, const df_item* item)
+{
+	open_looks(self, item, NULL);
+}
+
+bool df_view_state_can_open_looks_of_moment(const df_view_state* self)
+{
+	const df_display_state* d = self->display;
+	const df_item* item = d != NULL && df_display_state_is_one(d) && !d->is_compare_video && d->session != NULL
+	                          ? df_listing_find(&self->listing, d->item1_key)
+	                          : NULL;
+	return item != NULL && item->ft->group == &df_file_group_video;
+}
+
+void df_view_state_open_looks_of_moment(df_view_state* self, double time_now)
+{
+	if (!df_view_state_can_open_looks_of_moment(self))
+	{
+		return;
+	}
+	const double at = df_display_state_playback_position(self->display, time_now);
+	const uint32_t ms = at > 0.0 ? (uint32_t)(at * 1000.0 + 0.5) : 0u;
+	open_looks(self, df_listing_find(&self->listing, self->display->item1_key), &ms);
 }
 
 static void list_looks_again(df_view_state* self, uint64_t now_ms)
@@ -5854,20 +5880,22 @@ void df_view_state_looks_tick(df_view_state* self, uint64_t now_ms)
 
 	if (!df_search_is_look(&self->search))
 	{
-		self->looks_start = df_string_empty();
+		memset(&self->looks_start, 0, sizeof self->looks_start);
 		return;
 	}
-	if (!dd_string_eq(self->looks_start, self->search.related.path))
+	if (!df_related_info_eq(&self->looks_start, &self->search.related))
 	{
 		/* Opened from the history, or as the last session left it. */
-		begin_looks(self, looks, self->search.related.path);
+		begin_looks(self, looks, &self->search.related);
 	}
 	if (self->has_unpublished_open)
 	{
 		return;
 	}
 	const uint32_t generation = df_looks_generation(looks);
-	const bool first_answer = !self->looks_answered && df_looks_find(looks, self->looks_start, NULL);
+	const bool first_answer = !self->looks_answered &&
+	                          df_looks_start_is_read(looks, self->looks_start.path,
+	                                                 df_related_info_look_moment(&self->looks_start));
 	if (self->looks_dirty || first_answer)
 	{
 		self->looks_answered = self->looks_answered || first_answer;
@@ -5890,7 +5918,7 @@ bool df_view_state_look_moment(const df_view_state* self, double* out_seconds)
 		return false;
 	}
 	const df_item* item = df_listing_find(&self->listing, d->item1_key);
-	if (item == NULL || item->look != DF_ITEM_LOOK_MOMENT)
+	if (item == NULL || !item->look_has_moment)
 	{
 		return false;
 	}

@@ -801,7 +801,7 @@ typedef struct df_view_state
 
 	/* docs/looks.md: the starting clip df_view_state_looks_tick last began with, and what the listing shows of the
 	   store's answers. */
-	dd_string looks_start; /* interned */
+	df_related_info looks_start;
 	uint32_t looks_generation;
 	uint64_t looks_refreshed_ms;
 	uint64_t looks_played_ms; /* when something last played; 0: not yet */
@@ -1037,6 +1037,11 @@ void df_view_state_tick(df_view_state* self, double time_now);
 
 /* Lists the clips that look like item, a video, closest first (docs/looks.md). */
 void df_view_state_open_looks(df_view_state* self, const df_item* item);
+/* And those that look like the frame the video on show is at. */
+bool df_view_state_can_open_looks_of_moment(const df_view_state* self);
+void df_view_state_open_looks_of_moment(df_view_state* self, double time_now);
+/* Leaves the search for similar looks, and any it was followed by, for what was listed before the first. */
+void df_view_state_leave_looks(df_view_state* self);
 /* The strip's options changed: the listing is asked for again, once if several change before it answers. */
 void df_view_state_looks_changed(df_view_state* self);
 /* Holds the reading of looks while something plays, begins it for the search shown, and lists what it finds. */

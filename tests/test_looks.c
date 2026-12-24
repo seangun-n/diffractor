@@ -269,15 +269,16 @@ static void should_compare_only_by_what_is_switched_on(dd_test* t)
 // A clip matches by its one closest moment, or as a whole, where every look of either must have its like in the other.
 static void should_match_the_best_moment_or_the_whole_clip(dd_test* t)
 {
-	df_look_clip start = {.count = 2};
+	static df_look_clip start = {.count = 2};
 	start.frames[0] = measure(t, RED, RED, 0);
 	start.frames[1] = measure(t, BLUE, BLUE, 0);
-	df_look_clip moment = {.count = 3};
+	start.frames[1].time_ms = 5000;
+	static df_look_clip moment = {.count = 3};
 	moment.frames[0] = measure(t, GREEN, GREEN, 0);
 	moment.frames[1] = measure(t, BLUE, BLUE, 0);
 	moment.frames[1].time_ms = 14000;
 	moment.frames[2] = measure(t, SAND, SAND, 0);
-	df_look_clip swapped = {.count = 2};
+	static df_look_clip swapped = {.count = 2};
 	swapped.frames[0] = start.frames[1];
 	swapped.frames[1] = start.frames[0];
 
@@ -285,21 +286,70 @@ static void should_match_the_best_moment_or_the_whole_clip(dd_test* t)
 	const df_look_distance best = df_look_compare(&start, &moment, &options);
 	DD_EXPECT(t, best.distance >= 0.0f && best.distance < 0.5f);
 	df_expect_u32_eq(t, 14000, best.time_ms, "the moment it matches at", __FILE__, __LINE__);
+	df_expect_u32_eq(t, 5000, best.start_ms, "and the one it is compared with", __FILE__, __LINE__);
 	options.whole_clip = true;
 	DD_EXPECT(t, df_look_compare(&start, &moment, &options).distance > 10.0f);
 	DD_EXPECT(t, df_look_compare(&start, &swapped, &options).distance < 0.5f);
 
 	/* A fade to black is in most clips, and says nothing of how one looks. */
-	df_look_clip faded = {.count = 2};
+	static df_look_clip faded = {.count = 2};
 	faded.frames[0] = measure(t, BLACK, BLACK, 0);
 	faded.frames[1] = start.frames[0];
-	df_look_clip dark = {.count = 2};
+	static df_look_clip dark = {.count = 2};
 	dark.frames[0] = faded.frames[0];
 	dark.frames[1] = measure(t, GREEN, GREEN, 0);
 	options.whole_clip = false;
 	DD_EXPECT(t, df_look_compare(&faded, &dark, &options).distance > 10.0f);
-	const df_look_clip empty = {.count = 0};
+	static const df_look_clip empty = {.count = 0};
 	DD_EXPECT(t, df_look_compare(&start, &empty, &options).distance < 0.0f);
+}
+
+// Layout goes by where the light and color sit: the same picture mirrored is unlike it, and a darker one is not.
+static void should_compare_where_the_light_sits(dd_test* t)
+{
+	df_look_options layout = only(false, false, false, false);
+	layout.layout = true;
+	const df_look_frame split = measure(t, 0x404040, 0xc0c0c0, 0);
+	const df_look_frame mirrored = measure(t, 0xc0c0c0, 0x404040, 0);
+	const df_look_frame darker = measure(t, 0x202020, 0x989898, 0);
+	DD_EXPECT(t, df_look_frame_distance(&split, &mirrored, &layout) > 60.0f);
+	DD_EXPECT(t, df_look_frame_distance(&split, &darker, &layout) < 10.0f);
+	const df_look_options all = df_look_options_default();
+	DD_EXPECT(t, df_look_frame_distance(&split, &mirrored, &all) < 0.5f);
+	DD_EXPECT(t, !all.layout);
+
+	/* A clip a phone stored turned is laid out as it is shown: dark at its left, shown a half turn round, is dark at its
+	   right, and a quarter turn round, at its top. */
+	df_image* img = df_image_create(DD_PIXEL_BGRA8, 64, 48);
+	if (!DD_EXPECT(t, img != NULL))
+	{
+		return;
+	}
+	for (int32_t y = 0; y < 48; ++y)
+	{
+		for (int32_t x = 0; x < 64; ++x)
+		{
+			memset(img->pixels.pixels + (ptrdiff_t)y * img->pixels.stride + (ptrdiff_t)x * 4, x < 32 ? 0x40 : 0xc0, 4);
+		}
+	}
+	df_look_frame turned;
+	img->orientation = DD_ORIENTATION_BOTTOM_RIGHT;
+	DD_EXPECT(t, df_look_measure(img, 0, &turned) && turned.layout[0][0][0] > turned.layout[0][11][0]);
+	img->orientation = DD_ORIENTATION_RIGHT_TOP;
+	DD_EXPECT(t, df_look_measure(img, 0, &turned) && turned.layout[0][0][0] < turned.layout[11][0][0] &&
+	                 turned.layout[0][0][0] == turned.layout[0][11][0]);
+	img->orientation = DD_ORIENTATION_LEFT_BOTTOM;
+	DD_EXPECT(t, df_look_measure(img, 0, &turned) && turned.layout[0][0][0] > turned.layout[11][0][0]);
+	df_image_release(img);
+
+	/* A clip read before the layout was kept cannot be compared by it. */
+	static df_look_clip start = {.count = 1, .has_layout = true};
+	start.frames[0] = split;
+	static df_look_clip old;
+	old = start;
+	old.has_layout = false;
+	DD_EXPECT(t, df_look_compare(&start, &old, &layout).distance < 0.0f);
+	DD_EXPECT(t, df_look_compare(&start, &old, &all).distance >= 0.0f);
 }
 
 // The slider only ever lets more in as it moves to Loosely alike.
@@ -315,13 +365,13 @@ static void should_let_more_in_as_the_slider_moves_to_loosely_alike(dd_test* t)
 
 static void should_pack_a_clips_look_and_refuse_a_damaged_one(dd_test* t)
 {
-	df_look_clip clip = {.count = 2};
+	static df_look_clip clip = {.count = 2, .has_layout = true};
 	clip.frames[0] = measure(t, RED, SAND, 0);
 	clip.frames[1] = measure(t, BLACK, BLACK, 0);
 	clip.frames[1].time_ms = 3723004;
 	df_array bytes;
 	df_array_init(&bytes, sizeof(uint8_t));
-	df_look_clip read;
+	static df_look_clip read;
 	if (DD_EXPECT_OK(t, df_look_pack(&clip, &bytes)))
 	{
 		df_expect_u64_eq(t, DF_LOOK_RECORD_HEADER + 2 * DF_LOOK_FRAME_BYTES, bytes.count, "bytes", __FILE__, __LINE__);
@@ -332,6 +382,8 @@ static void should_pack_a_clips_look_and_refuse_a_damaged_one(dd_test* t)
 			DD_EXPECT(t, read.frames[1].blank && !read.frames[0].blank);
 			DD_EXPECT(t, memcmp(read.frames[0].color, clip.frames[0].color, DF_LOOK_COLORS) == 0);
 			df_expect_i32_eq(t, clip.frames[0].warmth, read.frames[0].warmth, "warmth", __FILE__, __LINE__);
+			DD_EXPECT(t, read.has_layout &&
+			                 memcmp(read.frames[1].layout, clip.frames[1].layout, sizeof read.frames[1].layout) == 0);
 		}
 		for (size_t len = 0; len < bytes.count; ++len)
 		{
@@ -339,6 +391,15 @@ static void should_pack_a_clips_look_and_refuse_a_damaged_one(dd_test* t)
 		}
 		bytes.p[1] = 200;
 		DD_EXPECT(t, df_look_unpack(df_array_bytes(&bytes), &read) != DD_OK);
+
+		/* What the version before kept, with no layout, is still read. */
+		bytes.p[0] = 1;
+		bytes.p[1] = 1;
+		if (DD_EXPECT_OK(t, df_look_unpack(dd_view_u8_make(bytes.p, DF_LOOK_RECORD_HEADER + 25), &read)))
+		{
+			DD_EXPECT(t, read.count == 1 && !read.has_layout);
+			df_expect_i32_eq(t, clip.frames[0].warmth, read.frames[0].warmth, "warmth", __FILE__, __LINE__);
+		}
 	}
 	df_array_free(&bytes);
 }
@@ -351,7 +412,7 @@ static void should_read_frames_over_the_whole_clip(dd_test* t)
 	uint8_t buf[DF_PATH_CAP];
 	const dd_string path = df_test_temps_next_path(df_cs(".avi"), dd_slice_of(buf, sizeof buf));
 	const df_test_scene scenes[] = {{RED, RED}, {GREEN, GREEN}, {GREY, GREY}, {BLUE, BLUE}};
-	df_look_clip clip;
+	static df_look_clip clip;
 	if (!write_clip(t, path, scenes, 4) || !DD_EXPECT(t, df_look_read_clip(path, 77, &clip)))
 	{
 		return;
@@ -359,7 +420,7 @@ static void should_read_frames_over_the_whole_clip(dd_test* t)
 	df_expect_bool_eq(t, true, clip.stamp == 77 && clip.count >= 4, "a frame of each second or more", __FILE__,
 	                  __LINE__);
 	const df_look_frame blue = measure(t, BLUE, BLUE, 0);
-	df_look_clip wanted = {.count = 1};
+	static df_look_clip wanted = {.count = 1};
 	wanted.frames[0] = blue;
 	const df_look_options all = df_look_options_default();
 	const df_look_distance at = df_look_compare(&wanted, &clip, &all);
@@ -432,7 +493,7 @@ static void should_keep_what_was_read_in_the_index(dd_test* t)
 	const dd_string a = df_intern(df_cs("/clips/a.mp4"));
 	const dd_string b = df_intern(df_cs("/clips/b.mp4"));
 	const dd_string c = df_intern(df_cs("/other/c.mp4"));
-	df_look_clip clip = {.count = 1};
+	static df_look_clip clip = {.count = 1};
 	clip.frames[0] = measure(t, RED, SAND, 0);
 	df_look_write writes[2] = {{.path = a, .stamp = 5}, {.path = b, .stamp = 6}};
 	for (size_t i = 0; i < 2; ++i)
@@ -449,7 +510,7 @@ static void should_keep_what_was_read_in_the_index(dd_test* t)
 	df_looks* looks = df_index_state_looks(index);
 	df_database_load_looks(&db, looks);
 	df_expect_u64_eq(t, 2, df_looks_count(looks), "clips kept", __FILE__, __LINE__);
-	df_look_clip read;
+	static df_look_clip read;
 	DD_EXPECT(t, df_looks_find(looks, a, &read) && read.stamp == 9);
 	DD_EXPECT(t, df_looks_find(looks, c, &read) && read.stamp == 6 && read.count == 1);
 	DD_EXPECT(t, memcmp(read.frames[0].color, clip.frames[0].color, DF_LOOK_COLORS) == 0);
@@ -491,6 +552,8 @@ static void should_list_the_clips_that_look_alike_closest_first(dd_test* t)
 			df_expect_text_eq(t, df_tt(DF_T_LOOKS_STARTING_CLIP), first->look_text, "says what it is", __FILE__,
 			                  __LINE__);
 			df_expect_text_eq(t, df_cs("Matches at 0:02"), later->look_text, "says where", __FILE__, __LINE__);
+			df_expect_text_eq(t, df_cs("Starting clip at 0:00"), later->look_with_text, "and with what", __FILE__,
+			                  __LINE__);
 			DD_EXPECT(t, later->look == DF_ITEM_LOOK_MOMENT && later->look_ms >= 2000 && later->look_ms < 3000);
 		}
 	}
@@ -569,6 +632,84 @@ static void should_go_back_to_where_the_search_began(dd_test* t)
 	looks_close(t, f);
 }
 
+// A search that began with one moment lists what is like that frame alone, says which it was, and is kept as text.
+static void should_find_what_looks_like_one_moment(dd_test* t)
+{
+	looks_fixture* f = looks_open(t, "looks-moment");
+	uint64_t now = 10000;
+	if (f == NULL)
+	{
+		return;
+	}
+	df_view_state* s = &f->fx->state;
+	df_look_options options = df_look_options_default();
+	options.whole_clip = true; /* a moment has no whole, so this does not count */
+	(void)df_looks_set_options(df_index_state_looks(&f->fx->index), &options);
+	static df_search search;
+	df_search_init(&search);
+	uint8_t text_buf[DF_PATH_CAP * 2];
+	(void)snprintf((char*)text_buf, sizeof text_buf, "looks:\"%s\" moment:1500",
+	               (const char*)clip_path(f, "start.avi").p);
+	DD_EXPECT_OK(t, df_search_parse(df_cs((const char*)text_buf), &search));
+	if (DD_EXPECT(t, df_related_info_look_moment(&search.related) != NULL))
+	{
+		df_expect_u32_eq(t, 1500, search.related.look_ms, "the moment", __FILE__, __LINE__);
+	}
+	(void)df_view_state_open(s, &search, (dd_view_string){NULL, 0});
+	settle(f, &now);
+	/* At 1.5 seconds it is blue: "later" has the red of its first second and no blue. */
+	df_expect_u64_eq(t, 2, s->listing.items.count, "the start and one match", __FILE__, __LINE__);
+	const df_item* first = named_item(s, "start.avi");
+	const df_item* alike = named_item(s, "alike.avi");
+	if (DD_EXPECT(t, first != NULL && alike != NULL))
+	{
+		df_expect_text_eq(t, df_cs("Starting clip, at 0:01"), first->look_text, "says which moment", __FILE__,
+		                  __LINE__);
+		DD_EXPECT(t, first->look_has_moment && first->look_ms == 1500);
+		DD_EXPECT(t, alike->look == DF_ITEM_LOOK_MOMENT && alike->look_ms >= 1000);
+		df_expect_text_eq(t, df_cs("Starting clip at 0:01"), alike->look_with_text, "compared with it", __FILE__,
+		                  __LINE__);
+	}
+	static df_search again;
+	df_search_init(&again);
+	(void)df_search_parse(df_search_text(&s->search, dd_slice_of(text_buf, sizeof text_buf)), &again);
+	DD_EXPECT(t, df_search_eq(&again, &s->search) && df_related_info_look_moment(&again.related) != NULL);
+	looks_close(t, f);
+}
+
+// Closing goes past every search for looks that followed another, to what was listed before the first.
+static void should_close_similar_looks_in_one_step(dd_test* t)
+{
+	looks_fixture* f = looks_open(t, "looks-close");
+	uint64_t now = 10000;
+	if (f == NULL)
+	{
+		return;
+	}
+	if (find_like(t, f, "start.avi", &now))
+	{
+		df_view_state* s = &f->fx->state;
+		df_view_state_open_looks(s, named_item(s, "later.avi"));
+		settle(f, &now);
+		df_expect_text_eq(t, df_cs("later.avi"), shown_name(s, 0), "a second search", __FILE__, __LINE__);
+		df_view_state_leave_looks(s);
+		settle(f, &now);
+		DD_EXPECT(t, !df_search_is_look(&s->search));
+		df_expect_u64_eq(t, 4, s->listing.items.count, "the whole folder again", __FILE__, __LINE__);
+
+		/* As when the program opened with the search: nothing came before it. */
+		df_view_state_open_looks(s, named_item(s, "start.avi"));
+		settle(f, &now);
+		df_history_state_free(&s->history);
+		df_history_state_init(&s->history);
+		df_view_state_leave_looks(s);
+		settle(f, &now);
+		DD_EXPECT(t, !df_search_is_look(&s->search));
+		df_expect_u64_eq(t, 4, s->listing.items.count, "its folder", __FILE__, __LINE__);
+	}
+	looks_close(t, f);
+}
+
 // Nothing but the starting clip is read while a video plays: the drive is the player's.
 static void should_not_read_the_collection_while_something_plays(dd_test* t)
 {
@@ -579,7 +720,7 @@ static void should_not_read_the_collection_while_something_plays(dd_test* t)
 	}
 	df_looks* looks = df_index_state_looks(&f->fx->index);
 	df_looks_hold(looks, true);
-	df_looks_begin(looks, clip_path(f, "start.avi"));
+	df_looks_begin(looks, clip_path(f, "start.avi"), NULL);
 	(void)df_async_drain(1024);
 	df_expect_u64_eq(t, 1, df_looks_count(looks), "only the starting clip is read", __FILE__, __LINE__);
 	const df_look_progress waiting = df_looks_progress(looks);
@@ -592,7 +733,7 @@ static void should_not_read_the_collection_while_something_plays(dd_test* t)
 
 	/* Nothing is read twice; a file that changed is. */
 	const uint32_t generation = df_looks_generation(looks);
-	df_look_clip clip;
+	static df_look_clip clip;
 	(void)df_looks_find(looks, clip_path(f, "other.avi"), &clip);
 	clip.stamp -= 1;
 	clip.count = 1;
@@ -600,6 +741,13 @@ static void should_not_read_the_collection_while_something_plays(dd_test* t)
 	df_looks_start_scan(looks);
 	(void)df_async_drain(1024);
 	DD_EXPECT(t, df_looks_find(looks, clip_path(f, "other.avi"), &clip) && clip.count > 1);
+
+	/* One read before the layout was kept is of use until it is read once more. */
+	clip.has_layout = false;
+	(void)df_looks_add(looks, clip_path(f, "other.avi"), &clip);
+	df_looks_start_scan(looks);
+	(void)df_async_drain(1024);
+	DD_EXPECT(t, df_looks_find(looks, clip_path(f, "other.avi"), &clip) && clip.has_layout);
 	DD_EXPECT(t, df_looks_generation(looks) != generation);
 	looks_close(t, f);
 }
@@ -615,7 +763,7 @@ static void should_not_read_a_tagged_or_renamed_clip_again(dd_test* t)
 	}
 	df_looks* looks = df_index_state_looks(&f->fx->index);
 	const dd_string path = df_intern(clip_path(f, "start.avi"));
-	df_look_clip clip = {.stamp = 100, .count = 1};
+	static df_look_clip clip = {.stamp = 100, .count = 1};
 	clip.frames[0] = measure(t, RED, RED, 0);
 	(void)df_looks_add(looks, path, &clip);
 	df_looks_restamp(looks, path, 100, 200);
@@ -660,7 +808,7 @@ static void should_compare_thousands_of_clips_at_once(dd_test* t)
 		return;
 	}
 	df_looks* looks = df_index_state_looks(&f->fx->index);
-	df_look_clip clip = {.stamp = 1, .count = DF_LOOK_FRAMES};
+	df_look_clip clip = {.stamp = 1, .count = DF_LOOK_FRAMES, .has_layout = true};
 	for (uint32_t i = 0; i < DF_LOOK_FRAMES; ++i)
 	{
 		clip.frames[i] = measure(t, i % 2 ? RED : BLUE, 0x101010u * i, 0);
@@ -672,10 +820,13 @@ static void should_compare_thousands_of_clips_at_once(dd_test* t)
 		clip.frames[i % DF_LOOK_FRAMES].warmth = (uint8_t)i;
 		(void)df_looks_add(looks, df_cs(name), &clip);
 	}
+	df_look_options options = df_look_options_default();
+	options.layout = true; /* the most there is to compare */
+	(void)df_looks_set_options(looks, &options);
 	df_array matches;
 	df_array_init(&matches, sizeof(df_look_match));
 	const uint64_t before = df_now_ms();
-	DD_EXPECT_OK(t, df_looks_query(looks, df_cs("/many/00000.mp4"), NULL, 0, &matches));
+	DD_EXPECT_OK(t, df_looks_query(looks, df_cs("/many/00000.mp4"), NULL, NULL, 0, &matches));
 	const uint64_t took = df_now_ms() - before;
 	df_expect_bool_eq(t, true, took < 2000, "within two seconds, even unoptimized", __FILE__, __LINE__);
 	DD_EXPECT(t, matches.count > 0 && matches.count < 10000);
@@ -687,6 +838,7 @@ static const dd_test_case looks_cases[] = {
 	{"Should measure the light and color of a frame", should_measure_the_light_and_color_of_a_frame},
 	{"Should compare only by what is switched on", should_compare_only_by_what_is_switched_on},
 	{"Should match the best moment or the whole clip", should_match_the_best_moment_or_the_whole_clip},
+	{"Should compare where the light sits", should_compare_where_the_light_sits},
 	{"Should let more in as the slider moves to loosely alike",
      should_let_more_in_as_the_slider_moves_to_loosely_alike},
 	{"Should pack a clip's look and refuse a damaged one", should_pack_a_clips_look_and_refuse_a_damaged_one},
@@ -696,6 +848,8 @@ static const dd_test_case looks_cases[] = {
 	{"Should list the clips that look alike closest first", should_list_the_clips_that_look_alike_closest_first},
 	{"Should list again as the options change", should_list_again_as_the_options_change},
 	{"Should go back to where the search began", should_go_back_to_where_the_search_began},
+	{"Should find what looks like one moment", should_find_what_looks_like_one_moment},
+	{"Should close similar looks in one step", should_close_similar_looks_in_one_step},
 	{"Should not read the collection while something plays", should_not_read_the_collection_while_something_plays},
 	{"Should not read a tagged or renamed clip again", should_not_read_a_tagged_or_renamed_clip_again},
 	{"Should write and read a search for looks", should_write_and_read_a_search_for_looks},

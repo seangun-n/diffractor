@@ -203,6 +203,8 @@ static const char DF_WORD_PANORAMA[] = "panorama";
 static const char DF_WORD_MOVIE[] = "movie";
 static const char DF_WORD_EPISODE[] = "episode";
 static const char DF_WORD_IN_PROGRESS[] = "inprogress";
+/* The scope that follows a search for similar looks: the moment of its clip it began with, in milliseconds. */
+static const char DF_WORD_MOMENT[] = "moment";
 
 /* Specificity a location term is constrained to; `any` matches place, region or country. */
 typedef enum df_location_level
@@ -241,7 +243,9 @@ typedef struct df_search_result
 {
 	df_search_result_type type;
 	int32_t distance;
-	uint32_t look_ms; /* DF_SEARCH_RESULT_LOOK: when the matching frame shows */
+	uint32_t look_ms;       /* DF_SEARCH_RESULT_LOOK: when the matching frame shows */
+	uint32_t look_start_ms; /* and the one of the starting clip it is alike to */
+	bool look_has_moment;   /* both hold */
 	df_prop_id key;
 	dd_string text; /* interned */
 } df_search_result;
@@ -255,9 +259,8 @@ static inline df_search_result df_search_result_none(void)
 
 static inline df_search_result df_search_result_make(df_search_result_type type, df_prop_id key, dd_string text)
 {
-	df_search_result r;
+	df_search_result r = df_search_result_none();
 	r.type = type;
-	r.distance = 0;
 	r.key = key;
 	r.text = text;
 	return r;
@@ -565,6 +568,8 @@ typedef struct df_related_info
 	df_xy16 disk;
 	df_xy16 track;
 	bool look; /* docs/looks.md: asks for the clips that look like it, not those related to it */
+	bool look_from_moment; /* like its frame at look_ms, not like any of it */
+	uint32_t look_ms;
 	bool is_loaded;
 } df_related_info;
 
@@ -583,7 +588,14 @@ static inline int64_t df_related_info_episode_ordinal(const df_related_info* r)
 
 static inline bool df_related_info_eq(const df_related_info* a, const df_related_info* b)
 {
-	return dd_string_eq(a->path, b->path) && a->look == b->look;
+	return dd_string_eq(a->path, b->path) && a->look == b->look && a->look_from_moment == b->look_from_moment &&
+	       a->look_ms == b->look_ms;
+}
+
+/* The moment of the clip the search for similar looks began with; null where it began with the whole clip. */
+static inline const uint32_t* df_related_info_look_moment(const df_related_info* r)
+{
+	return r->look && r->look_from_moment ? &r->look_ms : NULL;
 }
 
 /* Loads related_info from a df_item (reads item->file and its metadata). */

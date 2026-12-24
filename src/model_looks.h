@@ -29,8 +29,11 @@ enum
 	DF_LOOK_FRAMES = 12, /* the most frames kept of a clip */
 	DF_LOOK_HUES = 12,   /* the parts the color wheel is divided in */
 	DF_LOOK_COLORS = DF_LOOK_HUES + 1,
+	/* Where light and color sit is kept in this many rows and columns, finer than they are compared in, so that can
+	   change with no clip read again. */
+	DF_LOOK_GRID = 12,
 	/* A frame's packed bytes, and a record's before its frames. */
-	DF_LOOK_FRAME_BYTES = 25,
+	DF_LOOK_FRAME_BYTES = 25 + DF_LOOK_GRID * DF_LOOK_GRID * 3,
 	DF_LOOK_RECORD_HEADER = 2
 };
 
@@ -47,6 +50,7 @@ typedef struct df_look_frame
 	uint8_t warmth;                /* mean b*, blue to yellow: 128 is neutral */
 	uint8_t color[DF_LOOK_COLORS]; /* the share of the frame of each hue, then of no hue; together 255 or so */
 	bool blank;                    /* a fade's black or white: compared only where a clip has nothing else */
+	uint8_t layout[DF_LOOK_GRID][DF_LOOK_GRID][3]; /* rows from the top, as shown: L*, a* and b*, scaled as above */
 } df_look_frame;
 
 /* Measures img, a packed 32-bit picture. False where it is empty or of another format. Any thread. */
@@ -57,6 +61,7 @@ typedef struct df_look_clip
 {
 	int64_t stamp; /* the file's modified time it was read at, UTC */
 	uint32_t count;
+	bool has_layout; /* false for what was read before the layout was kept: it is read again */
 	df_look_frame frames[DF_LOOK_FRAMES];
 } df_look_clip;
 
@@ -72,6 +77,7 @@ typedef struct df_look_options
 	bool warmth;
 	bool colors;
 	bool contrast;
+	bool layout;
 	bool whole_clip;  /* compare all the frames kept of each clip, their order aside, not the closest pair */
 	double looseness; /* the slider: 0 is very close, 100 loosely alike */
 } df_look_options;
@@ -85,12 +91,13 @@ float df_look_limit(double looseness);
 /* How far apart two frames look by the measures switched on: 0 is the same, 100 as far as can be. With none on, 0. */
 float df_look_frame_distance(const df_look_frame* a, const df_look_frame* b, const df_look_options* options);
 
-/* How far clip's look is from start's: the closest pair of frames, with the time of clip's, or the clips' whole. A
-   distance is negative where either holds no frame. */
+/* How far clip's look is from start's: the closest pair of frames, with the times of both, or the clips' whole. A
+   distance is negative where either holds no frame, or no layout to compare. */
 typedef struct df_look_distance
 {
 	float distance;
 	uint32_t time_ms;
+	uint32_t start_ms;
 } df_look_distance;
 df_look_distance df_look_compare(const df_look_clip* start, const df_look_clip* clip, const df_look_options* options);
 
@@ -129,6 +136,10 @@ typedef struct df_looks
 	df_hash by_key;     /* df_item_key(path) -> index in clips */
 	df_hash unreadable; /* df_item_key(path) -> the stamp it could not be read at */
 	dd_string start;    /* interned: the starting clip */
+	bool from_moment;   /* the search began with one moment of it, at moment_ms, whose look is moment once read */
+	bool moment_failed;
+	uint32_t moment_ms;
+	df_look_clip moment;
 	df_look_options options;
 	df_look_progress progress;
 } df_looks;
@@ -140,8 +151,12 @@ void df_looks_free(df_looks* self);
 void df_looks_configure(df_looks* self, bool enabled);
 bool df_looks_is_enabled(const df_looks* self);
 
-/* Finds looks like path's: turns reading on, and reads path first where the store does not hold it. */
-void df_looks_begin(df_looks* self, dd_string path);
+/* Finds looks like path's, or like its frame at *moment_ms where that is given: turns reading on, and reads the frame, or
+   path where the store does not hold it, before anything else. */
+void df_looks_begin(df_looks* self, dd_string path, const uint32_t* moment_ms);
+
+/* Whether what df_looks_begin was given has been read, so there is something to compare with. */
+bool df_looks_start_is_read(const df_looks* self, dd_string path, const uint32_t* moment_ms);
 
 /* What the next query compares by. Any thread; true when it changed. */
 bool df_looks_set_options(df_looks* self, const df_look_options* options);
@@ -176,12 +191,13 @@ typedef struct df_look_match
 	dd_string path; /* interned */
 	float distance;
 	uint32_t time_ms;
+	uint32_t start_ms; /* the moment of the starting clip it is alike at */
 } df_look_match;
 
-/* Every clip within the options' limit of start, in no order and without start itself: fills out (df_array of
+/* Every clip within the options' limit of start, or of its frame at *moment_ms, in no order and without start itself: fills out (df_array of
    df_look_match). DD_NOT_FOUND until start has been read. Any thread. */
-dd_status df_looks_query(const df_looks* self, dd_string start, const df_cancel* cancel, uint32_t cancel_gen,
-                         df_array* out);
+dd_status df_looks_query(const df_looks* self, dd_string start, const uint32_t* moment_ms, const df_cancel* cancel,
+                         uint32_t cancel_gen, df_array* out);
 
 /* ---- What the index's database keeps ------------------------------------------------------------------------- */
 
