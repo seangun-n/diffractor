@@ -178,6 +178,7 @@ static const dd_string s_zip = DD_STR("zip");
 static const dd_string s_sidebar = DD_STR("sidebar");
 static const dd_string s_show_total_items = DD_STR("show_total_items");
 static const dd_string s_show_history = DD_STR("show_history");
+static const dd_string s_show_faces = DD_STR("show_faces");
 static const dd_string s_show_world_map = DD_STR("show_world_map");
 static const dd_string s_show_drives = DD_STR("show_drives");
 static const dd_string s_show_favorite_searches = DD_STR("show_favorite_searches");
@@ -608,6 +609,7 @@ void df_settings_reset(void)
 
 	settings.sidebar.show_total_items = true;
 	settings.sidebar.show_history = true;
+	settings.sidebar.show_faces = false;
 	settings.sidebar.show_world_map = true;
 	settings.sidebar.show_drives = true;
 	settings.sidebar.show_favorite_searches = true;
@@ -670,6 +672,7 @@ void df_settings_reset_presentation(void)
 	memset(&s->sidebar, 0, sizeof s->sidebar);
 	s->sidebar.show_total_items = true;
 	s->sidebar.show_history = true;
+	s->sidebar.show_faces = false;
 	s->sidebar.show_world_map = true;
 	s->sidebar.show_drives = true;
 	s->sidebar.show_favorite_searches = true;
@@ -1289,6 +1292,7 @@ void df_settings_read(void)
 
 	sys_settings_get_bool(store, s_sidebar, s_show_total_items, &s->sidebar.show_total_items);
 	sys_settings_get_bool(store, s_sidebar, s_show_history, &s->sidebar.show_history);
+	sys_settings_get_bool(store, s_sidebar, s_show_faces, &s->sidebar.show_faces);
 	sys_settings_get_bool(store, s_sidebar, s_show_world_map, &s->sidebar.show_world_map);
 	sys_settings_get_bool(store, s_sidebar, s_show_drives, &s->sidebar.show_drives);
 	sys_settings_get_bool(store, s_sidebar, s_show_favorite_searches, &s->sidebar.show_favorite_searches);
@@ -1571,6 +1575,7 @@ void df_settings_write(void)
 
 	sys_settings_set_bool(store, s_sidebar, s_show_total_items, s->sidebar.show_total_items);
 	sys_settings_set_bool(store, s_sidebar, s_show_history, s->sidebar.show_history);
+	sys_settings_set_bool(store, s_sidebar, s_show_faces, s->sidebar.show_faces);
 	sys_settings_set_bool(store, s_sidebar, s_show_world_map, s->sidebar.show_world_map);
 	sys_settings_set_bool(store, s_sidebar, s_show_drives, s->sidebar.show_drives);
 	sys_settings_set_bool(store, s_sidebar, s_show_favorite_searches, s->sidebar.show_favorite_searches);

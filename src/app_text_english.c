@@ -1529,6 +1529,8 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Most confirmed clips"),
 	DD_STR("Most suggested clips"),
 	DD_STR("Where this face is"),
+	DD_STR("Faces: pictures of people instead of a button"),
+	DD_STR("Leave Faces, show in the clips"),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3049,6 +3051,8 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("faces_people_by_confirmed"),
 	DD_STR("faces_people_by_suggested"),
 	DD_STR("faces_whole_picture"),
+	DD_STR("customize_show_faces"),
+	DD_STR("full_screen_to_clips"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

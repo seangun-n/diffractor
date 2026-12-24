@@ -179,6 +179,7 @@ enum
 	ID_INDEXING_NOTICE_BACKGROUND,
 	ID_VIDEO_DURATION,
 	ID_VIDEO_LOOK_MARK,
+	ID_VIDEO_TIMELINE,
 	ID_LOOKS_STRIP,
 	ID_LOOKS_COUNT,
 	ID_LOOKS_STATUS,
@@ -378,6 +379,7 @@ typedef struct df_items_view_block
 	char video_duration_buf[24];
 	ui_slider_state video_scrubber;
 	ui_canvas_state video_look_mark;
+	ui_canvas_state video_timeline; /* over the scrubber: takes the pointer, and leaves the wheel to the panel */
 
 	ui_label_state selection_form_title;
 	char selection_form_title_buf[128];
@@ -686,7 +688,7 @@ static const ui_def items_def[] =
       .state = offsetof(df_items_view_block, video_elapsed),
       .buffer = offsetof(df_items_view_block, video_elapsed_buf),
       .capacity = sizeof(((df_items_view_block*)0)->video_elapsed_buf)},
-     {.kind = UI_DOCK, .children = 2, .grow = 1},
+     {.kind = UI_DOCK, .children = 3, .grow = 1},
      {.kind = UI_CANVAS,
       .id = ID_VIDEO_LOOK_MARK,
       .dock = UI_OVER,
@@ -700,6 +702,11 @@ static const ui_def items_def[] =
       .max = 1000.0,
       .step = 1.0,
       .state = offsetof(df_items_view_block, video_scrubber)},
+     {.kind = UI_CANVAS,
+      .id = ID_VIDEO_TIMELINE,
+      .dock = UI_OVER,
+      .flags = UI_TOOLTIP | UI_DECORATIVE,
+      .state = offsetof(df_items_view_block, video_timeline)},
      {.kind = UI_LABEL,
       .id = ID_VIDEO_DURATION,
       .style = UI_TEXT_SMALL,
@@ -2239,8 +2246,19 @@ static void seek_preview_ready(void* ctx)
 	ui_tooltip_refresh(ctx, 0);
 }
 
-void df_media_timeline_pointer(df_view_state* s, ui_view* view, const ui_event* event)
+/* Where the pointer last was over a timeline, in its view. */
+static float timeline_pointer_at;
+
+void df_media_timeline_hide_line(ui_slider_state* slider)
 {
+	const ld_rectf b = slider->control.bounds;
+	slider->pointer_at = b.x + b.width * (float)df_clamp_f64(slider->value / 1000.0, 0.0, 1.0);
+}
+
+void df_media_timeline_pointer(df_view_state* s, ui_view* view, const ui_event* event, ui_slider_state* slider)
+{
+	timeline_pointer_at = slider->control.bounds.x + slider->control.bounds.width * event->in.input.item_fraction;
+	df_media_timeline_hide_line(slider);
 	const bool moving = event->in.input.kind == UI_IN_POINTER_MOVE;
 	const int32_t percent = moving ? (int32_t)llround(100.0 * (double)event->in.input.item_fraction) : -1;
 	df_display_state_load_seek_preview(s->display, s, percent, seek_preview_ready, view);
@@ -2270,10 +2288,10 @@ uint32_t df_media_timeline_tooltip(const df_view_state* s, const ui_slider_state
 	{
 		return UI_DEFAULT;
 	}
-	const double fraction = df_clamp_f64((slider->pointer_at - b.x) / b.width, 0, 1);
+	const double fraction = df_clamp_f64((timeline_pointer_at - b.x) / b.width, 0, 1);
 	char time[32];
 	(void)ui_reply_text(reply, df_format_duration((int32_t)(fraction * duration), dd_slice_of(time, sizeof time)));
-	ui_reply_tooltip_anchor(reply, (ld_rectf){slider->pointer_at, b.y, 1.0f, b.height});
+	ui_reply_tooltip_anchor(reply, (ld_rectf){timeline_pointer_at, b.y, 1.0f, b.height});
 	if (d->hover_surface != seek_preview_image)
 	{
 		clear_seek_preview_texture(s->textures);
@@ -3791,6 +3809,7 @@ static void bind_gallery_listing(df_view_state* s)
 {
 	state.block.tiles.zoom = gallery_zoom();
 	state.block.tiles.minimap = UI_TILES_MINIMAP_ADAPTIVE;
+	state.block.video_timeline.wants = UI_CANVAS_POINTER | UI_CANVAS_HOVER;
 
 	ui_binding b = {.fields = items_fields,
 	                .field_count = sizeof items_fields / sizeof items_fields[0],
@@ -6501,7 +6520,6 @@ static void sync_media_pane(df_view_state* s)
 		}
 		const double length = compare_video ? fmax(tracks[0], tracks[1]) : dur;
 		set_video_times(compare_video ? length * d->compare_video_pos / 1000.0 : pos, length);
-		state.block.video_scrubber.wheel_step = length > 0.0 ? 1000.0 * df_setting()->seek_step / length : 0.0;
 		for (size_t i = 0; i < 2; ++i)
 		{
 			state.block.video_scrubber.track_fraction[i] = length > 0.0 ? (float)(tracks[i] / length) : 0.0f;
@@ -6909,6 +6927,45 @@ static uint32_t items_folder_drop(df_view_state* s, const ui_event* e)
 	return effect;
 }
 
+static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply);
+
+/* Purpose: the pointer over Items' progress bar, which a canvas over the slider takes, because the slider would keep the
+   wheel from scrolling the panel and draw a line at the pointer. A press and its moves seek as the slider's own do. */
+static void timeline_input(df_view_state* s, ui_view* view, const ui_input* in)
+{
+	ui_slider_state* slider = &state.block.video_scrubber;
+	const float width = slider->control.bounds.width;
+	const bool left = in->button == UI_POINTER_LEFT;
+	const float fraction = width > 0.0f ? (float)df_clamp_f64((double)in->at.x / (double)width, 0.0, 1.0) : 0.0f;
+	if (in->kind == UI_IN_POINTER_DOWN && left && (slider->control.flags & UI_DISABLED) == 0)
+	{
+		slider->dragging = 1;
+		ui_focus(view, ID_VIDEO_SCRUBBER);
+	}
+	if (slider->dragging == 0)
+	{
+		if (in->kind == UI_IN_POINTER_MOVE || in->kind == UI_IN_POINTER_LEAVE)
+		{
+			ui_event over = {.type = UI_EV_POINTER, .id = ID_VIDEO_TIMELINE, .in.input = *in};
+			over.in.input.item_fraction = fraction;
+			df_media_timeline_pointer(s, view, &over, slider);
+		}
+		return;
+	}
+	const bool done = in->kind == UI_IN_POINTER_UP && left;
+	const bool lost = in->kind == UI_IN_CAPTURE_LOST;
+	const double value = lost ? slider->value : round((double)fraction * 1000.0);
+	if (value != slider->value || in->kind == UI_IN_POINTER_DOWN || done || lost)
+	{
+		slider->value = value;
+		slider->dragging = done || lost ? 0 : 1;
+		const ui_event moved = {
+			.type = done || lost ? UI_EV_COMMIT : UI_EV_CHANGE, .id = ID_VIDEO_SCRUBBER, .in.number = value};
+		(void)items_view_fn(NULL, view, &moved, NULL);
+		ui_update(view, ID_VIDEO_SCRUBBER);
+	}
+}
+
 static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
 {
 	(void)app;
@@ -7124,6 +7181,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 				df_frame_toggle_full_screen();
 			}
 			df_view_state_stop_slideshow(s);
+			df_view_state_play_opened(s, e->item);
 			return UI_DONE;
 		}
 		return UI_DEFAULT;
@@ -7215,9 +7273,9 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			items_comparison_pointer(s, view, &e->in.input);
 			return UI_DONE;
 		}
-		if (e->id == ID_VIDEO_SCRUBBER)
+		if (e->id == ID_VIDEO_TIMELINE)
 		{
-			df_media_timeline_pointer(s, view, e);
+			timeline_input(s, view, &e->in.input);
 		}
 		else if (e->id == ID_ITEMS_TILES)
 		{
@@ -7305,7 +7363,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 				return gallery_minimap_tooltip(s, view, e->item, reply);
 			}
 		}
-		if (e->id == ID_VIDEO_SCRUBBER)
+		if (e->id == ID_VIDEO_TIMELINE)
 		{
 			return df_media_timeline_tooltip(s, &state.block.video_scrubber, reply);
 		}

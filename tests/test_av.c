@@ -2740,6 +2740,42 @@ static void should_remember_play_and_pause_as_autoplay(dd_test* t)
 	df_setting()->auto_play = saved_autoplay;
 }
 
+// docs/product.md: opening an item plays it even with Autoplay off, whether its session is ready, still opening or not
+// yet asked for, and leaves Autoplay as it was.
+static void should_play_what_was_opened(dd_test* t)
+{
+	const bool saved_autoplay = df_setting()->auto_play;
+	df_setting()->auto_play = false;
+	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_DEFERRED);
+	df_item* item = NULL;
+	if (DD_EXPECT(t, fx != NULL) && DD_EXPECT(t, df_test_fixture_browse(fx, df_string_empty())))
+	{
+		item = df_view_state_find_displayed_item_by_name(&fx->state, df_cs("gizmo.mp4"));
+	}
+	if (DD_EXPECT(t, item != NULL))
+	{
+		df_view_state* s = &fx->state;
+		df_view_state_play_opened(s, item->key);
+		df_expect_bool_eq(t, true, s->play_next_on_open, "with no display yet, the next one plays", __FILE__, __LINE__);
+
+		df_view_state_select_item(s, item->key, false, false, false);
+		df_view_state_update_selection(s);
+		df_expect_bool_eq(t, false, s->play_next_on_open, "which it does once", __FILE__, __LINE__);
+		if (DD_EXPECT(t, s->display != NULL && s->display->session == NULL))
+		{
+			df_view_state_play_opened(s, item->key);
+			df_expect_bool_eq(t, true, s->display->play_when_opened, "one still opening plays when it is ready",
+			                  __FILE__, __LINE__);
+		}
+	}
+	df_expect_bool_eq(t, false, df_setting()->auto_play, "Autoplay is left alone", __FILE__, __LINE__);
+	if (fx != NULL)
+	{
+		df_test_fixture_destroy(fx);
+	}
+	df_setting()->auto_play = saved_autoplay;
+}
+
 static void present_session_at_target(dd_test* t, df_av_session* session, draw_textures* textures,
                                       draw_texture_ref* tex_ref, double target, double* now)
 {
@@ -5446,25 +5482,27 @@ static const dd_test_case av_cases[] = {
 	{"Should time visualizer independently of refresh rate", should_time_visualizer_independently_of_refresh_rate},
 	{"Should share one immutable visualizer frequency table", should_share_one_immutable_visualizer_frequency_table},
 	{"Should keep visualizer frequency bins stable across sessions",
-	 should_keep_visualizer_frequency_bins_stable_across_sessions},
+     should_keep_visualizer_frequency_bins_stable_across_sessions},
 
 	//
 	// Probe
 	//
 	{"Should extract dv datetime", should_extract_dv_datetime},
 	{"Should correct pts", should_correct_pts},
-	{"Should drain delayed video frames for nearest EOF choice", should_drain_delayed_video_frames_for_nearest_eof_choice},
+	{"Should drain delayed video frames for nearest EOF choice",
+     should_drain_delayed_video_frames_for_nearest_eof_choice},
 	{"Should scan av metadata with a bounded probe", should_scan_av_metadata_with_a_bounded_probe},
 	{"Should preserve alpha when decoding ffmpeg still frames", should_preserve_alpha_when_decoding_ffmpeg_stills},
 	{"Should decode zero alpha tga as opaque", should_decode_zero_alpha_tga_as_opaque},
 	{"Should decode opaque gif palette as rgb", should_decode_opaque_gif_palette_as_rgb},
 	{"Should refuse over budget stills during probe", should_refuse_over_budget_stills_during_probe},
 	{"Should refuse mjpeg frame when codec working storage exceeds budget",
-	 should_refuse_mjpeg_when_codec_working_storage_exceeds_budget},
+     should_refuse_mjpeg_when_codec_working_storage_exceeds_budget},
 	{"Should reject a non media file", should_reject_a_non_media_file},
 	{"Should apply video aspect ratio", should_apply_video_aspect_ratio},
 	{"Should apply container aspect ratio to decoded frames", should_apply_container_aspect_ratio_to_decoded_frames},
-	{"Should apply aspect ratio to broadcast video thumbnails", should_apply_aspect_ratio_to_broadcast_video_thumbnails},
+	{"Should apply aspect ratio to broadcast video thumbnails",
+     should_apply_aspect_ratio_to_broadcast_video_thumbnails},
 
 	//
 	// Seeking
@@ -5482,27 +5520,28 @@ static const dd_test_case av_cases[] = {
 	{"Should end a silent clip at the stream end", should_end_a_silent_clip_at_the_stream_end},
 	{"Should open a session without its audio", should_open_a_session_without_its_audio},
 	{"Should wake the decoder when the presenter takes a frame",
-	 should_wake_the_decoder_when_the_presenter_takes_a_frame},
+     should_wake_the_decoder_when_the_presenter_takes_a_frame},
 	{"Should decode queued packets without waiting on the reader",
-	 should_decode_queued_packets_without_waiting_on_the_reader},
+     should_decode_queued_packets_without_waiting_on_the_reader},
 	{"Should present the nearest frame when the clock passes several",
-	 should_present_the_nearest_frame_when_the_clock_passes_several},
+     should_present_the_nearest_frame_when_the_clock_passes_several},
 	{"Should keep video moving when audio output is unavailable",
-	 should_keep_video_moving_when_audio_output_is_unavailable},
+     should_keep_video_moving_when_audio_output_is_unavailable},
 	{"Should not reanchor playback time on repeated audio output failures",
-	 should_not_reanchor_playback_time_on_repeated_audio_output_failures},
+     should_not_reanchor_playback_time_on_repeated_audio_output_failures},
 	{"Should queue audio recovery seek for the read thread", should_queue_audio_recovery_seek_for_the_read_thread},
 	{"Should drop stale audio recovery seek", should_drop_stale_audio_recovery_seek},
 	{"Should not save a position for borrowed playback", should_not_save_a_position_for_borrowed_playback},
 	{"Should bound video read ahead by bytes", should_bound_video_read_ahead_by_bytes},
 	{"Should land audio and video on the sought position", should_land_audio_and_video_on_the_sought_position},
 	{"Should seek to the same position after playback has advanced",
-	 should_seek_to_the_same_position_after_playback_has_advanced},
+     should_seek_to_the_same_position_after_playback_has_advanced},
 	{"Should refresh paused media time after seeking", should_refresh_paused_media_time_after_seeking},
 	{"Should remember Play and Pause as Autoplay", should_remember_play_and_pause_as_autoplay},
+	{"Should play what was opened", should_play_what_was_opened},
 	{"Should sort by the videos last played to their end", should_sort_by_the_videos_last_played_to_their_end},
 	{"Should repaint the scrubber only while the controls show",
-	 should_repaint_the_scrubber_only_while_the_controls_show},
+     should_repaint_the_scrubber_only_while_the_controls_show},
 	{"Should make only the latest of the waiting seeks", should_make_only_the_latest_of_the_waiting_seeks},
 	{"Should signal a close without the UI thread", should_signal_a_close_without_the_ui_thread},
 	{"Should bring an open back though the UI mailbox refuses it",
@@ -5520,14 +5559,14 @@ static const dd_test_case av_cases[] = {
 	{"Should play each field of interlaced video", should_play_each_field_of_interlaced_video},
 	{"Should describe a video's colour and fields", should_describe_a_videos_colour_and_fields},
 	{"Should describe a video stream profile depth and transfer",
-	 should_describe_a_video_stream_profile_depth_and_transfer},
+     should_describe_a_video_stream_profile_depth_and_transfer},
 	{"Should prepare decoded pictures for upload", should_prepare_decoded_pictures_for_upload},
 	{"Should reuse a prepared picture once it is let go", should_reuse_a_prepared_picture_once_it_is_let_go},
 	{"Should thumbnail a clip whose only picture comes at the end",
-	 should_thumbnail_a_clip_whose_only_picture_comes_at_the_end},
+     should_thumbnail_a_clip_whose_only_picture_comes_at_the_end},
 	{"Should not read streams nothing decodes", should_not_read_streams_nothing_decodes},
 	{"Should correct a settled frame only when it is past the target",
-	 should_correct_a_settled_frame_only_when_it_is_past_the_target},
+     should_correct_a_settled_frame_only_when_it_is_past_the_target},
 	{"Should land merged scrub seeks on their own frame", should_land_merged_scrub_seeks_on_their_own_frame},
 	{"Should reject stale video generations while settling", should_reject_stale_video_generations_while_settling},
 

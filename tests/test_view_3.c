@@ -5883,6 +5883,17 @@ static void should_fit_items_monitors_and_separate_playback_times(dd_test* t)
 				                (ui_input){.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .key = UI_KEY_END, .time = 3.2});
 				const ui_snapshot_node end = playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0});
 				DD_EXPECT_NEAR(t, 1000.0, end.value, 0.1);
+				ui_window_resize(st->w, (ld_size){480, 220}, 1.0f); /* too short for the panel */
+				zoom_stage_settle(st, &df_view_items_ops, s);
+				const ui_snapshot_node settled = playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0});
+				const ld_pointf over = {(float)settled.x + 0.5f * (float)settled.width,
+				                        (float)settled.y + 0.5f * (float)settled.height};
+				zoom_stage_wheel(st, over, 1.0f, 0, 3.3);
+				zoom_stage_settle(st, &df_view_items_ops, s);
+				const ui_snapshot_node scrolled = playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0});
+				df_expect_bool_eq(t, true, scrolled.value == settled.value && scrolled.y < settled.y,
+				                  "the wheel over the timeline scrolls the panel and leaves the clip where it is",
+				                  __FILE__, __LINE__);
 			}
 		}
 		if (DD_EXPECT(t, keys[COMPARISON_CLIP] != 0))

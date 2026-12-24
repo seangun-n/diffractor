@@ -196,10 +196,10 @@ Every windowed view sits between a shaded title bar and status bar, neither of w
 mode and inspect zoom hide both, and the sidebar with them ([zoom](zoom.md#magnified-states)). In Items the
 title bar is the navigation bar, the address box between the history and folder buttons. Empty title-bar space
 drags the window, while the address and buttons take clicks.
-Other views use the title bar to name the view and put one Back-icon **Close** at the top right, beside
-Maximize/Restore. The title gives way before the Close label when space is short. Close returns to
-Items, with the view's normal confirmation for unsaved or running work. The window manager's close request
-does the same; the application only exits from windowed Items. The status
+Other views use the title bar to name the view and put one Back-icon **Back** at the top right, before
+Minimize, Maximize/Restore and Exit, which every view shows. The title gives way before the Back label when space is
+short. Back returns to Items, with the view's normal confirmation for unsaved or running work. Exit, and the window
+manager's close request, exit from Items, Faces and Explore; from a task or Fullscreen they go back to Items. The status
 bar states the view's status and ends, right-aligned, with the view's own commands: the item list's
 controls in Items, a task's Analyze, Run and the like. Status buttons with text show their icon before the
 label. In Items it starts under the sidebar with one
@@ -456,7 +456,8 @@ timeline at the item's week, marked as the keyboard marks one. Each is a step of
 retraces the way taken.
 
 Bubbles wait half a second for the pointer to rest on their target. In the sidebar, rows wait 150 ms, and the file-type
-chart, map, calendar and face previews show theirs at once, but for the button on the map and the one after the faces. A
+chart, map, calendar and face previews show theirs at once, but for the button on the map and the one after the faces.
+A plain **Faces** button stands where the face previews would, unless Options' Sidebar page asks for the pictures. A
 bubble that is up follows the pointer onto the next target at once, without waiting again, and refreshing a visible
 bubble does not hide it.
 
@@ -645,15 +646,19 @@ opens it, and no video file is written to keep them. A video renamed or moved in
 renamed elsewhere starts again. A folder that cannot be written keeps no times, and a file a later version wrote is
 left alone.
 
+Opening a video or audio file, by a double-click or Enter in the list, shows it in Fullscreen and plays it, Autoplay on
+or off, and leaves Autoplay as it was.
+
 Play controls the displayed audio or video and is remembered as Autoplay, the choice the Playback menu and Options show:
 pausing turns it off, so the next file opens paused, and playing turns it on, so the next plays. Slideshow walks the
 visible photos, videos and audio from the focused item, holding photos for the configured delay and playing timed media
 to completion, and stops where no eligible item follows; continuing to the next item and Slideshow are separate choices,
 and Repeat decides what happens at a sequence's end. Resume keeps the playback position in the rebuildable index, never
 in the media. The progress bar is as wide as the
-preview, or as Fullscreen's panel. Seeking while paused updates the frame, progress bar and elapsed time without resuming playback. The wheel
-turned over the scrubber jumps through what plays as , and . do - away from the user on, towards back - in Items and
-over Fullscreen's panel while it shows; a scrubber that cannot seek does not take the wheel. Fullscreen cancels a
+preview, or as Fullscreen's panel. Seeking while paused updates the frame, progress bar and elapsed time without resuming playback. In
+Items the wheel turned over the scrubber scrolls the panel, as anywhere else in it. Over Fullscreen's, which has nothing
+to scroll, it jumps through what plays as , and . do - away from the user on, towards back; a scrubber that cannot seek
+does not take the wheel. No line follows the pointer along a scrubber. Fullscreen cancels a
 drag when its selection or playback target changes rather than seeking in the replacement. Resting on the scrubber
 shows the time under the pointer and a preview frame for video. When two videos are selected, the paired tracks seek
 both clips to the same elapsed time, holding the shorter clip on its last frame. Audio comparison shows duration, codec,
@@ -1119,8 +1124,8 @@ disable control. Aggregate feature-use diagnostics contain no stable user ID or 
   `df_view_state_other_screen_caption` in [model.c](../src/model.c).
 - Jumping through what plays: `df_view_state_seek_steps` in [model.c](../src/model.c) and
   `df_display_state_seek_steps_target` in [model_display.c](../src/model_display.c); the wheel over a scrubber steps
-  libdesktop's timeline slider by the `wheel_step` [view_items.c](../src/view_items.c) and
-  [view_media.c](../src/view_media.c) give it.
+  libdesktop's timeline slider by the `wheel_step` [view_media.c](../src/view_media.c) gives it. In
+  [view_items.c](../src/view_items.c) `timeline_input` takes the pointer in the slider's place.
 - The line that says how a search was answered: `df_make_search_notice` in [view_items.c](../src/view_items.c),
   from what `df_find_search_notice_facts` counts in the background; unknown scopes in
   [model_search.c](../src/model_search.c). The first read's line in [view_items.c](../src/view_items.c) and

@@ -431,6 +431,10 @@ static const ui_form_field sidebar_fields[] = {
      .type = UI_TYPE_BOOL,
      .at = (uint32_t)offsetof(opt_form_data, settings.sidebar.show_history),
      .size = sizeof(bool)},
+	{.label = DF_T_CUSTOMIZE_SHOW_FACES,
+     .type = UI_TYPE_BOOL,
+     .at = (uint32_t)offsetof(opt_form_data, settings.sidebar.show_faces),
+     .size = sizeof(bool)},
 	{.label = DF_T_CUSTOMIZE_SHOW_WORLD_MAP,
      .type = UI_TYPE_BOOL,
      .at = (uint32_t)offsetof(opt_form_data, settings.sidebar.show_world_map),
@@ -1467,6 +1471,7 @@ void df_apply_edited_options(const df_settings* from, df_settings* to)
 	to->show_sidebar = from->show_sidebar;
 	to->sidebar.show_total_items = from->sidebar.show_total_items;
 	to->sidebar.show_history = from->sidebar.show_history;
+	to->sidebar.show_faces = from->sidebar.show_faces;
 	to->sidebar.show_world_map = from->sidebar.show_world_map;
 	to->sidebar.show_drives = from->sidebar.show_drives;
 	to->sidebar.show_favorite_searches = from->sidebar.show_favorite_searches;
@@ -1548,8 +1553,8 @@ bool df_edited_options_differ(const df_settings* a, const df_settings* b)
 	}
 
 	if (a->show_sidebar != b->show_sidebar || a->sidebar.show_total_items != b->sidebar.show_total_items ||
-	    a->sidebar.show_history != b->sidebar.show_history || a->sidebar.show_world_map != b->sidebar.show_world_map ||
-	    a->sidebar.show_drives != b->sidebar.show_drives ||
+	    a->sidebar.show_history != b->sidebar.show_history || a->sidebar.show_faces != b->sidebar.show_faces ||
+	    a->sidebar.show_world_map != b->sidebar.show_world_map || a->sidebar.show_drives != b->sidebar.show_drives ||
 	    a->sidebar.show_favorite_searches != b->sidebar.show_favorite_searches ||
 	    a->sidebar.show_tags != b->sidebar.show_tags || a->sidebar.show_ratings != b->sidebar.show_ratings ||
 	    a->sidebar.show_labels != b->sidebar.show_labels ||

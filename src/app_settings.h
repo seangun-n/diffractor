@@ -157,6 +157,7 @@ typedef struct df_settings_sidebar
 {
 	bool show_total_items;
 	bool show_history;
+	bool show_faces; /* pictures of people, where a plain Faces button stands otherwise */
 	bool show_world_map;
 	bool show_drives;
 	bool show_favorite_searches;

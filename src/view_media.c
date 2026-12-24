@@ -66,6 +66,7 @@ enum
 	ID_OVERLAY_ZOOM,
 	ID_OVERLAY_SLIDESHOW,
 	ID_OVERLAY_EXIT,
+	ID_OVERLAY_TO_CLIPS,
 	ID_OVERLAY_PROPS,
 	ID_OVERLAY_TIME,
 	ID_OVERLAY_SCRUBBER,
@@ -193,6 +194,7 @@ typedef struct df_media_view_block
 	ui_button_state overlay_zoom;
 	ui_button_state overlay_slideshow;
 	ui_button_state overlay_exit;
+	ui_button_state overlay_to_clips;
 	ui_properties_state overlay_props;
 	ui_label_state overlay_time;
 	ui_slider_state overlay_scrubber;
@@ -438,7 +440,15 @@ static const ui_def media_def[] = {
       .state = offsetof(df_media_view_block, overlay_title),
       .buffer = offsetof(df_media_view_block, overlay_title_buf),
       .capacity = sizeof(((df_media_view_block*)0)->overlay_title_buf)},
-     {.kind = UI_ROW, .children = 3, .gap = 2, .align = UI_ALIGN_CENTRE},
+     {.kind = UI_ROW, .children = 4, .gap = 2, .align = UI_ALIGN_CENTRE},
+     {.kind = UI_BUTTON,
+      .id = ID_OVERLAY_TO_CLIPS,
+      .label = DF_T_FULL_SCREEN_TO_CLIPS,
+      .style = UI_BUTTON_FLAT,
+      .flags = UI_HIDDEN,
+      .motion = UI_MOTION_FADE,
+      .duration = DF_MEDIA_OVERLAY_FADE_MS,
+      .state = offsetof(df_media_view_block, overlay_to_clips)},
      {.kind = UI_BUTTON,
       .id = ID_OVERLAY_ZOOM,
       .width = 28,
@@ -883,6 +893,7 @@ static void sync_overlay_visibility(void)
 	set_overlay_leaf(ID_OVERLAY_ZOOM, show && media_state.active_kind == DF_MEDIA_PRES_PHOTO);
 	set_overlay_leaf(ID_OVERLAY_SLIDESHOW, show);
 	set_overlay_leaf(ID_OVERLAY_EXIT, show);
+	set_overlay_leaf(ID_OVERLAY_TO_CLIPS, show && df_view_state_instance()->full_screen_from_faces);
 	set_overlay_leaf(ID_OVERLAY_PROPS, show && media_state.props.count != 0);
 	set_overlay_leaf(ID_OVERLAY_PLAY_PAUSE, transport);
 	set_overlay_leaf(ID_OVERLAY_TIME, transport && media_state.block.view.bounds.width >= 720.0f);
@@ -1118,6 +1129,7 @@ static void sync_fullscreen_transport(df_view_state* s, bool compare_video, bool
 			                : dur > 0.0   ? df_clamp_f64((pos / dur) * 1000.0, 0.0, 1000.0)
 			                              : 0.0;
 		}
+		df_media_timeline_hide_line(slider);
 		ui_enable(&b->view, scrubber_id, seekable);
 		ui_show(&media_state.block.view, ID_PIC_SLIDESHOW_PROGRESS, st.is_slideshow);
 		if (st.is_slideshow)
@@ -1728,6 +1740,12 @@ static uint32_t media_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		return UI_DEFAULT;
 
 	case UI_EV_PRESS:
+		if (e->id == ID_OVERLAY_TO_CLIPS && s != NULL)
+		{
+			s->full_screen_from_faces = false; /* so leaving goes to the clips, with this one selected */
+			df_frame_invoke(DF_CMD_VIEW_FULLSCREEN);
+			return UI_DONE;
+		}
 		if ((e->id == ID_PIC_PLAY_PAUSE && !media_state.overlay_active) ||
 		    (e->id == ID_OVERLAY_PLAY_PAUSE && media_state.overlay_active && media_state.overlay_visible))
 		{
@@ -1846,7 +1864,9 @@ static uint32_t media_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		if (e->id == ID_PIC_SCRUBBER || e->id == ID_OVERLAY_SCRUBBER)
 		{
-			df_media_timeline_pointer(s, view, e);
+			df_media_timeline_pointer(s, view, e,
+			                          e->id == ID_PIC_SCRUBBER ? &media_state.block.pic_scrubber
+			                                                   : &media_state.block.overlay_scrubber);
 		}
 		return UI_DEFAULT;
 

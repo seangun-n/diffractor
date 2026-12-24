@@ -78,6 +78,7 @@ enum
 	ID_SIDE_FACE_BTN,
 	ID_SIDE_FACE_INDEXING,
 	ID_SIDE_FACE_ROW,
+	ID_SIDE_FACES,
 	ID_SIDE_ROWS,
 	ID_SIDE_LINK_FAV_TAGS,
 	ID_SIDE_LINK_EDIT_TAGS,
@@ -378,6 +379,7 @@ typedef struct df_sidebar_view_block
 	ui_button_state face_indexing;
 	char face_indexing_buf[128];
 	ui_canvas_state face_row;
+	ui_button_state faces;
 	ui_list_state rows;
 	ui_control links_rule;
 	ui_button_state link_fav_tags;
@@ -391,7 +393,7 @@ static const ui_def sidebar_def[] = {
 	{.kind = UI_SCROLL, .children = 1, .id = ID_SIDE_SCROLL, .style = UI_SCROLL_VERTICAL,
 	 .flags = UI_SCROLL_SPLIT_RAIL,
 	 .state = offsetof(df_sidebar_view_block, scroll)},
-	{.kind = UI_COLUMN, .children = 12, .pad_x = 4, .pad_y = 4, .gap = 4},
+	{.kind = UI_COLUMN, .children = 13, .pad_x = 4, .pad_y = 4, .gap = 4},
 	{.kind = UI_BUTTON, .id = ID_SIDE_INDEXING, .style = UI_BUTTON_FLAT, .flags = UI_HIDDEN | UI_PRIMARY | UI_TOOLTIP,
 	 .state = offsetof(df_sidebar_view_block, indexing),
 	 .buffer = offsetof(df_sidebar_view_block, indexing_buf), .capacity = sizeof(((df_sidebar_view_block*)0)->indexing_buf)},
@@ -419,6 +421,9 @@ static const ui_def sidebar_def[] = {
 	 .flags = UI_HIDDEN | UI_TOOLTIP | UI_FOCUSABLE,
 	 .text = DD_STR("faces"),
 	 .state = offsetof(df_sidebar_view_block, face_row)},
+	{.kind = UI_BUTTON, .id = ID_SIDE_FACES, .icon = DF_ICON_ALBUM_ARTIST, .label = DF_T_COMMAND_FACES,
+	 .command = DF_CMD_FACES, .flags = UI_HIDDEN | UI_TOOLTIP,
+	 .state = offsetof(df_sidebar_view_block, faces)},
 	{.kind = UI_LIST, .id = ID_SIDE_ROWS, .tooltip_delay = 150, .flags = UI_TOOLTIP | UI_LIST_LINKS | UI_SCROLL_CONTENT,
 	 .state = offsetof(df_sidebar_view_block, rows)},
 	{.kind = UI_SEPARATOR, .state = offsetof(df_sidebar_view_block, links_rule)},
@@ -642,6 +647,7 @@ typedef struct df_sidebar_state
 	bool show_indexing_control;
 	bool show_face_indexing_control;
 	bool show_face_switch;
+	bool show_face_pictures; /* the sidebar option, as the row was last filled */
 	bool is_detecting;
 	int32_t last_indexing_perc;
 
@@ -2782,7 +2788,8 @@ static void sidebar_compose_chrome(void)
 	ui_show(&state.view.view, ID_SIDE_HISTORY, st->sidebar.show_history);
 	ui_show(&state.view.view, ID_SIDE_FACE_ROW_OFF, state.show_face_switch);
 	ui_show(&state.view.view, ID_SIDE_FACE_INDEXING, state.show_face_indexing_control);
-	ui_show(&state.view.view, ID_SIDE_FACE_ROW, !state.show_face_switch);
+	ui_show(&state.view.view, ID_SIDE_FACE_ROW, !state.show_face_switch && st->sidebar.show_faces);
+	ui_show(&state.view.view, ID_SIDE_FACES, !state.show_face_switch && !st->sidebar.show_faces);
 }
 
 static void sidebar_bind_rows(void)
@@ -5177,7 +5184,8 @@ static void refresh_face_row_internal(df_view_state* s)
 		return;
 	}
 	df_face_search* fs = s->item_index->faces;
-	const bool enabled = fs != NULL && df_face_search_is_enabled(fs);
+	state.show_face_pictures = df_setting()->sidebar.show_faces;
+	const bool enabled = fs != NULL && df_face_search_is_enabled(fs) && state.show_face_pictures;
 	const df_overview* ov = enabled ? df_face_search_current_overview(fs) : NULL;
 	if (state.face_overview != NULL)
 	{
@@ -5289,11 +5297,13 @@ static void sidebar_faces_changed(df_view_state* s, bool sources_changed)
 	const bool show_switch = fs == NULL || !df_face_search_is_enabled(fs);
 	const df_scan_progress prog = df_face_search_progress(fs);
 	const bool show_progress = !show_switch && df_scan_progress_left(&prog) > 0;
-	const df_overview* ov = show_switch ? NULL : df_face_search_current_overview(fs);
+	const bool pictures = df_setting()->sidebar.show_faces;
+	const df_overview* ov = show_switch || !pictures ? NULL : df_face_search_current_overview(fs);
 	const uint64_t generation = fs != NULL ? df_face_book_generation(&fs->book) : 0;
 
-	if (show_switch != state.show_face_switch || ov != state.face_overview ||
-	    state.face_book_generation != generation || (sources_changed && !show_switch && !state.face_row_from_overview))
+	if (show_switch != state.show_face_switch || ov != state.face_overview || state.show_face_pictures != pictures ||
+	    state.face_book_generation != generation ||
+	    (sources_changed && !show_switch && pictures && !state.face_row_from_overview))
 	{
 		refresh_face_row_internal(s);
 	}

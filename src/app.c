@@ -3987,8 +3987,14 @@ bool df_frame_can_exit(void)
 	df_view_state* vs = df_view_state_instance();
 	if (!df_view_state_is_items_or_media_view(vs) || vs->is_full_screen)
 	{
+		/* Faces and Explore hold nothing unsaved, so closing the window there closes the program. */
+		const bool in_one_step = !vs->is_full_screen &&
+		                         (vs->view_mode == DF_VIEW_TYPE_FACES || vs->view_mode == DF_VIEW_TYPE_EXPLORE);
 		df_commands_run(DF_CMD_VIEW_CLOSE, 0);
-		return false;
+		if (!in_one_step || df_dialog_is_open() || !df_view_state_is_items_or_media_view(vs))
+		{
+			return false;
+		}
 	}
 	if (df_view_movie_ops.confirm_exit != NULL && !df_view_movie_ops.confirm_exit(vs))
 	{
@@ -5639,11 +5645,12 @@ bool df_frame_test_top_chrome(void)
 			const ui_snapshot_node* save = frame_test_chrome_node(snap, status, DF_STATUS_BOTTOM_BUTTON);
 			task_ok = close != NULL && more != NULL && save != NULL && save->x >= more->x + more->width &&
 			          frame_test_chrome_node(snap, title, DF_TITLE_ADDRESS) == NULL &&
-			          frame_test_chrome_node(snap, title, DF_TITLE_CLOSE) == NULL &&
+			          frame_test_chrome_node(snap, title, DF_TITLE_MINIMISE) != NULL &&
+			          frame_test_chrome_node(snap, title, DF_TITLE_CLOSE) != NULL &&
 			          close->command == DF_CMD_VIEW_CLOSE && !df_command_enabled(DF_CMD_EXIT) &&
 			          ui_window_hit(w, frame_test_chrome_centre(close)) == UI_HIT_CLIENT &&
 			          frame_test_chrome_icon_label(&frame, title, close, DF_ICON_BACK,
-			                                       df_command_toolbar_text(DF_CMD_VIEW_CLOSE)) &&
+			                                       df_tt(DF_T_COMMAND_BROWSE_BACK)) &&
 			          frame_test_chrome_icon_label(&frame, status, save, DF_ICON_SAVE,
 			                                       df_command_toolbar_text(DF_CMD_OPTIONS_SAVE));
 			if (more != NULL)
@@ -5695,24 +5702,30 @@ bool df_frame_test_top_chrome(void)
 				continue;
 			}
 			const ui_snapshot_node* close = frame_test_chrome_node(snap, title, DF_TITLE_CLOSE_VIEW);
+			const ui_snapshot_node* minimise = frame_test_chrome_node(snap, title, DF_TITLE_MINIMISE);
 			const ui_snapshot_node* maximise = frame_test_chrome_node(snap, title, DF_TITLE_MAXIMISE);
+			const ui_snapshot_node* quit = frame_test_chrome_node(snap, title, DF_TITLE_CLOSE);
 			const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
 			size_t exits = 0;
 			for (size_t j = 0; j < nodes.len; ++j)
 			{
 				const ui_snapshot_node* n = &nodes.p[j];
 				if (n->width > 0 && n->height > 0 && (n->view == title->index || n->view == status->index) &&
-				    (n->command == DF_CMD_VIEW_CLOSE || n->command == DF_CMD_BROWSE_BACK || n->command == UI_CMD_CLOSE))
+				    (n->command == DF_CMD_VIEW_CLOSE || n->command == DF_CMD_BROWSE_BACK))
 				{
 					++exits;
 				}
 			}
-			history_ok &= exits == 1 && close != NULL && maximise != NULL && close->command == DF_CMD_VIEW_CLOSE &&
-			              close->x >= maximise->x + maximise->width && close->x + close->width <= narrow.width &&
+			history_ok &= exits == 1 && close != NULL && minimise != NULL && maximise != NULL && quit != NULL &&
+			              close->command == DF_CMD_VIEW_CLOSE && minimise->x >= close->x + close->width &&
+			              maximise->x >= minimise->x + minimise->width && quit->x >= maximise->x + maximise->width &&
+			              quit->x + quit->width <= narrow.width &&
+			              ui_window_hit(w, frame_test_chrome_centre(quit)) == UI_HIT_CLOSE &&
 			              ui_window_hit(w, frame_test_chrome_centre(close)) == UI_HIT_CLIENT &&
 			              frame_test_chrome_icon_label(&frame, title, close, DF_ICON_BACK,
-			                                           df_command_toolbar_text(DF_CMD_VIEW_CLOSE));
+			                                           df_tt(DF_T_COMMAND_BROWSE_BACK));
 			dd_block_free(&snap->block, alloc);
+			history_ok &= ui_window_may_close(w) && vs->view_mode == DF_VIEW_TYPE_ITEMS;
 		}
 		df_view_state_set_view_mode(vs, DF_VIEW_TYPE_ITEMS);
 		if (make_movie)

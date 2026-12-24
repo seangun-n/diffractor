@@ -206,7 +206,9 @@ void df_media_timeline_paint_look(const df_view_state* s, const ui_paint_event* 
 void df_view_items_show_hover_frame(df_view_state* state, uint64_t key, int64_t timestamp, const df_image* frame,
                                     bool poster_changed);
 struct ui_slider_state;
-void df_media_timeline_pointer(df_view_state* s, ui_view* view, const ui_event* event);
+void df_media_timeline_pointer(df_view_state* s, ui_view* view, const ui_event* event, ui_slider_state* slider);
+/* Lays the line a slider draws at the pointer where the clip has got to, so that none follows the pointer. */
+void df_media_timeline_hide_line(ui_slider_state* slider);
 uint32_t df_media_timeline_tooltip(const df_view_state* s, const struct ui_slider_state* slider, ui_reply* reply);
 uint32_t df_view_items_reply_thumbnail(df_view_state* s, uint64_t key, ui_reply* reply, bool hover);
 

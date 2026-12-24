@@ -2701,6 +2701,24 @@ void df_view_state_play(df_view_state* self)
 	}
 }
 
+void df_view_state_play_opened(df_view_state* self, uint64_t item_key)
+{
+	struct df_display_state* d = self->display;
+	if (d == NULL || !df_display_state_is_one(d) || d->item1_key != item_key)
+	{
+		self->play_next_on_open = true; /* its display is still to come */
+	}
+	else if (d->session == NULL)
+	{
+		d->play_when_opened = !d->av_open_failed;
+	}
+	else if (!df_display_state_is_playing(d))
+	{
+		df_av_player_play(self->player, d->session);
+		df_frame_invalidate_view(DF_VIEW_INVALID_COMMAND_STATE);
+	}
+}
+
 void df_view_state_pause(df_view_state* self)
 {
 	const struct df_display_state* d = self->display;
@@ -3010,6 +3028,11 @@ static void open_av_session_cb(void* raw_ctx, struct df_av_session* ses)
 	if (!df_display_state_publish_av_session(ctx->display, ses, ctx->generation) && ses != NULL)
 	{
 		df_av_player_close(ctx->player, ses, NULL, NULL);
+	}
+	else if (ctx->display->play_when_opened)
+	{
+		ctx->display->play_when_opened = false;
+		df_av_player_play(ctx->player, ses);
 	}
 	df_display_state_release(ctx->display);
 	dd_free(df_alloc(), ctx, sizeof *ctx);

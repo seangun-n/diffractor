@@ -75,6 +75,7 @@ typedef struct df_display_state
 	/* Bumped whenever the session is torn down or superseded. An open that completes after a bump has
 	   lost the display and must close what it was handed, not publish it. UI thread only. */
 	uint32_t av_generation;
+	bool play_when_opened; /* its session starts to play however Autoplay stands */
 	/* The position a display with no session draws at; see df_display_state_playback_position. */
 	bool has_position_override;
 	double position_override;

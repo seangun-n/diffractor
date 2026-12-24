@@ -889,6 +889,8 @@ void df_view_state_set_view_mode(df_view_state* self, df_view_type m);
    left. */
 df_view_type df_view_state_full_screen_leads_back(df_view_state* self);
 void df_view_state_play(df_view_state* self);
+/* Plays the item just opened, at once or as soon as it is ready. Autoplay stays as the user left it. */
+void df_view_state_play_opened(df_view_state* self, uint64_t item_key);
 void df_view_state_pause(df_view_state* self);
 bool df_view_state_can_seek_steps(const df_view_state* self);
 void df_view_state_seek_steps(const df_view_state* self, int32_t steps);

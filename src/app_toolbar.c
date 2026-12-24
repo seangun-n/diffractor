@@ -232,6 +232,10 @@ static const ui_def title_def[] = {
 	 .buffer = offsetof(df_title_view, top_items) + offsetof(df_toolbar_button_item, text),
 	 .capacity = sizeof(((df_toolbar_button_item*)0)->text),
 	 .style = UI_BUTTON_FLAT, .flags = UI_NO_FOCUS},
+	{.kind = UI_BUTTON, .id = DF_TITLE_CLOSE_VIEW, .height = DF_TITLE_BUTTON_HEIGHT,
+	 .state = offsetof(df_title_view, close_view), .icon = DF_ICON_BACK,
+	 .label = DF_T_COMMAND_BROWSE_BACK, .command = DF_CMD_VIEW_CLOSE, .style = UI_BUTTON_FLAT,
+	 .flags = UI_NO_FOCUS | UI_HIDDEN},
 	{.kind = UI_BUTTON, .id = DF_TITLE_MINIMISE, .width = DF_TITLE_CAPTION_BUTTON, .height = DF_TITLE_BUTTON_HEIGHT,
 	 .state = offsetof(df_title_view, minimise),
 	 .icon = DF_ICON_MINIMIZE, .command = UI_CMD_MINIMISE, .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS},
@@ -242,11 +246,7 @@ static const ui_def title_def[] = {
 	{.kind = UI_BUTTON, .id = DF_TITLE_CLOSE, .width = DF_TITLE_CAPTION_BUTTON, .height = DF_TITLE_BUTTON_HEIGHT,
 	 .state = offsetof(df_title_view, close),
 	 .label = DF_T_COMMAND_APP_EXIT, .icon = DF_ICON_CLOSE, .command = UI_CMD_CLOSE,
-	 .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS | UI_TOOLTIP},
-	{.kind = UI_BUTTON, .id = DF_TITLE_CLOSE_VIEW, .height = DF_TITLE_BUTTON_HEIGHT,
-	 .state = offsetof(df_title_view, close_view), .icon = DF_ICON_BACK,
-	 .command = DF_CMD_VIEW_CLOSE, .style = UI_BUTTON_FLAT,
-	 .flags = UI_NO_FOCUS | UI_HIDDEN}
+	 .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS | UI_TOOLTIP}
 };
 
 static const ui_def status_def[] = {
@@ -468,8 +468,6 @@ static void title_navigation(float width)
 	ui_show(view, DF_TITLE_EXPLORE, trailing);
 	ui_show(view, DF_TITLE_FACES, trailing);
 	ui_show(view, DF_TITLE_MENU, nav);
-	ui_show(view, DF_TITLE_MINIMISE, nav);
-	ui_show(view, DF_TITLE_CLOSE, nav);
 	ui_show(view, DF_TITLE_CLOSE_VIEW, !nav);
 }
 
