@@ -199,7 +199,8 @@ typedef struct df_database
 	uint32_t optimized_day;
 
 	df_face_database face_db;
-	dd_string face_path; /* interned */
+	dd_string face_path;   /* interned */
+	dd_string face_backup; /* interned: the backup on this computer, where face_path is off it; else empty */
 	sys_instance_lock face_writer;
 	bool face_unsaved;
 	uint64_t face_written;
@@ -239,10 +240,32 @@ void df_database_load_looks(const df_database* self, struct df_looks* looks);
 void df_database_write_looks(const df_database* self, const struct df_look_write* writes, size_t count);
 
 /* Opens, writes, polls, and closes the face database on DF_QUEUE_DATABASE. */
-void df_database_open_faces(df_database* self, dd_string path);
+/* backup is empty for a file on this computer. For one kept elsewhere it is where a copy is kept here: that file is never
+   created anew, and while its drive is not connected the book is read only (docs/faces.md#64-the-face-database). */
+void df_database_open_faces(df_database* self, dd_string path, dd_string backup);
 void df_database_write_faces(df_database* self, const df_book_write* write);
 void df_database_close_faces(df_database* self);
 void df_database_poll_faces(df_database* self);
+
+typedef enum df_face_move_answer
+{
+	DF_FACE_MOVE_DONE,
+	DF_FACE_MOVE_EXISTS, /* other names are there, and use_there did not say to use them: nothing was changed */
+	DF_FACE_MOVE_FAILED  /* nothing was changed */
+} df_face_move_answer;
+
+typedef struct df_face_move_result
+{
+	df_face_move_answer answer;
+	uint32_t people;       /* in the names in use before */
+	uint32_t people_there; /* in the names in use after, or in those found there */
+} df_face_move_result;
+
+/* Keeps the face database at path from now on, with backup as df_database_open_faces takes it: a copy is made there and
+   checked, and only then used. The file it was in stays as it was. Another people file at path is used in its place
+   where use_there, off this computer; on it, it is put aside under a name of its own. While the drive is away the backup
+   is what is copied. Runs on DF_QUEUE_DATABASE. */
+df_face_move_result df_database_move_faces(df_database* self, dd_string path, dd_string backup, bool use_there);
 
 /* Reads or writes web_service_cache. Runs on DF_QUEUE_DATABASE. out_value is an initialized df_array of uint8_t. */
 dd_status df_database_web_service_cache_get(const df_database* self, dd_string key, df_array* out_value);

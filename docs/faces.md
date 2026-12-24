@@ -427,6 +427,22 @@ The writer keeps `secure_delete` on, so what an edit replaces and what Forget re
 free pages, and a forget that empties the book compacts the file (`VACUUM`); a read-only window holding the file only
 postpones that to the next forget.
 
+**Kept on another drive.** The file can be kept in a folder the user chooses, such as the clips' own on a drive that
+moves between computers: **Keep face names on another drive**, beside the export in the Faces view, and **Keep face
+names on this computer** to bring it back. The setting is `faces.folder`, empty until then. `df_database_move_faces`
+copies the file (SQLite's backup), checks the copy - sound, and as many people, names, marks and signatures - and only
+then uses it. The file it was in stays as it was; one already on this computer is put aside under a name with the date,
+and one already in the chosen folder is used in place of this one only where the user says so. The two are not joined:
+an export and an import do that.
+
+A file kept elsewhere is never created anew. While its drive is not connected the book is read only, says so and offers
+no change; names already read stay on show, and at a start with no drive there are none. The drive is looked for every
+two seconds and the book read whole again once it is back, unless a change had not been written, which is written then.
+At each start and end the file is copied to `diffractor-people-backup.db` in the profile's data folder where that is
+older, never one of nobody over one of somebody, and that backup can be used in its place where the drive is lost.
+Other versions of the program know nothing of the folder and use the file in the data folder, so names given there and
+here part ways; and a forget reaches the file in use, not the files put aside or the backup.
+
 ### 6.5 Saving and moving the face book
 
 **Export face data** writes a version 5 UTF-8 CSV of people, their former names and `signature` records - each a model

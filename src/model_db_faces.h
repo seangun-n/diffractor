@@ -26,6 +26,8 @@ extern "C"
 struct sqlite3;
 
 static const dd_string DF_FACE_DATABASE_FILE_NAME = DD_STR("diffractor-people.db");
+/* The backup on this computer of one kept elsewhere. */
+static const dd_string DF_FACE_BACKUP_FILE_NAME = DD_STR("diffractor-people-backup.db");
 
 /* Only one Diffractor process writes the file: docs/faces.md#64-the-face-database. Another reads it. */
 typedef enum df_face_db_access
@@ -72,6 +74,13 @@ static inline dd_string df_face_database_path(const df_face_database* self)
 
 /* Everything the file holds, into book. Updates self->data_version. Runs on DF_QUEUE_DATABASE. */
 bool df_face_database_load(df_face_database* self, df_face_book* book);
+
+/* The people the file holds. Runs on DF_QUEUE_DATABASE. */
+uint32_t df_face_database_people(const df_face_database* self);
+
+/* Writes a copy of the open file to the path to, replacing what is there, and answers whether the copy is sound and holds
+   as much as this one. Where it is not, to is left without a file. Runs on DF_QUEUE_DATABASE. */
+bool df_face_database_copy(const df_face_database* self, dd_string to);
 
 /* Whether another connection has committed a change since this one last loaded the file.
    Runs on DF_QUEUE_DATABASE. */

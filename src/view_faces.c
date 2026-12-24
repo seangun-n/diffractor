@@ -81,6 +81,7 @@ enum
 	DF_FACES_PANEL_ID_IMPORT,
 	DF_FACES_PANEL_ID_PRIVACY,
 	DF_FACES_PANEL_ID_BOOK,
+	DF_FACES_PANEL_ID_PLACE,
 	DF_FACES_PANEL_ID_DELETE,
 	DF_FACES_PANEL_ID_WHOLE_TITLE,
 	DF_FACES_PANEL_ID_WHOLE
@@ -182,7 +183,9 @@ typedef struct df_faces_panel_block
 	ui_button_state import_btn;
 	ui_label_state privacy;
 	ui_label_state book;
-	char book_buf[DF_LINE_CAP];
+	char book_buf[DF_MESSAGE_CAP];
+	ui_button_state place;
+	char place_buf[DF_NAME_CAP];
 	ui_separator_state sep2;
 	ui_button_state delete_btn;
 	ui_label_state whole_title;
@@ -4073,7 +4076,7 @@ static const ui_def faces_panel_def[] = {
      .id = DF_FACES_PANEL_ID_SCROLL,
      .style = UI_SCROLL_VERTICAL,
      .state = offsetof(df_faces_panel_block, scroll)},
-	{.kind = UI_COLUMN, .children = 18, .pad = 8, .gap = 6, .state = offsetof(df_faces_panel_block, root)},
+	{.kind = UI_COLUMN, .children = 19, .pad = 8, .gap = 6, .state = offsetof(df_faces_panel_block, root)},
 	{.kind = UI_LABEL,
      .id = DF_FACES_PANEL_ID_TITLE,
      .label = DF_T_COMMAND_FACES,
@@ -4140,6 +4143,11 @@ static const ui_def faces_panel_def[] = {
      .state = offsetof(df_faces_panel_block, book),
      .buffer = offsetof(df_faces_panel_block, book_buf),
      .capacity = sizeof(((df_faces_panel_block*)0)->book_buf)},
+	{.kind = UI_BUTTON,
+     .id = DF_FACES_PANEL_ID_PLACE,
+     .state = offsetof(df_faces_panel_block, place),
+     .buffer = offsetof(df_faces_panel_block, place_buf),
+     .capacity = sizeof(((df_faces_panel_block*)0)->place_buf)},
 	{.kind = UI_SEPARATOR, .state = offsetof(df_faces_panel_block, sep2)},
 	{.kind = UI_BUTTON,
      .id = DF_FACES_PANEL_ID_DELETE,
@@ -5250,6 +5258,11 @@ uint32_t df_view_faces_panel_fn(void* app, ui_view* view, const ui_event* e, ui_
 			bool paused = fs != NULL && df_face_search_is_paused(fs);
 			df_pause_face_search(s, !paused);
 			df_view_faces_update_status(s);
+			return UI_DONE;
+		}
+		if (e->id == DF_FACES_PANEL_ID_PLACE)
+		{
+			df_view_faces_change_place(s);
 			return UI_DONE;
 		}
 		if (e->id == DF_FACES_PANEL_ID_DELETE)
@@ -6467,6 +6480,20 @@ void df_view_faces_set_selection_labels(dd_string title, dd_string detail, dd_st
 	df_text_copy(dd_slice_of(g_faces.confirm_label, sizeof g_faces.confirm_label), confirm_label);
 	df_text_copy(dd_slice_of(g_faces.remove_label, sizeof g_faces.remove_label), remove_label);
 	df_text_copy(dd_slice_of(g_faces.delete_label, sizeof g_faces.delete_label), delete_label);
+}
+
+void df_view_faces_set_panel_place(dd_string text, bool enabled)
+{
+	if (g_faces.panel.view.def == NULL)
+	{
+		return;
+	}
+	df_text_copy(dd_slice_of(g_faces.panel.place_buf, sizeof g_faces.panel.place_buf), text);
+	if (ui_view_shown(&g_faces.panel.view))
+	{
+		ui_update(&g_faces.panel.view, DF_FACES_PANEL_ID_PLACE);
+		ui_enable(&g_faces.panel.view, DF_FACES_PANEL_ID_PLACE, enabled);
+	}
 }
 
 void df_view_faces_set_panel_progress(dd_string text, bool photos, bool videos, bool pause_visible,

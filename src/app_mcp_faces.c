@@ -172,6 +172,7 @@ static dd_string keeping_name(df_book_keeping state)
 	case DF_BOOK_KEEPING_UNSAVED: return df_cs("unsaved");
 	case DF_BOOK_KEEPING_SHARED: return df_cs("shared");
 	case DF_BOOK_KEEPING_MEMORY: return df_cs("memory");
+	case DF_BOOK_KEEPING_AWAY: return df_cs("away");
 	case DF_BOOK_KEEPING_OPENING: break;
 	}
 	return df_cs("opening");
@@ -440,6 +441,7 @@ static void write_faces_answer(size_t listed, size_t offset, ui_agent_result* re
 	case DF_BOOK_KEEPING_UNSAVED: ld_string_buf_add(text, df_cs(", its latest changes not saved yet")); break;
 	case DF_BOOK_KEEPING_SHARED: ld_string_buf_add(text, df_cs(", read only: another window writes it")); break;
 	case DF_BOOK_KEEPING_MEMORY: ld_string_buf_add(text, df_cs(", in memory only")); break;
+	case DF_BOOK_KEEPING_AWAY: ld_string_buf_add(text, df_cs(", read only: its drive is not connected")); break;
 	case DF_BOOK_KEEPING_OPENING: ld_string_buf_add(text, df_cs(", still opening")); break;
 	}
 	ld_string_buf_add(text, df_cs("."));

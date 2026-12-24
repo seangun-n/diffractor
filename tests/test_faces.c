@@ -4470,8 +4470,8 @@ static void should_let_one_window_write_the_face_book_and_hand_it_over(dd_test* 
 	df_database_init(&second, &second_index);
 	DD_EXPECT_OK(t, df_database_open(first, folder, df_cs("first"), NULL));
 	DD_EXPECT_OK(t, df_database_open(&second, folder, df_cs("second"), NULL));
-	df_database_open_faces(first, path);
-	df_database_open_faces(&second, path);
+	df_database_open_faces(first, path, df_string_empty());
+	df_database_open_faces(&second, path, df_string_empty());
 
 	df_face_search* writer = storage->first_index.faces;
 	df_face_search* reader = second_index.faces;
@@ -4526,6 +4526,145 @@ static void should_let_one_window_write_the_face_book_and_hand_it_over(dd_test* 
 	dd_free(t->alloc, storage, sizeof *storage);
 }
 
+static bool face_book_names(df_face_search* faces, const char* name)
+{
+	const df_roster* r = df_face_book_people(&faces->book);
+	const bool found = df_roster_named(r, df_cs(name)) != NULL;
+	df_roster_release(r);
+	return found;
+}
+
+static bool file_there(dd_string path)
+{
+	sys_file_info info;
+	return sys_path_info(path, &info, NULL) == DD_OK;
+}
+
+static size_t count_put_aside(dd_test* t, dd_string folder)
+{
+	const dd_string start = df_cs("diffractor-people before ");
+	dd_arena scratch;
+	dd_arena_init_growable(&scratch, t->alloc, 4096);
+	dd_pack pack = {.alloc = t->alloc};
+	const dd_block* block = NULL;
+	size_t found = 0;
+	if (DD_EXPECT_OK(t, sys_dir_list(folder, &scratch, &pack, &block, NULL)))
+	{
+		size_t count = 0;
+		const sys_dir_record* entries = sys_dir_list_entries(block, &count);
+		for (size_t i = 0; i < count; ++i)
+		{
+			const dd_string name = dd_block_string(block, entries[i].name);
+			found += name.len > start.len && memcmp(name.p, start.p, start.len) == 0 ? 1u : 0u;
+		}
+		dd_block_free(block, t->alloc);
+	}
+	dd_arena_free(&scratch);
+	return found;
+}
+
+/* docs/faces.md#64-the-face-database: the names can be kept on another drive. They are copied there and the file they
+   were in stays; while the drive is gone they are shown and not changed, and nothing takes the file's place; and the
+   backup on this computer serves where the drive never comes back. */
+static void should_keep_the_face_book_on_another_drive(dd_test* t)
+{
+	static uint8_t here_buf[DF_PATH_CAP];
+	static uint8_t drive_buf[DF_PATH_CAP];
+	static uint8_t gone_buf[DF_PATH_CAP];
+	const dd_string here = df_test_temps_next_folder(df_cs("faces-here"), dd_slice_of(here_buf, sizeof here_buf));
+	const dd_string drive = df_test_temps_next_folder(df_cs("faces-drive"), dd_slice_of(drive_buf, sizeof drive_buf));
+	const dd_string gone = df_test_temps_next_folder(df_cs("faces-gone"), dd_slice_of(gone_buf, sizeof gone_buf));
+	(void)sys_dir_create_chain(here, NULL);
+	(void)sys_dir_create_chain(drive, NULL);
+	(void)sys_dir_remove(gone, NULL);
+	const dd_string local = intern_combine_path(here, DF_FACE_DATABASE_FILE_NAME);
+	const dd_string backup = intern_combine_path(here, DF_FACE_BACKUP_FILE_NAME);
+	const dd_string away = intern_combine_path(drive, DF_FACE_DATABASE_FILE_NAME);
+
+	const df_async_mode prev_mode = df_async_mode_now();
+	df_async_set_mode(DF_ASYNC_DEFERRED);
+	df_location_cache locations;
+	df_location_cache_init(&locations);
+	df_index_state* index = dd_alloc(t->alloc, sizeof *index);
+	df_database* db = dd_alloc(t->alloc, sizeof *db);
+	if (!DD_EXPECT(t, index != NULL && db != NULL))
+	{
+		return;
+	}
+	df_index_state_init(index, &locations);
+	df_database_init(db, index);
+	DD_EXPECT_OK(t, df_database_open(db, here, df_cs("index"), NULL));
+	df_database_open_faces(db, local, df_string_empty());
+	df_face_search* faces = index->faces;
+	(void)df_face_book_create(&faces->book, df_cs("Ann"));
+
+	/* Moved, with a change still waiting to be written. */
+	df_face_move_result moved = df_database_move_faces(db, away, backup, false);
+	DD_EXPECT(t, moved.answer == DF_FACE_MOVE_DONE && moved.people == 1 && moved.people_there == 1);
+	DD_EXPECT(t, file_there(away) && file_there(local) && file_there(backup));
+	df_expect_text_eq(t, away, df_face_search_book_path(faces), "kept there", __FILE__, __LINE__);
+	DD_EXPECT(t, face_book_names(faces, "Ann") && df_face_search_book_state(faces) == DF_BOOK_KEEPING_KEPT &&
+	                 df_face_search_book_needs_polling(faces));
+	(void)df_face_book_create(&faces->book, df_cs("Bob"));
+	df_database_perform_writes(db);
+
+	/* The drive is pulled out: closed first, as Windows does not let a folder go with a file open in it. */
+	df_face_database_close(&db->face_db);
+	DD_EXPECT_OK(t, sys_path_rename(drive, gone, NULL));
+	df_database_poll_faces(db);
+	DD_EXPECT(t, df_face_search_book_state(faces) == DF_BOOK_KEEPING_AWAY && !df_face_search_can_change_book(faces));
+	DD_EXPECT(t, face_book_names(faces, "Bob"));
+	df_expect_u32_eq(t, 0u, df_face_book_create(&faces->book, df_cs("Cat")), "no name is taken", __FILE__, __LINE__);
+	df_database_poll_faces(db);
+	DD_EXPECT(t, !file_there(away));
+
+	/* And put back. */
+	DD_EXPECT_OK(t, sys_path_rename(gone, drive, NULL));
+	df_database_poll_faces(db);
+	DD_EXPECT(t, df_face_search_book_state(faces) == DF_BOOK_KEEPING_KEPT && face_book_names(faces, "Bob"));
+	(void)df_face_book_create(&faces->book, df_cs("Cat"));
+	df_database_perform_writes(db);
+
+	/* A change that could not be written is written once the drive is back. */
+	df_face_database_close(&db->face_db);
+	db->face_unsaved = true;
+	df_database_poll_faces(db);
+	DD_EXPECT(t, !db->face_unsaved && df_face_search_book_state(faces) == DF_BOOK_KEEPING_KEPT);
+	df_database_destroy(db);
+	df_index_state_free(index);
+
+	/* Started with the drive away: nothing is made in its place, and the backup is what there is. */
+	DD_EXPECT_OK(t, sys_path_rename(drive, gone, NULL));
+	df_index_state_init(index, &locations);
+	df_database_init(db, index);
+	DD_EXPECT_OK(t, df_database_open(db, here, df_cs("index"), NULL));
+	df_database_open_faces(db, away, backup);
+	faces = index->faces;
+	DD_EXPECT(t, df_face_search_book_state(faces) == DF_BOOK_KEEPING_AWAY && !file_there(away) && !file_there(drive));
+	moved = df_database_move_faces(db, local, df_string_empty(), false);
+	DD_EXPECT(t, moved.answer == DF_FACE_MOVE_DONE && moved.people_there == 3);
+	DD_EXPECT(t, df_face_search_book_state(faces) == DF_BOOK_KEEPING_KEPT && face_book_names(faces, "Cat"));
+	df_expect_text_eq(t, local, df_face_search_book_path(faces), "kept here again", __FILE__, __LINE__);
+	df_expect_u64_eq(t, 1, count_put_aside(t, here), "the names that were here before are put aside", __FILE__,
+	                 __LINE__);
+
+	/* The drive holds names of its own: they are used only when asked for, and neither is lost. */
+	DD_EXPECT_OK(t, sys_path_rename(gone, drive, NULL));
+	(void)df_face_book_create(&faces->book, df_cs("Dan"));
+	moved = df_database_move_faces(db, away, backup, false);
+	DD_EXPECT(t, moved.answer == DF_FACE_MOVE_EXISTS && moved.people == 4 && moved.people_there == 3);
+	DD_EXPECT(t, face_book_names(faces, "Dan") && dd_string_eq(df_face_search_book_path(faces), local));
+	moved = df_database_move_faces(db, away, backup, true);
+	DD_EXPECT(t, moved.answer == DF_FACE_MOVE_DONE && !face_book_names(faces, "Dan") && face_book_names(faces, "Cat"));
+
+	df_database_destroy(db);
+	df_index_state_free(index);
+	df_location_cache_free(&locations);
+	df_async_set_mode(prev_mode);
+	dd_free(t->alloc, db, sizeof *db);
+	dd_free(t->alloc, index, sizeof *index);
+}
+
 /* docs/faces.md#64-the-face-database: a change that cannot be written leaves the book to be written whole as soon as it
    can be, and says meanwhile that it is not saved. */
 static void should_write_the_face_book_whole_after_a_write_fails(dd_test* t)
@@ -4545,7 +4684,7 @@ static void should_write_the_face_book_whole_after_a_write_fails(dd_test* t)
 	df_database db;
 	df_database_init(&db, &index);
 	DD_EXPECT_OK(t, df_database_open(&db, folder, df_cs("index"), NULL));
-	df_database_open_faces(&db, path);
+	df_database_open_faces(&db, path, df_string_empty());
 
 	df_face_search* faces = index.faces;
 	(void)df_face_book_create(&faces->book, df_cs("Ann"));
@@ -4914,6 +5053,7 @@ static const dd_test_case faces_cases[] = {
 	{"Should refuse an incompatible face database without changing it", should_refuse_an_incompatible_face_database},
 	{"Should let one window write the face book and hand it over",
      should_let_one_window_write_the_face_book_and_hand_it_over},
+	{"Should keep the face book on another drive", should_keep_the_face_book_on_another_drive},
 	{"Should write the face book whole after a write fails", should_write_the_face_book_whole_after_a_write_fails},
 	{"Should refuse changes to a read-only face book", should_refuse_changes_to_a_read_only_face_book},
 	{"Should keep a former name when renaming someone files name in face data",

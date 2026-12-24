@@ -1370,11 +1370,16 @@ static void database_starting(void)
 	if (df_app_data_folder(dd_slice_of(data_buf, sizeof data_buf), &data_folder) == DD_OK && data_folder.len > 0)
 	{
 		char face_buf[DF_PATH_CAP];
-		const dd_string face_path = df_path_combine(data_folder, DF_FACE_DATABASE_FILE_NAME,
+		char backup_buf[DF_PATH_CAP];
+		const dd_string kept_in = df_cs(df_setting()->faces.folder);
+		const dd_string face_path = df_path_combine(kept_in.len > 0 ? kept_in : data_folder, DF_FACE_DATABASE_FILE_NAME,
 		                                            dd_slice_of(face_buf, sizeof face_buf));
+		const dd_string backup = kept_in.len > 0 ? df_path_combine(data_folder, DF_FACE_BACKUP_FILE_NAME,
+		                                                           dd_slice_of(backup_buf, sizeof backup_buf))
+		                                         : df_string_empty();
 		if (face_path.len > 0)
 		{
-			df_database_open_faces(&state.db, face_path);
+			df_database_open_faces(&state.db, face_path, backup);
 		}
 	}
 

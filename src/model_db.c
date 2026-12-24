@@ -1893,14 +1893,52 @@ static dd_string face_writer_lock_name(dd_string path, dd_slice_u8 out)
 	return n > 0 && (size_t)n < out.len ? dd_string_make(out.p, (size_t)n) : dd_string_make(NULL, 0);
 }
 
-void df_database_open_faces(df_database* self, dd_string path)
+static bool file_is_there(dd_string path, sys_file_info* info)
+{
+	return sys_path_info(path, info, NULL) == DD_OK;
+}
+
+/* Copies the face database kept elsewhere to its backup on this computer, where that is older. A book of nobody is never
+   put over one of somebody: it is likelier lost than emptied. */
+static void backup_faces(const df_database* self)
+{
+	sys_file_info from;
+	sys_file_info to;
+	if (self->face_backup.len == 0 || !df_face_database_is_open(&self->face_db) ||
+	    df_face_database_is_read_only(&self->face_db) || !file_is_there(self->face_path, &from) ||
+	    (file_is_there(self->face_backup, &to) && to.modified >= from.modified) ||
+	    df_face_database_people(&self->face_db) == 0)
+	{
+		return;
+	}
+	char temp_buf[DF_PATH_CAP];
+	(void)snprintf(temp_buf, sizeof temp_buf, "%.*s.copy", (int)self->face_backup.len,
+	               (const char*)self->face_backup.p);
+	const dd_string temp = df_cs(temp_buf);
+	if (!df_face_database_copy(&self->face_db, temp) || sys_path_replace(temp, self->face_backup, NULL) != DD_OK)
+	{
+		df_log(df_cs("backup_faces"), df_cs("The backup of the face names could not be written"));
+	}
+}
+
+void df_database_open_faces(df_database* self, dd_string path, dd_string backup)
 {
 	/* The face book is opened before the index, on the thread that serves both. */
 	self->db_thread_id = sys_thread_id();
 	self->face_path = df_intern(path);
+	self->face_backup = df_intern(backup);
 
 	struct df_face_search* faces = df_index_state_faces(self->state);
 	df_face_book* book = df_face_search_book(faces);
+	df_face_search_book_kept_elsewhere(faces, backup.len > 0);
+	sys_file_info info;
+	if (backup.len > 0 && !file_is_there(path, &info))
+	{
+		self->face_unsaved = false;
+		self->face_written = 0;
+		df_face_search_book_opened(faces, path, DF_BOOK_KEEPING_AWAY);
+		return;
+	}
 
 	char lock_buf[SYS_INSTANCE_NAME_MAX];
 	const dd_string lock_name = face_writer_lock_name(path, dd_slice_u8_make((uint8_t*)lock_buf, sizeof lock_buf));
@@ -1939,6 +1977,7 @@ void df_database_open_faces(df_database* self, dd_string path)
 	self->face_unsaved = false;
 	self->face_written = 0;
 	df_face_search_book_opened(faces, path, kept ? DF_BOOK_KEEPING_KEPT : DF_BOOK_KEEPING_MEMORY);
+	backup_faces(self);
 }
 
 static void write_faces_whole(df_database* self)
@@ -1998,8 +2037,138 @@ void df_database_close_faces(df_database* self)
 		return;
 	}
 	LD_CHECK(is_db_thread(self));
+	backup_faces(self);
 	df_face_database_close(&self->face_db);
 	sys_instance_unlock(&self->face_writer);
+}
+
+/* Follows the drive of a face database kept elsewhere. False where it is gone, and there is nothing more to do. */
+static bool poll_faces_drive(df_database* self, struct df_face_search* faces)
+{
+	sys_file_info info;
+	const bool there = file_is_there(self->face_path, &info);
+	const df_book_keeping state = df_face_search_book_state(faces);
+	if (state == DF_BOOK_KEEPING_AWAY)
+	{
+		if (there)
+		{
+			/* What it holds may have been changed on another computer, so it is read anew. */
+			df_database_open_faces(self, self->face_path, self->face_backup);
+		}
+		return false;
+	}
+	if (!there)
+	{
+		if (!self->face_unsaved)
+		{
+			/* The names already read stay on show. */
+			df_face_database_close(&self->face_db);
+			sys_instance_unlock(&self->face_writer);
+			df_face_search_book_opened(faces, self->face_path, DF_BOOK_KEEPING_AWAY);
+		}
+		return false;
+	}
+	if (self->face_unsaved)
+	{
+		/* A drive that was gone and came back is not reached by the file that was open on it. */
+		(void)df_face_database_open(&self->face_db, self->face_path, DF_FACE_DB_WRITE);
+	}
+	return true;
+}
+
+/* Puts the file at path, if there is one, under a name that says when: it may hold what the copy to come does not. */
+static bool put_aside(dd_string path)
+{
+	sys_file_info info;
+	if (!file_is_there(path, &info))
+	{
+		return true;
+	}
+	int64_t now = sys_utc_now();
+	(void)sys_utc_to_local(now, &now);
+	const txt_day d = txt_date_to_day((txt_date){(uint64_t)now});
+	char name_buf[DF_PATH_CAP];
+	(void)snprintf(name_buf, sizeof name_buf, "diffractor-people before %04d-%02d-%02d %02d%02d%02d.db", (int)d.year,
+	               (int)d.month, (int)d.day, (int)d.hour, (int)d.minute, (int)d.second);
+	char aside_buf[DF_PATH_CAP];
+	const dd_string aside = df_path_combine(sys_path_folder(path), df_cs(name_buf),
+	                                        dd_slice_of(aside_buf, sizeof aside_buf));
+	return aside.len > 0 && sys_path_rename(path, aside, NULL) == DD_OK;
+}
+
+/* Copies the names in use to path. Where the drive is away, the backup is what there is. */
+static bool copy_faces_to(df_database* self, dd_string path, bool away, uint32_t* out_people)
+{
+	df_face_database held;
+	df_face_database_init(&held);
+	const bool open = away ? df_face_database_open(&held, self->face_backup, DF_FACE_DB_READ)
+	                       : df_face_database_is_open(&self->face_db);
+	const df_face_database* from = away ? &held : &self->face_db;
+	char temp_buf[DF_PATH_CAP];
+	(void)snprintf(temp_buf, sizeof temp_buf, "%.*s.copy", (int)path.len, (const char*)path.p);
+	const dd_string temp = df_cs(temp_buf);
+	*out_people = open ? df_face_database_people(from) : 0u;
+	bool ok = open && df_face_database_copy(from, temp);
+	df_face_database_close(&held);
+	if (ok && (!put_aside(path) || sys_path_rename(temp, path, NULL) != DD_OK))
+	{
+		(void)sys_path_delete(temp, NULL);
+		ok = false;
+	}
+	return ok;
+}
+
+df_face_move_result df_database_move_faces(df_database* self, dd_string path, dd_string backup, bool use_there)
+{
+	LD_CHECK(is_db_thread(self));
+	struct df_face_search* faces = df_index_state_faces(self->state);
+	df_face_move_result result = {DF_FACE_MOVE_FAILED, 0, 0};
+	df_database_perform_writes(self);
+	const df_book_keeping state = df_face_search_book_state(faces);
+	const bool away = state == DF_BOOK_KEEPING_AWAY && self->face_backup.len > 0 && backup.len == 0;
+	if ((state != DF_BOOK_KEEPING_KEPT && !away) || df_text_ieq(path, self->face_path))
+	{
+		return result;
+	}
+	if (!away)
+	{
+		result.people = df_face_database_people(&self->face_db);
+	}
+
+	sys_file_info info;
+	if (backup.len > 0 && file_is_there(path, &info))
+	{
+		df_face_database there;
+		df_face_database_init(&there);
+		const bool open = df_face_database_open(&there, path, DF_FACE_DB_READ);
+		result.people_there = df_face_database_people(&there);
+		df_face_database_close(&there);
+		if (!open || !use_there)
+		{
+			result.answer = open ? DF_FACE_MOVE_EXISTS : DF_FACE_MOVE_FAILED;
+			return result;
+		}
+	}
+	else
+	{
+		if (!copy_faces_to(self, path, away, &result.people_there))
+		{
+			return result;
+		}
+	}
+
+	const dd_string old_path = self->face_path;
+	const dd_string old_backup = self->face_backup;
+	df_database_close_faces(self);
+	df_database_open_faces(self, path, backup);
+	if (df_face_search_book_state(faces) != DF_BOOK_KEEPING_KEPT)
+	{
+		df_database_close_faces(self);
+		df_database_open_faces(self, old_path, old_backup);
+		return result;
+	}
+	result.answer = DF_FACE_MOVE_DONE;
+	return result;
 }
 
 void df_database_poll_faces(df_database* self)
@@ -2007,6 +2176,10 @@ void df_database_poll_faces(df_database* self)
 	LD_CHECK(is_db_thread(self));
 	struct df_face_search* faces = df_index_state_faces(self->state);
 
+	if (self->face_backup.len > 0 && !poll_faces_drive(self, faces))
+	{
+		return;
+	}
 	if (self->face_unsaved)
 	{
 		if (df_face_database_is_open(&self->face_db) && !df_face_database_is_read_only(&self->face_db))

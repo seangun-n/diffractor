@@ -292,7 +292,8 @@ typedef enum df_book_keeping
 	DF_BOOK_KEEPING_KEPT,
 	DF_BOOK_KEEPING_UNSAVED,
 	DF_BOOK_KEEPING_SHARED,
-	DF_BOOK_KEEPING_MEMORY
+	DF_BOOK_KEEPING_MEMORY,
+	DF_BOOK_KEEPING_AWAY /* the drive it is kept on is not connected: read only until it is */
 } df_book_keeping;
 
 /* ---- Face search controller ---------------------------------------------------------------------------------- */
@@ -340,6 +341,7 @@ typedef struct df_face_search
 	df_face_book book;
 	uint32_t book_keeping; /* atomic df_book_keeping */
 	dd_string book_path;   /* interned */
+	uint32_t book_elsewhere; /* atomic: kept off this computer, on a drive that comes and goes */
 	df_handoff_queue book_writes;
 } df_face_search;
 
@@ -381,6 +383,7 @@ void df_face_search_queue_overview_if_stale(df_face_search* fs);
 void df_face_search_names_may_have_changed(df_face_search* fs);
 
 void df_face_search_book_opened(df_face_search* fs, dd_string path, df_book_keeping keeping);
+void df_face_search_book_kept_elsewhere(df_face_search* fs, bool elsewhere);
 void df_face_search_book_written(df_face_search* fs, bool written);
 df_book_keeping df_face_search_book_state(const df_face_search* fs);
 bool df_face_search_is_book_kept(const df_face_search* fs);

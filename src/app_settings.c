@@ -82,6 +82,7 @@ static const dd_string s_faces_groups_width = DD_STR("groups_width");
 static const dd_string s_faces_tile_size = DD_STR("tile_size");
 static const dd_string s_faces_people_order = DD_STR("people_order");
 static const dd_string s_faces_next_after_naming = DD_STR("next_after_naming");
+static const dd_string s_faces_folder = DD_STR("folder");
 static const dd_string s_convert = DD_STR("convert");
 static const dd_string s_available_version = DD_STR("available_version");
 static const dd_string s_available_test_version = DD_STR("available_test_version");
@@ -1214,6 +1215,7 @@ void df_settings_read(void)
 	s->faces.tile_size = df_clamp_i32(s->faces.tile_size, DF_FACES_MIN_TILE_SIZE, DF_FACES_MAX_TILE_SIZE);
 	sys_settings_get_i32(store, s_faces, s_faces_people_order, &s->faces.people_order);
 	sys_settings_get_bool(store, s_faces, s_faces_next_after_naming, &s->faces.next_after_naming);
+	(void)read_text(store, s_faces, s_faces_folder, s->faces.folder, sizeof s->faces.folder);
 	sys_settings_get_bool(store, s_looks, s_looks_enabled, &s->looks.enabled);
 	sys_settings_get_bool(store, s_looks, s_looks_start_at_beginning, &s->looks.start_at_beginning);
 
@@ -1526,6 +1528,7 @@ void df_settings_write(void)
 	sys_settings_set_i32(store, s_faces, s_faces_tile_size, s->faces.tile_size);
 	sys_settings_set_i32(store, s_faces, s_faces_people_order, s->faces.people_order);
 	sys_settings_set_bool(store, s_faces, s_faces_next_after_naming, s->faces.next_after_naming);
+	write_text(store, s_faces, s_faces_folder, s->faces.folder, sizeof s->faces.folder);
 	sys_settings_set_bool(store, s_looks, s_looks_enabled, s->looks.enabled);
 	sys_settings_set_bool(store, s_looks, s_looks_start_at_beginning, s->looks.start_at_beginning);
 

@@ -1546,6 +1546,20 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Close similar looks"),
 	DD_STR("Goes back to the clips you were looking at before."),
 	DD_STR("The search began with one moment of the starting clip, so each clip is compared by its best moment."),
+	DD_STR("Your face names are kept in {}, which is not connected. Connect it and they come back by themselves. Until then no name can be added or changed."),
+	DD_STR("The drive with your face names is not connected."),
+	DD_STR("Keep face names on another drive"),
+	DD_STR("Keep face names on this computer"),
+	DD_STR("Use the backup on this computer"),
+	DD_STR("Choose the folder to keep your face names in, such as the one your clips are in"),
+	DD_STR("Copying your face names"),
+	DD_STR("The names of {0} people are now kept in {1}. The copy was checked and holds the same number of people and faces as before. The file they were in is still there, as a backup."),
+	DD_STR("The names of {0} people in {1} are now used. The file used before is still there."),
+	DD_STR("{1} already holds face names: {2} people. There are {0} people in the ones you use now. Use the ones in that folder instead? The two are not combined, and nothing is deleted."),
+	DD_STR("Use the ones in that folder"),
+	DD_STR("The face names could not be copied and checked there, so nothing was changed. They are kept where they were."),
+	DD_STR("Your face names will be copied back to this computer and kept here from now on. The file on the other drive stays there as a backup."),
+	DD_STR("The drive with your face names is not connected. The backup on this computer can be used instead, from now on. It was last made on {}, and names added or changed after that are not in it. If the drive only has to be plugged in, choose Cancel and do that."),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3083,6 +3097,20 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("looks_close"),
 	DD_STR("looks_tooltip_close"),
 	DD_STR("looks_tooltip_moment"),
+	DD_STR("faces_book_away_fmt"),
+	DD_STR("faces_away"),
+	DD_STR("faces_place_elsewhere"),
+	DD_STR("faces_place_here"),
+	DD_STR("faces_place_backup"),
+	DD_STR("faces_place_choose"),
+	DD_STR("faces_place_working"),
+	DD_STR("faces_place_done_fmt"),
+	DD_STR("faces_place_used_fmt"),
+	DD_STR("faces_place_exists_fmt"),
+	DD_STR("faces_place_use_those"),
+	DD_STR("faces_place_failed"),
+	DD_STR("faces_place_here_ask"),
+	DD_STR("faces_place_backup_ask_fmt"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

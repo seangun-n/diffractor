@@ -453,6 +453,8 @@ void df_view_faces_record_moved(const df_face_moved* m);
 bool df_view_faces_find_moved(uint32_t face, df_face_moved* out);
 void df_view_faces_set_selection_labels(dd_string title, dd_string detail, dd_string confirm_label,
                                         dd_string remove_label, dd_string delete_label);
+/* The button that changes where the face database is kept. */
+void df_view_faces_set_panel_place(dd_string text, bool enabled);
 void df_view_faces_set_panel_progress(dd_string text, bool photos, bool videos, bool pause_visible,
                                       dd_string pause_text, dd_string book_text, bool delete_enabled);
 void df_view_faces_request_crop_for(const df_faces_shown* face, int32_t edge);
@@ -534,6 +536,8 @@ void df_view_faces_open_in_folder(df_view_state* s);
 void df_view_faces_delete_pictures(df_view_state* s);
 void df_view_faces_save_names(df_view_state* s);
 void df_view_faces_export_data(df_view_state* s);
+/* Asks where the face database is to be kept, and keeps it there (docs/faces.md#64-the-face-database). UI thread. */
+void df_view_faces_change_place(df_view_state* s);
 void df_view_faces_import_data(df_view_state* s);
 void df_view_faces_select_all(df_view_state* s);
 

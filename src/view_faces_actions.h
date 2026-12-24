@@ -51,7 +51,8 @@ void df_cut_face_tiles(df_view_state* s, const df_face_spot* spots, size_t count
 enum
 {
 	DF_POST_TOKEN_FACE_EXPORT_DIALOG = 0x44464645,
-	DF_POST_TOKEN_FACE_IMPORT_DIALOG = 0x44464649
+	DF_POST_TOKEN_FACE_IMPORT_DIALOG = 0x44464649,
+	DF_POST_TOKEN_FACE_PLACE_DIALOG = 0x44464650
 };
 
 /* Handles UI_EV_POSTED for face action file dialogs on view. Returns true if handled. UI thread. */

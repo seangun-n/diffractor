@@ -1104,3 +1104,77 @@ bool df_face_database_write(const df_face_database* self, const df_book_write* w
 	}
 	return true;
 }
+
+/* ---- Copying ------------------------------------------------------------------------------------------------- */
+
+static int64_t read_number(sqlite3* db, dd_string sql)
+{
+	sqlite3_stmt* stmt = db_prepare(db, sql);
+	const int64_t n = stmt != NULL && sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : -1;
+	sqlite3_finalize(stmt);
+	return n;
+}
+
+uint32_t df_face_database_people(const df_face_database* self)
+{
+	const int64_t n = self->db != NULL ? read_number(self->db, df_cs("SELECT count(*) FROM face_people")) : 0;
+	return n > 0 ? (uint32_t)n : 0u;
+}
+
+/* Whether copy reads soundly and each of its tables has as many rows as db's. */
+static bool holds_the_same(sqlite3* db, sqlite3* copy)
+{
+	static const dd_string counts[] = {DD_STR("PRAGMA user_version"),
+	                                   DD_STR("SELECT count(*) FROM face_people"),
+	                                   DD_STR("SELECT count(*) FROM face_aliases"),
+	                                   DD_STR("SELECT count(*) FROM face_marks"),
+	                                   DD_STR("SELECT count(*) FROM face_rejections"),
+	                                   DD_STR("SELECT count(*) FROM face_signatures"),
+	                                   DD_STR("SELECT count(*) FROM face_signature_rejections"),
+	                                   DD_STR("SELECT count(*) FROM face_mark_signatures")};
+	for (size_t i = 0; i < sizeof counts / sizeof counts[0]; ++i)
+	{
+		const int64_t n = read_number(db, counts[i]);
+		if (n < 0 || n != read_number(copy, counts[i]))
+		{
+			return false;
+		}
+	}
+	sqlite3_stmt* stmt = db_prepare(copy, df_cs("PRAGMA integrity_check(1)"));
+	const bool sound = stmt != NULL && sqlite3_step(stmt) == SQLITE_ROW &&
+	                   dd_string_eq(stmt_text(stmt, 0), df_cs("ok"));
+	sqlite3_finalize(stmt);
+	return sound;
+}
+
+bool df_face_database_copy(const df_face_database* self, dd_string to)
+{
+	char path_buf[DF_PATH_CAP];
+	const dd_string zpath = df_path_copy(dd_slice_u8_make((uint8_t*)path_buf, sizeof path_buf), to);
+	if (self->db == NULL || zpath.len != to.len || to.len == 0)
+	{
+		return false;
+	}
+	ensure_folder_exists(sys_path_folder(to));
+	(void)sys_path_delete(to, NULL); /* a copy cut short; none is as good */
+
+	sqlite3* copy = NULL;
+	bool ok = sqlite3_open_v2(path_buf, &copy, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL) == SQLITE_OK;
+	if (ok)
+	{
+		sqlite3_backup* backup = sqlite3_backup_init(copy, "main", self->db, "main");
+		ok = backup != NULL && sqlite3_backup_step(backup, -1) == SQLITE_DONE;
+		ok = sqlite3_backup_finish(backup) == SQLITE_OK && ok;
+	}
+	if (!ok && copy != NULL)
+	{
+		log_db_error(copy, df_cs("df_face_database_copy"));
+	}
+	ok = ok && holds_the_same(self->db, copy);
+	sqlite3_close_v2(copy);
+	if (!ok)
+	{
+		(void)sys_path_delete(to, NULL);
+	}
+	return ok;
+}

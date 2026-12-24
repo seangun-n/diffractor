@@ -23,6 +23,7 @@
 #include "libdesktop/platform/dialogs.h"
 #include "libdesktop/sys/known.h"
 #include "libdesktop/sys/path.h"
+#include "libdesktop/sys/time.h"
 #include "libdesktop/text/compare.h"
 #include "libdesktop/text/strings.h"
 #include "libdesktop/ui/bind.h"
@@ -2248,7 +2249,10 @@ df_picture_face_target df_only_face_on_picture(df_view_state* s, dd_string path)
 	}
 	if (!df_face_search_can_change_book(fs))
 	{
-		return (df_picture_face_target){false, 0, df_tt(DF_T_FACES_READ_ONLY)};
+		return (df_picture_face_target){false, 0,
+		                                df_tt(df_face_search_book_state(fs) == DF_BOOK_KEEPING_AWAY
+		                                          ? DF_T_FACES_AWAY
+		                                          : DF_T_FACES_READ_ONLY)};
 	}
 	const df_face_store* store = df_faces_active_store();
 	if (store == NULL || path.len == 0)
@@ -5034,13 +5038,205 @@ void df_view_faces_import_data(df_view_state* s)
 	(void)pf_file_dialog_show(&dlg);
 }
 
+/* ---- Where the face database is kept (docs/faces.md#64-the-face-database) ------------------------------------ */
+
+typedef struct df_place_move
+{
+	char folder[DF_PATH_CAP]; /* empty: this computer */
+	bool use_there;
+	df_face_move_result result;
+} df_place_move;
+
+static void place_move_release(void* block)
+{
+	dd_free(df_alloc(), block, sizeof(df_place_move));
+}
+
+static void start_place_move(dd_string folder, bool use_there);
+
+static void on_use_there(void* ctx, uint32_t button)
+{
+	df_place_move* m = (df_place_move*)ctx;
+	if (button == DF_DIALOG_CUSTOM1)
+	{
+		start_place_move(df_cs(m->folder), true);
+	}
+	place_move_release(m);
+}
+
+static void place_moved(void* block)
+{
+	df_place_move* m = (df_place_move*)block;
+	df_dialog_status_close();
+	const dd_string title = df_tt(DF_T_COMMAND_FACES);
+	char data_buf[DF_PATH_CAP];
+	dd_string where = df_cs(m->folder);
+	if (where.len == 0)
+	{
+		(void)df_app_data_folder(dd_slice_of(data_buf, sizeof data_buf), &where);
+	}
+	char text[DF_MESSAGE_CAP];
+	const df_fmt_arg use_args[2] = {df_arg_count((int64_t)m->result.people), df_arg_text(where)};
+	const df_fmt_arg there_args[2] = {df_arg_count((int64_t)m->result.people_there), df_arg_text(where)};
+	switch (m->result.answer)
+	{
+	case DF_FACE_MOVE_DONE:
+	{
+		(void)df_text_copy(dd_slice_of(df_setting()->faces.folder, sizeof df_setting()->faces.folder),
+		                   df_cs(m->folder));
+		df_settings_write();
+		(void)df_dialog_message(DF_ICON_PERSON, title,
+		                        df_format(df_tt(m->use_there ? DF_T_FACES_PLACE_USED_FMT : DF_T_FACES_PLACE_DONE_FMT),
+		                                  (df_fmt_args){there_args, 2}, dd_slice_of(text, sizeof text)),
+		                        NULL, NULL);
+		break;
+	}
+	case DF_FACE_MOVE_EXISTS:
+	{
+		const df_fmt_arg args[3] = {use_args[0], use_args[1], there_args[0]};
+		const df_dialog_spec spec = {
+			.title = title,
+			.icon = DF_ICON_QUESTION,
+			.text = df_format(df_tt(DF_T_FACES_PLACE_EXISTS_FMT), (df_fmt_args){args, 3},
+		                      dd_slice_of(text, sizeof text)),
+			.buttons = {DF_DIALOG_CUSTOM1, DF_DIALOG_CANCEL, 0, 0},
+			.button_text = {df_tt(DF_T_FACES_PLACE_USE_THOSE), {NULL, 0}, {NULL, 0}, {NULL, 0}},
+			.default_button = DF_DIALOG_CANCEL,
+		};
+		if (df_dialog_show(&spec, on_use_there, m) == DD_OK)
+		{
+			return; /* the dialog's now */
+		}
+		break;
+	}
+	case DF_FACE_MOVE_FAILED:
+		(void)df_dialog_message(DF_ICON_ERROR, title, df_tt(DF_T_FACES_PLACE_FAILED), NULL, NULL);
+		break;
+	}
+	df_view_faces_update_status(df_view_state_instance());
+	place_move_release(m);
+}
+
+static void place_move_worker(void* block)
+{
+	df_place_move* m = (df_place_move*)block;
+	char data_buf[DF_PATH_CAP];
+	char path_buf[DF_PATH_CAP];
+	char backup_buf[DF_PATH_CAP];
+	dd_string data_folder = df_string_empty();
+	m->result = (df_face_move_result){DF_FACE_MOVE_FAILED, 0, 0};
+	if (df_app_data_folder(dd_slice_of(data_buf, sizeof data_buf), &data_folder) == DD_OK && data_folder.len > 0)
+	{
+		const dd_string kept_in = df_cs(m->folder);
+		const dd_string path = df_path_combine(kept_in.len > 0 ? kept_in : data_folder, DF_FACE_DATABASE_FILE_NAME,
+		                                       dd_slice_of(path_buf, sizeof path_buf));
+		const dd_string backup = kept_in.len > 0 ? df_path_combine(data_folder, DF_FACE_BACKUP_FILE_NAME,
+		                                                           dd_slice_of(backup_buf, sizeof backup_buf))
+		                                         : df_string_empty();
+		if (path.len > 0)
+		{
+			m->result = df_database_move_faces(df_app_database(), path, backup, m->use_there);
+		}
+	}
+	(void)df_ui_post_owned(place_moved, m, place_move_release);
+}
+
+static void start_place_move(dd_string folder, bool use_there)
+{
+	df_place_move* m = (df_place_move*)dd_alloc(df_alloc(), sizeof *m);
+	if (m == NULL)
+	{
+		return;
+	}
+	memset(m, 0, sizeof *m);
+	(void)df_text_copy(dd_slice_of(m->folder, sizeof m->folder), folder);
+	m->use_there = use_there;
+	/* No name is given while they are copied, so none is given to the file that is left. */
+	(void)df_dialog_status_show(DF_ICON_PERSON, df_tt(DF_T_FACES_PLACE_WORKING), false, NULL, NULL);
+	if (df_async_post_owned(DF_QUEUE_DATABASE, place_move_worker, m, place_move_release) != DD_OK)
+	{
+		df_dialog_status_close();
+	}
+}
+
+static void on_place_here(void* ctx, uint32_t button)
+{
+	(void)ctx;
+	if (button == DF_DIALOG_CUSTOM1)
+	{
+		start_place_move(df_string_empty(), false);
+	}
+}
+
+void df_view_faces_change_place(df_view_state* s)
+{
+	const df_face_search* faces = s != NULL && s->item_index != NULL ? s->item_index->faces : NULL;
+	const df_book_keeping keeping = faces != NULL ? df_face_search_book_state(faces) : DF_BOOK_KEEPING_OPENING;
+	if (keeping != DF_BOOK_KEEPING_KEPT && keeping != DF_BOOK_KEEPING_AWAY)
+	{
+		return;
+	}
+	if (df_setting()->faces.folder[0] == '\0')
+	{
+		ui_view* view = df_view_faces_ops.view();
+		if (view == NULL || !df_frame_is_open())
+		{
+			return;
+		}
+		const pf_file_dialog dlg = {
+			.kind = PF_DIALOG_FOLDER,
+			.window = DF_WINDOW_MAIN,
+			.view = view,
+			.token = DF_POST_TOKEN_FACE_PLACE_DIALOG,
+			.generation = view->generation,
+			.title = df_tt(DF_T_FACES_PLACE_CHOOSE),
+		};
+		(void)pf_file_dialog_show(&dlg);
+		return;
+	}
+
+	static char text[DF_MESSAGE_CAP]; /* the UI thread's, and too large for its frame beside two paths */
+	dd_string ask = df_tt(DF_T_FACES_PLACE_HERE_ASK);
+	const bool away = keeping == DF_BOOK_KEEPING_AWAY;
+	if (away)
+	{
+		char data_buf[DF_PATH_CAP];
+		char path_buf[DF_PATH_CAP];
+		dd_string data_folder = df_string_empty();
+		(void)df_app_data_folder(dd_slice_of(data_buf, sizeof data_buf), &data_folder);
+		sys_file_info info;
+		if (sys_path_info(df_path_combine(data_folder, DF_FACE_BACKUP_FILE_NAME,
+		                                  dd_slice_of(path_buf, sizeof path_buf)),
+		                  &info, NULL) != DD_OK)
+		{
+			(void)df_dialog_message(DF_ICON_ERROR, df_tt(DF_T_COMMAND_FACES), df_tt(DF_T_FACES_AWAY), NULL, NULL);
+			return;
+		}
+		char when[DF_SHORT_TEXT_CAP];
+		int64_t made = info.modified;
+		(void)sys_utc_to_local(info.modified, &made);
+		ask = df_format1(df_tt(DF_T_FACES_PLACE_BACKUP_ASK_FMT), df_format_date(made, dd_slice_of(when, sizeof when)),
+		                 dd_slice_of(text, sizeof text));
+	}
+	const df_dialog_spec spec = {
+		.title = df_tt(DF_T_COMMAND_FACES),
+		.icon = DF_ICON_PERSON,
+		.text = ask,
+		.buttons = {DF_DIALOG_CUSTOM1, DF_DIALOG_CANCEL, 0, 0},
+		.button_text = {df_tt(away ? DF_T_FACES_PLACE_BACKUP : DF_T_FACES_PLACE_HERE), {NULL, 0}, {NULL, 0}, {NULL, 0}},
+		.default_button = away ? DF_DIALOG_CANCEL : DF_DIALOG_CUSTOM1,
+	};
+	(void)df_dialog_show(&spec, on_place_here, NULL);
+}
+
 bool df_view_faces_actions_handle_post(df_view_state* s, ui_view* view, const ui_posted* posted)
 {
 	if (posted == NULL || view == NULL)
 	{
 		return false;
 	}
-	if (posted->token != DF_POST_TOKEN_FACE_EXPORT_DIALOG && posted->token != DF_POST_TOKEN_FACE_IMPORT_DIALOG)
+	if (posted->token != DF_POST_TOKEN_FACE_EXPORT_DIALOG && posted->token != DF_POST_TOKEN_FACE_IMPORT_DIALOG &&
+	    posted->token != DF_POST_TOKEN_FACE_PLACE_DIALOG)
 	{
 		return false;
 	}
@@ -5057,6 +5253,10 @@ bool df_view_faces_actions_handle_post(df_view_state* s, ui_view* view, const ui
 	if (posted->token == DF_POST_TOKEN_FACE_EXPORT_DIALOG)
 	{
 		df_export_face_book(s, path);
+	}
+	else if (posted->token == DF_POST_TOKEN_FACE_PLACE_DIALOG)
+	{
+		start_place_move(path, false);
 	}
 	else
 	{
@@ -5143,6 +5343,11 @@ void df_view_faces_update_status(const df_view_state* s)
 		(void)df_text_append(dd_slice_of(text, sizeof text), df_cs(" "));
 		(void)df_text_append(dd_slice_of(text, sizeof text), df_tt(DF_T_FACES_READ_ONLY));
 	}
+	if (bk == DF_BOOK_KEEPING_AWAY)
+	{
+		(void)df_text_append(dd_slice_of(text, sizeof text), df_cs(" "));
+		(void)df_text_append(dd_slice_of(text, sizeof text), df_tt(DF_T_FACES_AWAY));
+	}
 	if (bk == DF_BOOK_KEEPING_UNSAVED)
 	{
 		(void)df_text_append(dd_slice_of(text, sizeof text), df_cs(" "));
@@ -5167,6 +5372,10 @@ void df_view_faces_update_status(const df_view_state* s)
 	case DF_BOOK_KEEPING_MEMORY:
 		(void)df_text_copy(dd_slice_of(book_text, sizeof book_text), df_tt(DF_T_FACES_BOOK_NOT_KEPT));
 		break;
+	case DF_BOOK_KEEPING_AWAY:
+		(void)df_format1(df_tt(DF_T_FACES_BOOK_AWAY_FMT), sys_path_folder(df_face_search_book_path(faces)),
+		                 dd_slice_of(book_text, sizeof book_text));
+		break;
 	}
 
 	const bool is_on = df_face_search_is_enabled(faces);
@@ -5175,6 +5384,10 @@ void df_view_faces_update_status(const df_view_state* s)
 	                                 df_face_search_reads_videos(faces), is_on && (is_paused || left > 0),
 	                                 df_tt(is_paused ? DF_T_FACE_SEARCH_RESUME : DF_T_FACE_SEARCH_PAUSE),
 	                                 df_cs(book_text), df_face_search_can_change_book(faces));
+	df_view_faces_set_panel_place(df_tt(df_setting()->faces.folder[0] == '\0' ? DF_T_FACES_PLACE_ELSEWHERE
+	                                    : bk == DF_BOOK_KEEPING_AWAY          ? DF_T_FACES_PLACE_BACKUP
+	                                                                          : DF_T_FACES_PLACE_HERE),
+	                              bk == DF_BOOK_KEEPING_KEPT || bk == DF_BOOK_KEEPING_AWAY);
 }
 
 /* ---- Turning face search on and off (docs/faces.md#31-turning-it-on-and-off) -------------------------------- */

@@ -1974,10 +1974,15 @@ void df_face_search_book_opened(df_face_search* fs, dd_string path, df_book_keep
 	fs->book_path = df_intern(path);
 	sys_mutex_unlock_exclusive(&fs->rw);
 
-	df_face_book_set_read_only(&fs->book, keeping == DF_BOOK_KEEPING_SHARED);
+	df_face_book_set_read_only(&fs->book, keeping == DF_BOOK_KEEPING_SHARED || keeping == DF_BOOK_KEEPING_AWAY);
 	sys_atomic_store_u32(&fs->book_keeping, (uint32_t)keeping);
 	df_face_search_queue_overview(fs);
 	df_index_state_invalidate_view(fs->index, DF_VIEW_INVALID_FACES | DF_VIEW_INVALID_COMMAND_STATE);
+}
+
+void df_face_search_book_kept_elsewhere(df_face_search* fs, bool elsewhere)
+{
+	sys_atomic_store_u32(&fs->book_elsewhere, elsewhere ? 1u : 0u);
 }
 
 void df_face_search_book_written(df_face_search* fs, bool written)
@@ -2007,13 +2012,15 @@ bool df_face_search_is_book_kept(const df_face_search* fs)
 
 bool df_face_search_can_change_book(const df_face_search* fs)
 {
-	return df_face_search_book_state(fs) != DF_BOOK_KEEPING_SHARED;
+	const df_book_keeping state = df_face_search_book_state(fs);
+	return state != DF_BOOK_KEEPING_SHARED && state != DF_BOOK_KEEPING_AWAY;
 }
 
 bool df_face_search_book_needs_polling(const df_face_search* fs)
 {
 	const df_book_keeping state = df_face_search_book_state(fs);
-	return state == DF_BOOK_KEEPING_SHARED || state == DF_BOOK_KEEPING_UNSAVED;
+	return state == DF_BOOK_KEEPING_SHARED || state == DF_BOOK_KEEPING_UNSAVED ||
+	       (state != DF_BOOK_KEEPING_OPENING && sys_atomic_load_u32(&fs->book_elsewhere) != 0);
 }
 
 dd_string df_face_search_book_path(const df_face_search* fs)
