@@ -2237,8 +2237,10 @@ void df_face_search_prioritize(df_face_search* fs, dd_string path)
 
 /* ---- Restamp & marks ----------------------------------------------------------------------------------------- */
 
-static void apply_marks(df_face_search* fs)
+/* Returns whether a face moved or came, so that people have to be compared again. */
+static bool apply_marks(df_face_search* fs)
 {
+	bool moved = false;
 	df_array marks;
 	df_array_init(&marks, sizeof(restamp_mark_entry));
 
@@ -2252,7 +2254,7 @@ static void apply_marks(df_face_search* fs)
 	{
 		df_face_store_release(cstore);
 		df_array_free(&marks);
-		return;
+		return false;
 	}
 
 	df_face_store* store = (df_face_store*)(uintptr_t)cstore;
@@ -2268,28 +2270,46 @@ static void apply_marks(df_face_search* fs)
 			df_faces_record_init(&rec);
 			continue;
 		}
+		uint32_t r = 0;
+		if (mp[i].orientation_from == mp[i].orientation_to && df_face_store_find(store, mp[i].path, &r))
+		{
+			/* The faces are the ones they were, so nobody is compared again. Only this queue reads or writes a stamp. */
+			store_run_at_writer(store, r)->stamp = mp[i].to;
+			df_faces_record_free(&rec);
+			df_faces_record_init(&rec);
+			continue;
+		}
 		rec.stamp = mp[i].to;
 		if (mp[i].orientation_from != mp[i].orientation_to)
 		{
 			df_faces_turn_record(&rec, mp[i].orientation_from, mp[i].orientation_to);
 		}
-		(void)df_face_store_add(store, mp[i].path, &rec);
+		moved = df_face_store_add(store, mp[i].path, &rec) || moved;
 		df_faces_record_free(&rec);
 		df_faces_record_init(&rec);
 	}
 
 	df_faces_record_free(&rec);
-	df_face_store_publish(store);
+	if (moved)
+	{
+		df_face_store_publish(store);
+	}
 	df_face_store_release(cstore);
 	df_array_free(&marks);
-	df_index_state_invalidate_view(fs->index, DF_VIEW_INVALID_FACES);
+	if (moved)
+	{
+		df_index_state_invalidate_view(fs->index, DF_VIEW_INVALID_FACES);
+	}
+	return moved;
 }
 
 static void queue_marks_task(dd_view_u8 payload)
 {
 	df_face_search* fs = *(df_face_search* const*)payload.p;
-	apply_marks(fs);
-	df_face_search_queue_overview(fs);
+	if (apply_marks(fs))
+	{
+		df_face_search_queue_overview(fs);
+	}
 }
 
 void df_face_search_restamp(df_face_search* fs, dd_string path, int64_t from, int64_t to,
@@ -2346,7 +2366,10 @@ static void add_result(df_face_search* fs, dd_string path, bool has_record, df_f
 
 static size_t apply_results(df_face_search* fs, uint64_t session)
 {
-	apply_marks(fs);
+	if (apply_marks(fs))
+	{
+		df_face_search_queue_overview(fs);
+	}
 
 	df_array results;
 	sys_mutex_lock_exclusive(&fs->rw);
@@ -2828,6 +2851,11 @@ static bool video_read_slice_cb(void* ctx, double from_seconds, double* out_time
 	return true;
 }
 
+static bool held_for_playback(df_face_search* fs, bool seek_free)
+{
+	return !seek_free && sys_atomic_load_u32(&fs->playing) != 0;
+}
+
 static void read_video(df_face_search* fs, uint64_t session, dd_string path, int64_t modified, uint64_t* last_apply_ms)
 {
 	df_av_format_decoder* decoder = df_av_format_decoder_create();
@@ -3291,7 +3319,10 @@ static void scan_pass(df_face_search* fs, uint64_t session)
 		}
 
 		df_scan_io_permit permit;
-		bool got_permit = df_scan_io_gate_try_start_face(&fs->scan_io, seek_free, &permit);
+		/* What plays keeps its drive, unless the faces are wanted of what is on screen. */
+		const bool on_screen = wanted.len > 0 && dd_string_eq(c->path, wanted);
+		bool got_permit = (on_screen || !held_for_playback(fs, seek_free)) &&
+		                  df_scan_io_gate_try_start_face(&fs->scan_io, seek_free, &permit);
 		while (!got_permit && fs_is_current(fs, session) && !df_app_is_closing() && !df_face_search_is_paused(fs))
 		{
 			const uint64_t now = df_now_ms();
@@ -3308,7 +3339,8 @@ static void scan_pass(df_face_search* fs, uint64_t session)
 			{
 				break;
 			}
-			got_permit = df_scan_io_gate_try_start_face(&fs->scan_io, seek_free, &permit);
+			got_permit = (on_screen || !held_for_playback(fs, seek_free)) &&
+			             df_scan_io_gate_try_start_face(&fs->scan_io, seek_free, &permit);
 		}
 
 		if (!fs_is_current(fs, session) || df_app_is_closing() || df_face_search_is_paused(fs))
@@ -3700,6 +3732,18 @@ static void lend_faces_work(void* ctx, size_t count, df_faces_parallel_task_fn* 
 	df_shared_release(&p->shared);
 }
 
+/* As lend_faces_work while nothing plays; while something does, its processors are left alone. */
+static void lend_overview_work(void* ctx, size_t count, df_faces_parallel_task_fn* body, void* task_ctx)
+{
+	df_face_search* fs = (df_face_search*)ctx;
+	if (count > 0 && sys_atomic_load_u32(&fs->playing) != 0)
+	{
+		body(task_ctx, 0, count);
+		return;
+	}
+	lend_faces_work(NULL, count, body, task_ctx);
+}
+
 void df_faces_lend_work_for_test(size_t count, df_faces_parallel_task_fn* body, void* task_ctx)
 {
 	lend_faces_work(NULL, count, body, task_ctx);
@@ -3736,6 +3780,34 @@ static void overview_regions_cb(void* vctx, dd_string path, df_picture_evidence*
 	out->taken = created;
 }
 
+/* What an overview is made of beside the settings: the store's faces, the decisions, and each picture's names and date.
+   A write of tags or a rating moves none of it. */
+static uint64_t overview_source(df_face_search* fs, const df_face_store* store, uint64_t book_generation)
+{
+	uint64_t h = df_hash_combine((uint64_t)(uintptr_t)store, df_face_store_generation(store));
+	h = df_hash_combine(h, book_generation);
+	const uint32_t runs = df_face_store_run_count(store);
+	for (uint32_t r = 0; r < runs && !df_app_is_closing(); ++r)
+	{
+		const df_picture_run* run = df_face_store_run(store, r);
+		df_index_file item;
+		if (run->count == 0 || !df_picture_run_is_current(run) ||
+		    !df_index_state_find_item(fs->index, run->path, &item))
+		{
+			continue;
+		}
+		h = df_hash_combine(h, r);
+		h = df_hash_combine(h, (uint64_t)df_index_file_created(&item));
+		if (item.has_metadata)
+		{
+			h = df_hash_combine(h, df_hash_string(item.metadata.people));
+			h = df_hash_combine(h, df_hash_string(item.metadata.face_regions));
+			h = df_hash_combine(h, (uint64_t)item.metadata.orientation);
+		}
+	}
+	return h;
+}
+
 static bool overview_cancel_cb(void* vctx)
 {
 	const overview_ctx* ctx = (const overview_ctx*)vctx;
@@ -3766,10 +3838,20 @@ static void overview_task(dd_view_u8 payload)
 		df_face_search_bind_legacy_signatures(fs);
 		const uint64_t book_generation = df_face_book_generation(&fs->book);
 
+		const uint64_t source = overview_source(fs, store, book_generation);
+		const df_overview* shown = df_face_search_current_overview(fs);
+		const bool same = shown != NULL && shown->store == store && fs->overview_made_of == source;
+		df_overview_release(shown);
+		if (same)
+		{
+			df_face_store_release(store);
+			continue;
+		}
+
 		overview_ctx ctx = {fs, session, book_generation};
 		const df_overview* made = df_faces_make_overview(store, overview_regions_cb, &ctx, &fs->book,
-		                                                 overview_cancel_cb, &ctx, df_faces_defaults(), lend_faces_work,
-		                                                 NULL);
+		                                                 overview_cancel_cb, &ctx, df_faces_defaults(),
+		                                                 lend_overview_work, fs);
 
 		const uint64_t took_ms = df_now_ms() - started_ms;
 		if (made != NULL && took_ms >= 1000)
@@ -3800,6 +3882,7 @@ static void overview_task(dd_view_u8 payload)
 		df_overview_release(made);
 		if (published)
 		{
+			fs->overview_made_of = source;
 			df_index_state_invalidate_view(fs->index, DF_VIEW_INVALID_FACES);
 		}
 	}
@@ -3826,6 +3909,14 @@ void df_face_search_queue_overview(df_face_search* fs)
 	if (df_async_post(DF_QUEUE_FACES_OVERVIEW, overview_task, DF_PAYLOAD(fs)) != DD_OK)
 	{
 		sys_atomic_store_u32(&fs->overview_running, 0u);
+	}
+}
+
+void df_face_search_set_playing(df_face_search* fs, bool playing)
+{
+	if ((sys_atomic_exchange_u32(&fs->playing, playing ? 1u : 0u) != 0) != playing)
+	{
+		sys_event_set(&fs->wake);
 	}
 }
 

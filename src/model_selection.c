@@ -34,6 +34,7 @@
 #include "metadata.h"
 #include "model_bulk_change.h"
 #include "model_display.h"
+#include "model_faces_search.h"
 #include "model_index.h"
 #include "model_internal.h"
 #include "model_location.h"
@@ -5823,6 +5824,11 @@ void df_view_state_looks_changed(df_view_state* self)
 
 void df_view_state_looks_tick(df_view_state* self, uint64_t now_ms)
 {
+	if (self->item_index != NULL && self->item_index->faces != NULL)
+	{
+		df_face_search_set_playing(self->item_index->faces,
+		                           self->display != NULL && df_display_state_is_playing(self->display));
+	}
 	enum
 	{
 		STILL_PLAYING_MS = 3000, /* between two clips played in a row the disk is left alone */

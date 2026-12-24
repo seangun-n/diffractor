@@ -138,6 +138,10 @@ also turns the record's boxes and landmarks, keeping its face hashes. Any other 
 pixel edits among them, has the picture read again. A record from another model keeps its boxes until then, but its face
 hashes are compared with nothing.
 
+While a video or sound plays, its drive is left to it where that drive has to seek: no picture or video is started on
+but the one on screen, and people are compared ([§7.2](#72-suggestions)) on one thread. They are compared again only
+where a face, a decision, or a picture's names or date changed, so writing a tag or a rating compares nobody.
+
 Progress counts every eligible file, so a resumed scan reports where the collection stands. The sidebar shows **Indexing
 faces** and a percentage, and opens the Faces view when clicked ([§9.4](#94-the-sidebars-faces)); the Faces view adds
 how many are left - files rather than pictures where it reads videos - how many could not be read or wait for their

@@ -5596,6 +5596,43 @@ static void should_group_faces_again_only_when_something_changed(dd_test* t)
 	df_face_search_queue_overview_if_stale(index.faces);
 	df_expect_size_eq(t, 0, df_async_waiting(DF_QUEUE_FACES_OVERVIEW), "and then not again", __FILE__, __LINE__);
 
+	/* A tag written to a file changes its time and nothing about its faces: people are not compared again. */
+	df_face_store* store = (df_face_store*)(uintptr_t)df_face_search_store(index.faces);
+	df_faces_record record;
+	df_faces_record_init(&record);
+	record.model = df_faces_model_id();
+	record.stamp = 100;
+	record.extent = (ld_size){400, 300};
+	df_faces_found_face* face = (df_faces_found_face*)df_array_push(&record.faces);
+	df_faces_found_face_init(face);
+	face->box = (df_rectd){0.1, 0.2, 0.3, 0.4};
+	const dd_string clip = df_intern(df_cs("c:\\clips\\tagged.mp4"));
+	DD_EXPECT(t, df_face_store_add(store, clip, &record));
+	df_faces_record_free(&record);
+	df_face_store_publish(store);
+	df_face_search_queue_overview(index.faces);
+	(void)df_async_drain(64);
+	const df_overview* before = df_face_search_current_overview(index.faces);
+	df_face_search_restamp(index.faces, clip, 100, 200, DD_ORIENTATION_TOP_LEFT, DD_ORIENTATION_TOP_LEFT);
+	df_face_search_names_may_have_changed(index.faces);
+	(void)df_async_drain(64);
+	const df_overview* after = df_face_search_current_overview(index.faces);
+	df_faces_record stored;
+	df_faces_record_init(&stored);
+	DD_EXPECT(t, df_face_store_record(store, clip, &stored) && stored.stamp == 200);
+	df_faces_record_free(&stored);
+	df_expect_bool_eq(t, true, before != NULL && before == after && !df_face_search_is_grouping(index.faces),
+	                  "a file's new time alone leaves the people as they were made", __FILE__, __LINE__);
+	df_overview_release(after);
+	df_face_search_restamp(index.faces, clip, 200, 300, DD_ORIENTATION_TOP_LEFT, DD_ORIENTATION_RIGHT_TOP);
+	(void)df_async_drain(64);
+	const df_overview* turned = df_face_search_current_overview(index.faces);
+	df_expect_bool_eq(t, true, turned != NULL && turned != before, "a turned one has them made again", __FILE__,
+	                  __LINE__);
+	df_overview_release(turned);
+	df_overview_release(before);
+	df_face_store_release(store);
+
 	(void)df_async_drain(64);
 	df_index_state_free(&index);
 	df_location_cache_free(&locations);
