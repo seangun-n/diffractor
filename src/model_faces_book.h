@@ -92,6 +92,13 @@ static inline bool df_face_mark_is_hidden(const df_face_mark* m)
 	return m->visibility != DF_FACE_VISIBILITY_VISIBLE;
 }
 
+/* docs/faces.md#62-marks: a person said to be in a file with no face to show for it. Its box holds nothing, so it is
+   never matched with a face. Reads m. */
+static inline bool df_face_mark_is_name_only(const df_face_mark* m)
+{
+	return !m->has_signature && m->person != 0 && !(m->box.width > 0.0) && !(m->box.height > 0.0);
+}
+
 typedef struct df_kept_person
 {
 	uint32_t id;
@@ -343,6 +350,15 @@ bool df_face_book_combine(df_face_book* book, dd_string from, dd_string into, ui
 /* Applies action to batches. On true, fills out_placed (caller initializes/frees). */
 bool df_face_book_place(df_face_book* book, df_placement_batch_view batches, df_face_action action,
                         uint64_t expected_generation, df_placed_faces* out_placed);
+
+/* docs/faces.md#93-faces-on-a-picture: says that the person of this name, new or known, is in the file at path with no
+   face to show for it, or with named false takes that back. On true, fills out_edit (caller initializes/frees); false
+   where nothing changed or the book is read-only. */
+bool df_face_book_name_file(df_face_book* book, dd_string path, dd_string name, bool named, df_book_edit* out_edit);
+
+/* The people said to be in the file at path that way, by name. Fills out_names (initialized df_array of dd_string).
+   Any thread. */
+dd_status df_face_book_file_names(df_face_book* book, dd_string path, df_array* out_names);
 
 bool df_face_book_can_undo(df_face_book* book, const df_book_edit* edit);
 bool df_face_book_undo(df_face_book* book, const df_book_edit* edit);

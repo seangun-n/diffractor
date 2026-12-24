@@ -491,6 +491,8 @@ bool df_place_picture_face(df_view_state* s, uint32_t face, df_face_action actio
    one of the faces has changed meanwhile. */
 void df_name_picture_faces(df_view_state* s, dd_view_u32 faces);
 bool df_confirm_picture_faces(df_view_state* s, dd_view_u32 faces);
+/* Asks who else is in the file at path, whose face was not found, and keeps the name with the file. */
+void df_add_person_to_file(df_view_state* s, dd_string path);
 df_picture_face_target df_only_face_on_picture(df_view_state* s, dd_string path);
 void df_review_faces_in(df_view_state* s, dd_string folder);
 

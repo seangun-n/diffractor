@@ -939,7 +939,7 @@ static void count_unsigned(df_face_book* book, dd_string path, const df_array* m
 	for (size_t i = 0; i < marks->count; i++)
 	{
 		const df_face_mark* m = (const df_face_mark*)df_array_at(marks, i);
-		if (!m->has_signature)
+		if (!m->has_signature && !df_face_mark_is_name_only(m))
 		{
 			count++;
 		}
@@ -2464,6 +2464,155 @@ bool df_face_book_place(df_face_book* book, df_placement_batch_view batches, df_
 	return true;
 }
 
+static size_t find_name_only(const df_array* marks, uint32_t person)
+{
+	for (size_t i = 0; i < marks->count; i++)
+	{
+		const df_face_mark* m = (const df_face_mark*)df_array_at(marks, i);
+		if (df_face_mark_is_name_only(m) && m->person == person)
+		{
+			return i;
+		}
+	}
+	return SIZE_MAX;
+}
+
+static bool push_picture_marks(df_array* pictures, dd_string path, const df_array* marks)
+{
+	df_picture_marks* pm = (df_picture_marks*)df_array_push(pictures);
+	if (pm == NULL)
+	{
+		return false;
+	}
+	pm->path = path;
+	df_array_init(&pm->marks, sizeof(df_face_mark));
+	return face_marks_array_copy(&pm->marks, marks) == DD_OK;
+}
+
+bool df_face_book_name_file(df_face_book* book, dd_string path, dd_string name, bool named, df_book_edit* out_edit)
+{
+	name = txt_str_trim(name);
+	if (path.len == 0 || name.len == 0 || df_face_book_is_read_only(book))
+	{
+		return false;
+	}
+	path = df_intern(path);
+
+	df_book_edit edit;
+	df_book_edit_init(&edit);
+	df_book_write write;
+	df_book_write_init(&write);
+	df_array marks;
+	df_array_init(&marks, sizeof(df_face_mark));
+
+	sys_mutex_lock_exclusive(&book->rw);
+	const df_kept_person* known = df_roster_named(book->roster, name);
+	const df_picture_marks* stored = marks_find(book, path);
+	const size_t at = known != NULL && stored != NULL ? find_name_only(&stored->marks, known->id) : SIZE_MAX;
+	bool ok = named ? at == SIZE_MAX && (known != NULL || book->next_id <= UINT32_MAX) : at != SIZE_MAX;
+	df_roster* changed = NULL;
+	const df_kept_person who = known != NULL ? *known : (df_kept_person){(uint32_t)book->next_id, df_intern(name)};
+	if (ok && known == NULL)
+	{
+		changed = roster_clone(book->roster);
+		df_kept_person* cp = changed != NULL ? (df_kept_person*)df_array_push(&changed->people) : NULL;
+		df_kept_person* wp = (df_kept_person*)df_array_push(&write.people);
+		uint32_t* rp = (uint32_t*)df_array_push(&edit.reverse.people_removed);
+		ok = cp != NULL && wp != NULL && rp != NULL;
+		if (ok)
+		{
+			*cp = who;
+			*wp = who;
+			*rp = who.id;
+		}
+	}
+	ok = ok && (stored == NULL || face_marks_array_copy(&marks, &stored->marks) == DD_OK) &&
+	     push_picture_marks(&edit.reverse.pictures, path, &marks);
+	if (ok && named)
+	{
+		df_face_mark* m = (df_face_mark*)df_array_push(&marks);
+		ok = m != NULL;
+		if (ok)
+		{
+			df_face_mark_init(m);
+			m->person = who.id;
+		}
+	}
+	else if (ok)
+	{
+		df_face_mark_free((df_face_mark*)df_array_at(&marks, at));
+		df_array_remove(&marks, at);
+	}
+	ok = ok && push_picture_marks(&write.pictures, path, &marks);
+	if (ok && marks.count == 0)
+	{
+		marks_erase_picture(book, path);
+	}
+	else
+	{
+		ok = ok && marks_set_picture(book, path, &marks) == DD_OK;
+	}
+	if (ok)
+	{
+		edit.before = df_roster_retain(book->roster);
+		if (changed != NULL)
+		{
+			df_roster_release(book->roster);
+			book->roster = changed;
+			book->next_id++;
+		}
+		edit.after = df_roster_retain(book->roster);
+		edit.generation = book->generation + 1u;
+		book_publish_locked(book, &write);
+	}
+	else
+	{
+		if (changed != NULL)
+		{
+			df_roster_release(changed);
+		}
+		df_book_write_free(&write);
+	}
+	sys_mutex_unlock_exclusive(&book->rw);
+
+	face_marks_array_free(&marks);
+	if (!ok)
+	{
+		df_book_edit_free(&edit);
+		return false;
+	}
+	df_book_edit_free(out_edit);
+	*out_edit = edit;
+	return true;
+}
+
+dd_status df_face_book_file_names(df_face_book* book, dd_string path, df_array* out_names)
+{
+	dd_status st = DD_OK;
+	sys_mutex_lock_shared(&book->rw);
+	const df_picture_marks* pm = marks_find(book, path);
+	for (size_t i = 0; pm != NULL && st == DD_OK && i < pm->marks.count; i++)
+	{
+		const df_face_mark* m = (const df_face_mark*)df_array_at(&pm->marks, i);
+		const df_kept_person* p = df_face_mark_is_name_only(m) ? df_roster_person(book->roster, m->person) : NULL;
+		if (p == NULL || find_name_only(&pm->marks, m->person) != i)
+		{
+			continue;
+		}
+		dd_string* name = (dd_string*)df_array_push(out_names);
+		if (name == NULL)
+		{
+			st = DD_NO_MEMORY;
+		}
+		else
+		{
+			*name = p->name;
+		}
+	}
+	sys_mutex_unlock_shared(&book->rw);
+	return st;
+}
+
 bool df_face_book_can_undo(df_face_book* book, const df_book_edit* edit)
 {
 	return df_face_book_generation(book) == edit->generation && !df_face_book_is_read_only(book);
@@ -3376,6 +3525,37 @@ static bool parse_csv_key(const dd_string* row, df_face_signature* key)
 	return true;
 }
 
+/* People said to be in a file with no face to show for it: the one row that names a file, as nothing else can. */
+static dd_status append_name_only_rows(df_face_book* book, df_array* csv)
+{
+	dd_status st = DD_OK;
+	sys_mutex_lock_shared(&book->rw);
+	for (size_t i = 0; st == DD_OK && i < book->marks.count; i++)
+	{
+		const df_picture_marks* pm = (const df_picture_marks*)df_array_at(&book->marks, i);
+		for (size_t j = 0; st == DD_OK && j < pm->marks.count; j++)
+		{
+			const df_face_mark* m = (const df_face_mark*)df_array_at(&pm->marks, j);
+			if (!df_face_mark_is_name_only(m) || find_name_only(&pm->marks, m->person) != j)
+			{
+				continue;
+			}
+			char id_buf[16];
+			const int id_n = snprintf(id_buf, sizeof id_buf, "%" PRIu32, m->person);
+			const dd_string row[DF_CSV_COLUMNS_COUNT] = {df_cs("file"),
+			                                             df_string_empty(),
+			                                             pm->path,
+			                                             df_string_empty(),
+			                                             df_string_empty(),
+			                                             df_string_empty(),
+			                                             {(const uint8_t*)id_buf, (size_t)id_n}};
+			st = append_csv_row(csv, row, DF_CSV_COLUMNS_COUNT);
+		}
+	}
+	sys_mutex_unlock_shared(&book->rw);
+	return st;
+}
+
 dd_status df_face_book_to_csv(df_face_book* book, df_array* out_bytes, size_t* out_unportable)
 {
 	const df_roster* people = NULL;
@@ -3505,6 +3685,10 @@ dd_status df_face_book_to_csv(df_face_book* book, df_array* out_bytes, size_t* o
 		st = append_csv_row(&csv, row, DF_CSV_COLUMNS_COUNT);
 	}
 	df_array_free(&rejected_buf);
+	if (st == DD_OK)
+	{
+		st = append_name_only_rows(book, &csv);
+	}
 	df_roster_release(people);
 	signature_entries_array_free(&marks);
 
@@ -3684,6 +3868,35 @@ df_face_import_result df_face_book_import_csv(df_face_book* book, dd_string csv)
 					{
 						*ip = p;
 					}
+				}
+			}
+		}
+		else if (valid && portable && dd_string_eq(row[0], df_cs("file")))
+		{
+			uint32_t person = 0;
+			valid = row[1].len == 0 && is_valid_full_path(row[2]) && row[3].len == 0 && row[4].len == 0 &&
+			        row[5].len == 0 && csv_parse_u32(row[6], &person) && person != 0 && row[7].len == 0 &&
+			        row[8].len == 0;
+			if (valid)
+			{
+				const dd_string path = df_intern(row[2]);
+				const uint64_t pk = df_item_key(path);
+				uint64_t idx64 = (uint64_t)incoming.count;
+				if (!df_hash_get(&incoming_by_path, pk, &idx64))
+				{
+					df_array none;
+					df_array_init(&none, sizeof(df_face_mark));
+					valid = push_picture_marks(&incoming, path, &none) &&
+					        df_hash_put(&incoming_by_path, pk, idx64) == DD_OK;
+				}
+				df_face_mark* m = valid ? (df_face_mark*)df_array_push(
+											  &((df_picture_marks*)df_array_at(&incoming, (size_t)idx64))->marks)
+				                        : NULL;
+				valid = m != NULL;
+				if (valid)
+				{
+					df_face_mark_init(m);
+					m->person = person;
 				}
 			}
 		}
@@ -4209,6 +4422,10 @@ df_face_import_result df_face_book_import_csv(df_face_book* book, dd_string csv)
 			}
 			else
 			{
+				if (df_face_mark_is_name_only(m) && find_name_only(local, m->person) != SIZE_MAX)
+				{
+					continue;
+				}
 				const df_face_mark_view local_view = {(const df_face_mark*)local->p, local->count};
 				const df_face_mark* old = df_faces_find_mark(local_view, m->box, m->position);
 				if (old != NULL && old->has_signature)

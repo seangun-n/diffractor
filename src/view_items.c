@@ -123,6 +123,10 @@ enum
 	ID_FACE_TICK,
 	ID_FACES_NAME_ALL,
 	ID_FACES_CONFIRM_ALL,
+	ID_FACES_ADD_PERSON,
+	ID_FACES_NAMED,
+	ID_FACES_NAMED_PERSON,
+	ID_FACES_NAMED_REMOVE,
 	ID_BELOW_SECTION,
 	ID_BELOW_SWITCH,
 	ID_BELOW_NONE,
@@ -225,6 +229,7 @@ typedef struct df_chip_item
 enum
 {
 	DF_MAX_ITEM_FACES = 64, /* what a video keeps at most: docs/faces.md#33-videos */
+	DF_MAX_ITEM_NAMES = 24, /* people named in one with no face to show for it */
 	DF_ITEM_FACE_EDGE = 224 /* pixels of a face's tile, drawn at 112 dips */
 };
 
@@ -249,6 +254,15 @@ typedef struct df_item_face_cell
 	bool named;
 	bool offered;
 } df_item_face_cell;
+
+/* Someone said to be in the item with no face to show for it. */
+typedef struct df_item_named_person
+{
+	ui_box_state box;
+	ui_button_state person;
+	ui_button_state remove;
+	char name_text[DF_NAME_CAP];
+} df_item_named_person;
 
 typedef struct df_footer_action_item
 {
@@ -433,6 +447,9 @@ typedef struct df_items_view_block
 	ui_canvas_state faces_marks;
 	ui_repeat_state faces;
 	df_item_face_cell face_cells[DF_MAX_ITEM_FACES];
+	ui_button_state faces_add_person;
+	ui_repeat_state faces_named;
+	df_item_named_person named_people[DF_MAX_ITEM_NAMES];
 
 	ui_box_state below_section;
 	ui_switch_state below_switch;
@@ -926,13 +943,13 @@ static const ui_def items_def[] =
 
      /* The faces found in the item, below what shares the room with its media. */
      {.kind = UI_COLUMN,
-      .children = 3,
+      .children = 4,
       .id = ID_FACES_SECTION,
       .pad = 8,
       .gap = 6,
       .flags = UI_PANEL | UI_HIDDEN | UI_SCROLL_DETAIL,
       .state = offsetof(df_items_view_block, faces_section)},
-     {.kind = UI_ROW, .children = 3, .gap = 8},
+     {.kind = UI_ROW, .children = 4, .gap = 8},
      {.kind = UI_LABEL,
       .id = ID_FACES_TITLE,
       .style = UI_TEXT_STRONG,
@@ -954,6 +971,12 @@ static const ui_def items_def[] =
       .state = offsetof(df_items_view_block, faces_name_all),
       .buffer = offsetof(df_items_view_block, faces_name_all_buf),
       .capacity = sizeof(((df_items_view_block*)0)->faces_name_all_buf)},
+     {.kind = UI_BUTTON,
+      .id = ID_FACES_ADD_PERSON,
+      .icon = DF_ICON_ADD,
+      .label = DF_T_FACES_ADD_PERSON,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(df_items_view_block, faces_add_person)},
      {.kind = UI_LABEL,
       .id = ID_FACES_NOTE,
       .flags = UI_WRAP | UI_HIDDEN,
@@ -1053,6 +1076,36 @@ static const ui_def items_def[] =
       .dock = UI_OVER,
       .flags = UI_DECORATIVE,
       .state = offsetof(df_items_view_block, faces_marks)},
+     {.kind = UI_REPEAT,
+      .children = 1,
+      .id = ID_FACES_NAMED,
+      .style = UI_REPEAT_ROW,
+      .gap = 12,
+      .flags = UI_WRAP | UI_HIDDEN,
+      .state = offsetof(df_items_view_block, faces_named),
+      .extra = offsetof(df_items_view_block, named_people),
+      .extra_capacity = sizeof(((df_items_view_block*)0)->named_people),
+      .stride = sizeof(df_item_named_person)},
+     {.kind = UI_ROW,
+      .children = 2,
+      .align = UI_ALIGN_CENTRE,
+      .state = offsetof(df_items_view_block, named_people) + offsetof(df_item_named_person, box)},
+     {.kind = UI_BUTTON,
+      .id = ID_FACES_NAMED_PERSON,
+      .style = UI_BUTTON_FLAT,
+      .icon = DF_ICON_PERSON,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(df_items_view_block, named_people) + offsetof(df_item_named_person, person),
+      .buffer = offsetof(df_items_view_block, named_people) + offsetof(df_item_named_person, name_text),
+      .capacity = sizeof(((df_item_named_person*)0)->name_text)},
+     {.kind = UI_BUTTON,
+      .id = ID_FACES_NAMED_REMOVE,
+      .label = DF_T_FACES_REMOVE_PERSON,
+      .width = 24,
+      .style = UI_BUTTON_ICON,
+      .icon = DF_ICON_REMOVE2,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .state = offsetof(df_items_view_block, named_people) + offsetof(df_item_named_person, remove)},
 
      {.kind = UI_COLUMN,
       .children = 1,
@@ -6230,6 +6283,32 @@ static void sync_faces_title(uint32_t unnamed)
 	ui_update(&state.block.view, ID_FACES_TITLE);
 }
 
+/* Purpose: lists the people named in the item with no face, whose names are kept with the file. */
+static void sync_named_people(df_face_book* book, dd_string path)
+{
+	df_items_view_block* b = &state.block;
+	df_array names;
+	df_array_init(&names, sizeof(dd_string));
+	const dd_status listed = df_face_book_file_names(book, path, &names);
+	if (listed != DD_OK)
+	{
+		df_log(df_cs("item people"), dd_status_name(listed));
+	}
+	const uint32_t count = (uint32_t)df_min_size(names.count, DF_MAX_ITEM_NAMES);
+	for (uint32_t i = 0; i < count; ++i)
+	{
+		df_item_named_person* row = &b->named_people[i];
+		df_text_copy(dd_slice_of(row->name_text, sizeof row->name_text), *(const dd_string*)df_array_at(&names, i));
+		set_face_button(&row->remove, true);
+	}
+	df_array_free(&names);
+	b->faces_named.count = count;
+	set_face_button(&b->faces_add_person, true);
+	ui_show(&b->view, ID_FACES_NAMED, count > 0);
+	ui_update(&b->view, ID_FACES_NAMED);
+	ui_update(&b->view, ID_FACES_ADD_PERSON);
+}
+
 /* Purpose: lists the faces face search found in the one item shown, whom each is or that it needs a name, or says that
    there are none or that the item has not been read. Called as a video plays, so what has not changed is left alone. */
 static void sync_item_faces(df_view_state* s)
@@ -6332,6 +6411,7 @@ static void sync_item_faces(df_view_state* s)
 		ui_show(&state.block.view, ID_FACES_NOTE, count == 0);
 		sync_faces_title(unnamed);
 		sync_faces_buttons();
+		sync_named_people(&fs->book, path);
 		ui_update(&state.block.view, ID_FACES_NOTE);
 		ui_update(&state.block.view, ID_FACES_CELLS);
 		ui_update(&state.block.view, ID_FACES_MARKS);
@@ -6387,6 +6467,41 @@ static void press_faces_button(df_view_state* s, bool confirming)
 	sync_item_faces(s);
 }
 
+/* Purpose: adds someone to the item shown by name alone, opens everything of one added, or takes one off. */
+static void press_named_button(df_view_state* s, uint32_t id, uint64_t index)
+{
+	const df_item* item = s->display != NULL ? df_listing_find(&s->listing, s->display->item1_key) : NULL;
+	if (item == NULL || item->key != state.faces_item)
+	{
+		return;
+	}
+	uint8_t path_buf[DF_PATH_CAP];
+	const dd_string path = df_item_path(item, dd_slice_of(path_buf, sizeof path_buf));
+	if (id == ID_FACES_ADD_PERSON)
+	{
+		df_add_person_to_file(s, path);
+		return;
+	}
+	if (index >= state.block.faces_named.count)
+	{
+		return;
+	}
+	const dd_string name = df_intern(df_cs(state.block.named_people[index].name_text));
+	if (id == ID_FACES_NAMED_PERSON)
+	{
+		df_search search;
+		df_search_init(&search);
+		(void)df_search_add_prop_text(&search, DF_PROP_PERSON, name);
+		(void)df_view_state_open(s, &search, (dd_view_string){NULL, 0});
+		return;
+	}
+	df_book_edit edit;
+	df_book_edit_init(&edit);
+	(void)df_face_book_name_file(&s->item_index->faces->book, path, name, false, &edit);
+	df_book_edit_free(&edit);
+	sync_item_faces(s);
+}
+
 /* Purpose: what a button on a face, or one for several, does, in a sentence. */
 static df_text_id face_button_tip(uint32_t id)
 {
@@ -6400,6 +6515,9 @@ static df_text_id face_button_tip(uint32_t id)
 	case ID_FACE_TICK: return DF_T_FACES_TIP_TICK;
 	case ID_FACES_NAME_ALL: return state.faces_ticked ? DF_T_FACES_TIP_NAME_TICKED : DF_T_FACES_TIP_NAME_EVERY;
 	case ID_FACES_CONFIRM_ALL: return state.faces_ticked ? DF_T_FACES_TIP_CONFIRM_TICKED : DF_T_FACES_TIP_CONFIRM_EVERY;
+	case ID_FACES_ADD_PERSON: return DF_T_FACES_TIP_ADD_PERSON;
+	case ID_FACES_NAMED_PERSON: return DF_T_FACES_TIP_NAMED_ONLY;
+	case ID_FACES_NAMED_REMOVE: return DF_T_FACES_TIP_REMOVE_PERSON;
 	default: return (df_text_id)0;
 	}
 }
@@ -6415,6 +6533,11 @@ static dd_string face_button_name(uint32_t id, uint64_t index)
 	case ID_FACE_NOT_A_FACE: return df_tt(DF_T_COMMAND_FACE_NOT_A_FACE);
 	case ID_FACES_NAME_ALL: return df_cs(state.block.faces_name_all_buf);
 	case ID_FACES_CONFIRM_ALL: return df_cs(state.block.faces_confirm_all_buf);
+	case ID_FACES_ADD_PERSON: return df_tt(DF_T_FACES_ADD_PERSON);
+	case ID_FACES_NAMED_REMOVE: return df_tt(DF_T_FACES_REMOVE_PERSON);
+	case ID_FACES_NAMED_PERSON:
+		return index < state.block.faces_named.count ? df_cs(state.block.named_people[index].name_text)
+		                                             : df_string_empty();
 	default:
 		return index < state.block.faces.count ? df_cs(state.block.face_cells[index].name_text) : df_string_empty();
 	}
@@ -7618,6 +7741,14 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			if (s != NULL)
 			{
 				press_faces_button(s, e->id == ID_FACES_CONFIRM_ALL);
+			}
+			return UI_DONE;
+		}
+		if (e->id >= ID_FACES_ADD_PERSON && e->id <= ID_FACES_NAMED_REMOVE)
+		{
+			if (s != NULL)
+			{
+				press_named_button(s, e->id, e->item);
 			}
 			return UI_DONE;
 		}

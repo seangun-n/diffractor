@@ -1312,7 +1312,7 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Diffractor face data"),
 	DD_STR("{} and {} were saved to {}."),
 	DD_STR("{} could not be written."),
-	DD_STR("Face CSVs contain names and biometric face signatures, not filenames. Share only with people you trust."),
+	DD_STR("Face CSVs contain names and biometric face signatures. They name a file only where you added a person to it without a face. Share only with people you trust."),
 	DD_STR("Face decisions without an unambiguous signature were not exported: {}."),
 	DD_STR("The face book is updating. Wait for recognition to finish, then export again."),
 	DD_STR("{} and {} were read from {}."),
@@ -1531,6 +1531,12 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Where this face is"),
 	DD_STR("Faces: pictures of people instead of a button"),
 	DD_STR("Leave Faces, show in the clips"),
+	DD_STR("Add a person"),
+	DD_STR("Says they are in it even though no face shows them. Diffractor does not learn what they look like from this."),
+	DD_STR("Add the name of someone in this file whose face was not found."),
+	DD_STR("Added by name, with no face. Click to show everything they are in."),
+	DD_STR("Take this name off"),
+	DD_STR("Take this name off this file. Faces are not touched."),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3053,6 +3059,12 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("faces_whole_picture"),
 	DD_STR("customize_show_faces"),
 	DD_STR("full_screen_to_clips"),
+	DD_STR("faces_add_person"),
+	DD_STR("faces_add_person_hint"),
+	DD_STR("faces_tip_add_person"),
+	DD_STR("faces_tip_named_only"),
+	DD_STR("faces_remove_person"),
+	DD_STR("faces_tip_remove_person"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

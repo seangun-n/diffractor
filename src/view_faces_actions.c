@@ -2136,6 +2136,59 @@ void df_name_picture_faces(df_view_state* s, dd_view_u32 faces)
 	ask_face_name(s, &spec, on_picture_faces_named, c);
 }
 
+typedef struct df_add_person_ctx
+{
+	df_view_state* view_state;
+	dd_string path; /* interned */
+} df_add_person_ctx;
+
+static void on_person_added(void* raw_ctx, bool ok, dd_string name, bool next)
+{
+	(void)next;
+	df_add_person_ctx* c = (df_add_person_ctx*)raw_ctx;
+	if (ok && name.len > 0)
+	{
+		df_book_edit edit;
+		df_book_edit_init(&edit);
+		(void)df_face_book_name_file(&c->view_state->item_index->faces->book, c->path, name, true, &edit);
+		df_book_edit_free(&edit);
+	}
+	dd_free(df_alloc(), c, sizeof *c);
+}
+
+void df_add_person_to_file(df_view_state* s, dd_string path)
+{
+	df_face_search* fs = s->item_index->faces;
+	df_add_person_ctx* c = df_face_search_can_change_book(fs) && path.len > 0
+	                           ? (df_add_person_ctx*)dd_alloc(df_alloc(), sizeof *c)
+	                           : NULL;
+	if (c == NULL)
+	{
+		return;
+	}
+	*c = (df_add_person_ctx){s, df_intern(path)};
+
+	/* Whoever is in it already, by a face or by name, is not offered. */
+	df_array there;
+	df_array_init(&there, sizeof(dd_string));
+	(void)df_faces_people_in(c->path, &there);
+	(void)df_face_book_file_names(&fs->book, c->path, &there);
+
+	const dd_string file = sys_path_file_name(c->path);
+	const dd_string hint = df_tt(DF_T_FACES_ADD_PERSON_HINT);
+	char details_buf[DF_MESSAGE_CAP];
+	(void)snprintf(details_buf, sizeof details_buf, "%.*s\n%.*s", (int)file.len, (const char*)file.p, (int)hint.len,
+	               (const char*)hint.p);
+	const df_face_naming_spec spec = {
+		.title = df_tt(DF_T_FACES_ADD_PERSON),
+		.details = df_cs(details_buf),
+		.leave_out = (const dd_string*)there.p,
+		.leave_out_count = there.count,
+	};
+	ask_face_name(s, &spec, on_person_added, c);
+	df_array_free(&there);
+}
+
 bool df_confirm_picture_faces(df_view_state* s, dd_view_u32 faces)
 {
 	df_face_search* fs = s->item_index->faces;
@@ -4041,7 +4094,7 @@ dd_status df_plan_name_writes(df_index_state* index, df_face_book* book, df_face
 		df_face_mark* marks = (df_face_mark*)pm_list[i].marks.p;
 		for (size_t j = 0; j < pm_list[i].marks.count; ++j)
 		{
-			if (marks[j].has_signature)
+			if (marks[j].has_signature || df_face_mark_is_name_only(&marks[j]))
 			{
 				df_face_mark_free(&marks[j]);
 			}
@@ -4723,10 +4776,33 @@ bool df_export_face_book_now(df_view_state* s, dd_string path, dd_slice_u8 messa
 
 		df_face_book snapshot;
 		df_face_book_init(&snapshot);
-		df_array no_marks;
-		df_array_init(&no_marks, sizeof(df_picture_marks));
+		/* Of the marks on pictures only the names with no face go: a face goes by its signature. */
+		df_array marks;
+		df_array_init(&marks, sizeof(df_picture_marks));
+		st = df_face_book_all_marks(book, &marks);
+		for (size_t i = marks.count; i > 0; --i)
+		{
+			df_picture_marks* pm = (df_picture_marks*)df_array_at(&marks, i - 1);
+			for (size_t j = pm->marks.count; j > 0; --j)
+			{
+				df_face_mark* m = (df_face_mark*)df_array_at(&pm->marks, j - 1);
+				if (!df_face_mark_is_name_only(m))
+				{
+					df_face_mark_free(m);
+					df_array_remove(&pm->marks, j - 1);
+				}
+			}
+			if (pm->marks.count == 0)
+			{
+				df_array_free(&pm->marks);
+				df_array_remove(&marks, i - 1);
+			}
+		}
 		/* A load that succeeds takes the arrays; one that fails leaves them, to be freed below. */
-		st = df_face_book_load(&snapshot, &people, &aliases, &no_marks, &signatures);
+		if (st == DD_OK)
+		{
+			st = df_face_book_load(&snapshot, &people, &aliases, &marks, &signatures);
+		}
 		df_array csv;
 		df_array_init(&csv, sizeof(uint8_t));
 		if (st == DD_OK)
@@ -4734,7 +4810,16 @@ bool df_export_face_book_now(df_view_state* s, dd_string path, dd_slice_u8 messa
 			st = df_face_book_to_csv(&snapshot, &csv, NULL);
 		}
 		df_face_book_free(&snapshot);
-		df_array_free(&no_marks);
+		for (size_t i = 0; i < marks.count; ++i)
+		{
+			df_picture_marks* pm = (df_picture_marks*)df_array_at(&marks, i);
+			for (size_t j = 0; j < pm->marks.count; ++j)
+			{
+				df_face_mark_free((df_face_mark*)df_array_at(&pm->marks, j));
+			}
+			df_array_free(&pm->marks);
+		}
+		df_array_free(&marks);
 		if (st == DD_OK)
 		{
 			char err_buf[DF_LINE_CAP];

@@ -5091,6 +5091,78 @@ static void should_mark_where_a_video_shows_the_faces_a_search_found(dd_test* t)
 
 /* ---- Suite registration -------------------------------------------------------------------------------------- */
 
+/* A person named in a file with no face counts as confirmed there, is found by name, follows the file, goes and comes
+   with the CSV, and leaves what faces are compared with alone. */
+static void should_keep_a_person_named_in_a_file_with_no_face(dd_test* t)
+{
+	recognition_fixture f;
+	recognition_fixture_init(&f);
+	df_face_book* book = &f.book;
+	const bool windows = sys_environment_facts_now().family == SYS_FAMILY_WINDOWS;
+	const dd_string folder = windows ? df_cs("C:\\pictures") : df_cs("/pictures");
+	const dd_string clip = recognition_path_in(folder, df_cs("clip.mp4"));
+	const dd_string moved = recognition_path_in(folder, df_cs("moved.mp4"));
+	df_book_edit edit;
+	df_book_edit_init(&edit);
+
+	DD_EXPECT(t, df_face_book_name_file(book, clip, df_cs(" Ann Lee "), true, &edit));
+	df_expect_bool_eq(t, false, df_face_book_name_file(book, clip, df_cs("ann lee"), true, &edit),
+	                  "nobody is named twice in one file", __FILE__, __LINE__);
+	const df_roster* people = df_face_book_people(book);
+	const df_kept_person* ann = df_roster_named(people, df_cs("Ann Lee"));
+	DD_EXPECT(t, ann != NULL && people->people.count == 1);
+	df_expect_bool_eq(t, true, df_face_book_unportable_count(book) == 0, "an export leaves nothing out", __FILE__,
+	                  __LINE__);
+
+	const df_overview* o = df_faces_make_overview(f.store, no_regions, NULL, book, never_cancel, NULL,
+	                                              df_faces_defaults(), NULL, NULL);
+	if (DD_EXPECT(t, o != NULL && o->people.count == 1))
+	{
+		const df_face_person* p = (const df_face_person*)df_array_at(&o->people, 0);
+		const df_array* there = df_overview_find_picture_people(o, clip);
+		DD_EXPECT(t, p->confirmed_pictures == 1 && p->confirmed.count == 0 && p->positive.count == 0);
+		DD_EXPECT(t, there != NULL && there->count == 1 && ((const df_picture_person*)there->p)->confirmed);
+	}
+	df_overview_release(o);
+
+	df_array csv;
+	df_array_init(&csv, sizeof(uint8_t));
+	DD_EXPECT_OK(t, df_face_book_to_csv(book, &csv, NULL));
+	df_face_book other;
+	df_face_book_init(&other);
+	const dd_string csv_text = {csv.p, csv.count};
+	DD_EXPECT(t, df_face_book_import_csv(&other, csv_text).ok);
+	DD_EXPECT(t, df_face_book_import_csv(&other, csv_text).ok);
+	df_array names;
+	df_array_init(&names, sizeof(dd_string));
+	DD_EXPECT_OK(t, df_face_book_file_names(&other, clip, &names));
+	df_expect_bool_eq(t, true, names.count == 1 && dd_string_eq(*(const dd_string*)names.p, df_cs("Ann Lee")),
+	                  "read back twice, named once", __FILE__, __LINE__);
+	df_array_free(&csv);
+	df_face_book_free(&other);
+
+	const df_file_move move = {clip, moved};
+	df_face_book_moved_files(book, (df_file_move_view){&move, 1});
+	df_array_clear(&names);
+	DD_EXPECT_OK(t, df_face_book_file_names(book, clip, &names));
+	DD_EXPECT(t, names.count == 0);
+	DD_EXPECT_OK(t, df_face_book_file_names(book, moved, &names));
+	DD_EXPECT(t, names.count == 1);
+
+	DD_EXPECT(t, df_face_book_name_file(book, moved, df_cs("Ann Lee"), false, &edit));
+	df_expect_bool_eq(t, false, df_face_book_name_file(book, moved, df_cs("Ann Lee"), false, &edit), "taken off once",
+	                  __FILE__, __LINE__);
+	DD_EXPECT(t, df_face_book_undo(book, &edit));
+	df_array_clear(&names);
+	DD_EXPECT_OK(t, df_face_book_file_names(book, moved, &names));
+	df_expect_bool_eq(t, true, names.count == 1, "and undo puts it back", __FILE__, __LINE__);
+
+	df_array_free(&names);
+	df_roster_release(people);
+	df_book_edit_free(&edit);
+	recognition_fixture_free(&f);
+}
+
 static const dd_test_case faces_2_cases[] = {
 	{"Should make the same face overview on one thread as on several",
      should_make_the_same_overview_on_one_thread_as_on_several},
@@ -5154,6 +5226,7 @@ static const dd_test_case faces_2_cases[] = {
      should_open_a_newly_named_picture_face_on_its_person_page},
 	{"Should list each person a picture names, each shown by their face region",
      should_list_each_person_a_picture_names},
+	{"Should keep a person named in a file with no face", should_keep_a_person_named_in_a_file_with_no_face},
 };
 
 const dd_test_suite df_test_faces_2_suite = {

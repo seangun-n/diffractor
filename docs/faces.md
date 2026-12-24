@@ -386,6 +386,11 @@ Marks follow their pictures, so nobody sorts a face twice:
 A picture renamed or moved by another program recovers its portable decisions once scanned; marks without a signature
 wait under the old path.
 
+A person can be said to be in a file with no face to show for it ([§9.3](#93-faces-on-a-picture)). That is a mark with a
+person, no signature and a box that holds nothing, so no face is ever matched with it and nothing is learned from it.
+It counts as confirmed in person searches and in a person's number of pictures, and goes with its file as above. Earlier
+versions read and keep such a mark and show nothing for it.
+
 ### 6.3 Rebuilding the overview
 
 The book stores no matches: each pass applies the current marks to the current scan and compares the remaining faces
@@ -426,7 +431,9 @@ postpones that to the next forget.
 
 **Export face data** writes a version 5 UTF-8 CSV of people, their former names and `signature` records - each a model
 ID and face hash with its decisions, its visibility 0, 1 or 2 for visible, hidden or not a face - as
-`df_face_book_to_csv` lays it out. No filename, folder, box or position is exported. A path-only decision has no
+`df_face_book_to_csv` lays it out. No filename, folder, box or position is exported, but for a
+`file` record - a path and a person - for each person said to be in a file with no face. Versions before 1.28 refuse a
+file that has one. A path-only decision has no
 portable key: it is counted as left out and stays local until scanning its picture makes it portable. The file holds
 face descriptors and names, so it is private.
 
@@ -664,7 +671,9 @@ than one face, each name has a box to tick, and the section's heading ends in **
 **Name all**, which gives one name to every face with none confirmed; once any are ticked they are **Confirm ticked** and
 **Name ticked**, and act on those alone. The section says **No faces were found here** where the item was
 read and has none, and **Not scanned for faces yet** where the scan has still to read it; it does not show while face
-search is off, for several items, or in Fullscreen. It scrolls below the preview without shrinking it, and a face whose
+search is off, for several items, or in Fullscreen. **Add a person** asks who else is in it, whose face was not found, and keeps the name with
+the file: the people added so are named below the faces, each name leading to everything they are in, with a button that
+takes it off again. It scrolls below the preview without shrinking it, and a face whose
 name alone changed keeps its picture, so naming does not read the video again.
 
 A video opened from Faces ([§9.2](#92-faces)) opens paused at the face's frame, where it opens within ten seconds of

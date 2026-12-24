@@ -3375,7 +3375,14 @@ static void should_keep_the_face_book_in_its_own_database(dd_test* t)
 		edit_faces_single(&book, refs, 1, DF_FACE_ACTION_UNHIDE, 0, NULL);
 		edit_faces_single(&book, refs, 1, DF_FACE_ACTION_ASSIGN, df_face_book_create(&book, df_cs("Alex")), NULL);
 		edit_faces_single(&book, variant, 1, DF_FACE_ACTION_HIDE, 0, NULL);
+		df_book_edit named;
+		df_book_edit_init(&named);
+		DD_EXPECT(t, df_face_book_name_file(&book, intern_combine_path(folder, df_cs("clip.mp4")), df_cs("Zac"), true,
+		                                    &named));
+		df_book_edit_free(&named);
 		DD_EXPECT_OK(t, df_face_book_to_csv(&book, &before, NULL));
+		df_expect_bool_eq(t, true, bytes_contains(dd_string_make(before.p, before.count), df_cs("clip.mp4")),
+		                  "a person named in a file with no face goes with the file's name", __FILE__, __LINE__);
 		df_face_book_free(&book);
 		df_face_database_close(&db);
 	}

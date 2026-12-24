@@ -1201,6 +1201,127 @@ typedef struct df_spelling_count
 	int32_t count;
 } df_spelling_count;
 
+/* ---- People named in a file with no face to show for it ------------------------------------------------------- */
+
+typedef struct df_named_file
+{
+	dd_string path;  /* interned */
+	uint32_t person; /* The book's stable ID, which outlasts the sorting of the overview's people. */
+	uint32_t run;    /* The file's faces, or UINT32_MAX where it has not been read for them. */
+	bool in_file;    /* Its own metadata names them too. Only where run is UINT32_MAX. */
+} df_named_file;
+
+/* Purpose: whether names, a file's own list of the people in it, holds name and nothing the user said contradicts it. */
+static bool names_hold_person(const df_overview* o, dd_string names, dd_string path, dd_string name)
+{
+	const size_t count = names.len > 0 ? txt_str_split_count(names, true, NULL) : 0;
+	df_array parts;
+	df_array_init(&parts, sizeof(dd_string));
+	bool found = false;
+	if (count > 0 && df_array_reserve(&parts, count) == DD_OK)
+	{
+		size_t got = 0;
+		(void)txt_str_split(names, true, NULL, (dd_slice_string){(dd_string*)parts.p, count}, &got);
+		for (size_t i = 0; !found && i < got; i++)
+		{
+			const dd_string raw = txt_str_trim(((const dd_string*)parts.p)[i]);
+			found = txt_icmp(df_roster_canonical_name(o->roster, raw), name) == 0 &&
+			        !df_overview_file_name_contradicted(o, path, raw);
+		}
+	}
+	df_array_free(&parts);
+	return found;
+}
+
+static void count_one_more(df_overview* o, dd_string name)
+{
+	const uint64_t key = df_hash_string_nocase(name);
+	uint64_t at = 0;
+	if (df_hash_get(&o->count_adjustments_by_name, key, &at))
+	{
+		((df_count_adjustment*)df_array_at(&o->count_adjustments, (size_t)at))->delta++;
+		return;
+	}
+	at = (uint64_t)o->count_adjustments.count;
+	df_count_adjustment* ca = (df_count_adjustment*)df_array_push(&o->count_adjustments);
+	ca->name = name;
+	ca->delta = 1;
+	(void)df_hash_put(&o->count_adjustments_by_name, key, at);
+}
+
+static void find_named_files(const df_overview* o, const struct df_face_store* store, const df_picture_marks* pm,
+                             df_faces_regions_fn* regions, void* regions_ctx, df_array* out)
+{
+	for (size_t i = 0; i < pm->marks.count; i++)
+	{
+		const df_face_mark* m = (const df_face_mark*)df_array_at(&pm->marks, i);
+		const df_kept_person* who = df_face_mark_is_name_only(m) ? df_roster_person(o->roster, m->person) : NULL;
+		if (who == NULL)
+		{
+			continue;
+		}
+		df_named_file nf = {.path = pm->path, .person = m->person, .run = UINT32_MAX};
+		if (!df_face_store_find(store, pm->path, &nf.run))
+		{
+			nf.run = UINT32_MAX;
+			df_picture_evidence info;
+			df_picture_evidence_init(&info);
+			regions(regions_ctx, pm->path, &info);
+			nf.in_file = names_hold_person(o, info.names, pm->path, who->name);
+			df_picture_evidence_free(&info);
+		}
+		*(df_named_file*)df_array_push(out) = nf;
+	}
+}
+
+static df_picture_people_entry* people_of_picture(df_overview* o, dd_string path)
+{
+	const uint64_t key = df_item_key(path);
+	uint64_t at = 0;
+	if (df_hash_get(&o->picture_people_by_path, key, &at))
+	{
+		return (df_picture_people_entry*)df_array_at(&o->picture_people, (size_t)at);
+	}
+	at = (uint64_t)o->picture_people.count;
+	df_picture_people_entry* pe = (df_picture_people_entry*)df_array_push(&o->picture_people);
+	pe->path = path;
+	df_array_init(&pe->people, sizeof(df_picture_person));
+	(void)df_hash_put(&o->picture_people_by_path, key, at);
+	return pe;
+}
+
+/* Purpose: puts those people among the ones in their files, as confirmed as a face confirmed. The overview's people are
+   in their final order. */
+static void name_files(df_overview* o, const df_array* named_files)
+{
+	for (size_t i = 0; i < named_files->count; i++)
+	{
+		const df_named_file* nf = (const df_named_file*)df_array_at(named_files, i);
+		uint32_t person = 0;
+		while (person < o->people.count && ((const df_face_person*)df_array_at(&o->people, person))->id != nf->person)
+		{
+			person++;
+		}
+		if (person == o->people.count)
+		{
+			continue;
+		}
+		df_array* people = &people_of_picture(o, nf->path)->people;
+		df_picture_person* pp = NULL;
+		for (size_t j = 0; pp == NULL && j < people->count; j++)
+		{
+			df_picture_person* at = (df_picture_person*)df_array_at(people, j);
+			pp = at->person == person ? at : NULL;
+		}
+		if (pp == NULL)
+		{
+			pp = (df_picture_person*)df_array_push(people);
+			pp->person = person;
+		}
+		pp->confirmed = true;
+	}
+}
+
 df_overview* df_overview_create_for_test(void)
 {
 	df_overview* o = (df_overview*)(void*)df_shared_alloc(sizeof(df_overview), DF_SHARED_FACE_OVERVIEW,
@@ -1848,6 +1969,13 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 		df_picture_evidence_free(&info);
 	}
 
+	df_array named_files; /* df_named_file */
+	df_array_init(&named_files, sizeof(df_named_file));
+	for (size_t i = 0; !cancelled && i < marks.count; i++)
+	{
+		find_named_files(o, store, (const df_picture_marks*)df_array_at(&marks, i), regions, regions_ctx, &named_files);
+	}
+	const size_t named_count = named_files.count;
 	for (size_t i = 0; i < marks.count; i++)
 	{
 		df_picture_marks* pm = (df_picture_marks*)df_array_at(&marks, i);
@@ -2193,6 +2321,7 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 
 	if (cancelled)
 	{
+		df_array_free(&named_files);
 		df_array_free(&like_not_a_face);
 		df_array_free(&taken_on);
 		df_array_free(&file_names);
@@ -2218,8 +2347,26 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 				*(uint32_t*)df_array_push(&pics) = prun;
 			}
 		}
+		uint32_t unread = 0;
+		for (size_t ni = 0; ni < named_count; ni++)
+		{
+			const df_named_file* nf = (const df_named_file*)df_array_at(&named_files, ni);
+			if (nf->person != p->id)
+			{
+				continue;
+			}
+			if (nf->run == UINT32_MAX)
+			{
+				unread++;
+			}
+			else if (!df_hash_get(&pic_set, (uint64_t)nf->run + 1u, NULL))
+			{
+				(void)df_hash_put(&pic_set, (uint64_t)nf->run + 1u, 1u);
+				*(uint32_t*)df_array_push(&pics) = nf->run;
+			}
+		}
 		(void)df_array_sort(&p->confirmed, cmp_member_desc, NULL);
-		p->confirmed_pictures = (uint32_t)pics.count;
+		p->confirmed_pictures = (uint32_t)pics.count + unread;
 
 		for (size_t mi = 0; mi < p->suggested.count; mi++)
 		{
@@ -2232,57 +2379,22 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 			}
 		}
 		(void)df_array_sort(&p->suggested, cmp_member_desc, NULL);
-		p->pictures = (uint32_t)pics.count;
+		p->pictures = (uint32_t)pics.count + unread;
 
 		for (size_t ri = 0; ri < pics.count; ri++)
 		{
 			const uint32_t r = *(const uint32_t*)df_array_at(&pics, ri);
-			bool in_file = false;
-			if (fnames_p[r].len > 0)
+			if (!names_hold_person(o, fnames_p[r], df_face_store_run(store, r)->path, p->name))
 			{
-				const size_t part_count = txt_str_split_count(fnames_p[r], true, NULL);
-				if (part_count > 0)
-				{
-					df_array parts;
-					df_array_init(&parts, sizeof(dd_string));
-					(void)df_array_reserve(&parts, part_count);
-					for (size_t k = 0; k < part_count; k++)
-					{
-						(void)df_array_push(&parts);
-					}
-					size_t got = 0;
-					(void)txt_str_split(fnames_p[r], true, NULL, (dd_slice_string){(dd_string*)parts.p, part_count},
-					                    &got);
-					const dd_string rpath = df_face_store_run(store, r)->path;
-					for (size_t k = 0; k < got; k++)
-					{
-						const dd_string raw = txt_str_trim(((const dd_string*)parts.p)[k]);
-						if (txt_icmp(df_roster_canonical_name(o->roster, raw), p->name) == 0 &&
-						    !df_overview_file_name_contradicted(o, rpath, raw))
-						{
-							in_file = true;
-							break;
-						}
-					}
-					df_array_free(&parts);
-				}
+				count_one_more(o, p->name);
 			}
-			if (!in_file)
+		}
+		for (size_t ni = 0; ni < named_count; ni++)
+		{
+			const df_named_file* nf = (const df_named_file*)df_array_at(&named_files, ni);
+			if (nf->person == p->id && nf->run == UINT32_MAX && !nf->in_file)
 			{
-				const uint64_t nk = df_hash_string_nocase(p->name);
-				uint64_t aidx64 = 0;
-				if (df_hash_get(&o->count_adjustments_by_name, nk, &aidx64))
-				{
-					((df_count_adjustment*)df_array_at(&o->count_adjustments, (size_t)aidx64))->delta++;
-				}
-				else
-				{
-					const size_t aidx = o->count_adjustments.count;
-					df_count_adjustment* ca = (df_count_adjustment*)df_array_push(&o->count_adjustments);
-					ca->name = p->name;
-					ca->delta = 1;
-					(void)df_hash_put(&o->count_adjustments_by_name, nk, (uint64_t)aidx);
-				}
+				count_one_more(o, p->name);
 			}
 		}
 
@@ -2312,21 +2424,7 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 				(void)df_hash_put(&o->members_by_face, (uint64_t)f + 1u, (uint64_t)midx);
 
 				const dd_string rpath = df_face_store_run_of_face(store, f)->path;
-				const uint64_t pk = df_item_key(rpath);
-				uint64_t pidx64 = 0;
-				df_picture_people_entry* pe = NULL;
-				if (df_hash_get(&o->picture_people_by_path, pk, &pidx64))
-				{
-					pe = (df_picture_people_entry*)df_array_at(&o->picture_people, (size_t)pidx64);
-				}
-				else
-				{
-					const size_t pidx = o->picture_people.count;
-					pe = (df_picture_people_entry*)df_array_push(&o->picture_people);
-					pe->path = rpath;
-					df_array_init(&pe->people, sizeof(df_picture_person));
-					(void)df_hash_put(&o->picture_people_by_path, pk, (uint64_t)pidx);
-				}
+				df_picture_people_entry* pe = people_of_picture(o, rpath);
 				if (pe->people.count == 0 || ((const df_picture_person*)df_array_last(&pe->people))->person != p)
 				{
 					df_picture_person* pp = (df_picture_person*)df_array_push(&pe->people);
@@ -2336,6 +2434,8 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 			}
 		}
 	}
+	name_files(o, &named_files);
+	df_array_free(&named_files);
 
 	const uint8_t* lnaf_p = (const uint8_t*)like_not_a_face.p;
 	size_t write_idx = 0;
