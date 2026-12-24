@@ -820,30 +820,50 @@ static uint32_t fill_favorite_chips(df_tag_word_chip* chips)
 	return count;
 }
 
-/* The tags the collection holds most, the recent ones first, leaving out the favourites. UI thread. */
+typedef struct tag_use
+{
+	dd_string tag; /* interned */
+	int32_t files;
+} tag_use;
+
+static int32_t cmp_tag_use(void* ctx, const void* a, const void* b)
+{
+	(void)ctx;
+	const tag_use* const l = (const tag_use*)a;
+	const tag_use* const r = (const tag_use*)b;
+	if (l->files != r->files)
+	{
+		return l->files > r->files ? -1 : 1;
+	}
+	return txt_icmp(l->tag, r->tag);
+}
+
+/* The tags most files have, whole as they were given, leaving out the favourites and any on no file. UI thread. */
 static uint32_t fill_common_chips(const df_view_state* s, const df_tag_word_chip* favs, uint32_t fav_count,
                                   df_tag_word_chip* chips)
 {
-	df_text_word_counts common_counts;
-	df_text_word_counts_init(&common_counts);
 	df_array distinct;
 	df_array_init(&distinct, sizeof(df_prop_text_summary_entry));
 	(void)df_index_state_distinct_tags(s->item_index, &distinct);
+	df_array uses;
+	df_array_init(&uses, sizeof(tag_use));
 	for (size_t j = 0; j < distinct.count; ++j)
 	{
 		const df_prop_text_summary_entry* e = (const df_prop_text_summary_entry*)df_array_at(&distinct, j);
-		(void)df_text_count_ranges(&common_counts, e->text);
+		const int32_t files = (int32_t)df_file_group_histogram_total_items(&e->counts).count;
+		tag_use* use = files > 0 ? (tag_use*)df_array_push(&uses) : NULL;
+		if (use != NULL)
+		{
+			*use = (tag_use){e->text, files};
+		}
 	}
 	df_array_free(&distinct);
-	(void)df_recent_state_count_strings(&s->recent_tags, &common_counts.entries, 1000000, df_string_empty());
+	(void)df_array_sort(&uses, cmp_tag_use, NULL);
 
-	df_array common_top;
-	df_array_init(&common_top, sizeof(dd_string));
-	(void)df_top_strings(&common_counts, DF_TAGS_RECOMMENDED_LIMIT, &common_top);
 	uint32_t count = 0;
-	for (size_t j = 0; j < common_top.count && count < DF_TAGS_MAX_WORDS; ++j)
+	for (size_t j = 0; j < uses.count && count < DF_TAGS_RECOMMENDED_LIMIT; ++j)
 	{
-		dd_string w = *(const dd_string*)df_array_at(&common_top, j);
+		const dd_string w = ((const tag_use*)df_array_at(&uses, j))->tag;
 		bool is_fav = false;
 		for (uint32_t k = 0; k < fav_count; ++k)
 		{
@@ -859,8 +879,7 @@ static uint32_t fill_common_chips(const df_view_state* s, const df_tag_word_chip
 			(void)df_text_copy(dd_slice_of(chip->label, sizeof chip->label), w);
 		}
 	}
-	df_array_free(&common_top);
-	df_text_word_counts_free(&common_counts);
+	df_array_free(&uses);
 	return count;
 }
 
@@ -1412,6 +1431,7 @@ enum
 	TW_ID_AREA,
 	TW_ID_MATCHES,
 	TW_ID_MATCH_BTN,
+	TW_ID_MATCH_HINT,
 	TW_ID_SCROLL,
 	TW_ID_FAV_TITLE,
 	TW_ID_FAV_REPEAT,
@@ -1457,6 +1477,7 @@ typedef struct tw_block
 	char area_undo[DF_TAGS_TEXT_CAP];
 	ui_repeat_state matches;
 	df_tag_word_chip match_chips[TW_MATCHES_MAX];
+	ui_label_state match_hint;
 	ui_label_state help;
 	ui_scroll_state scroll;
 	ui_label_state fav_title;
@@ -1500,7 +1521,7 @@ static const ui_def tw_def[] = {
      .gap = 8,
      .flags = UI_CAPTION,
      .state = offsetof(tw_block, root)},
-	DF_DIALOG_CONTENT(8, 8),
+	DF_DIALOG_CONTENT(9, 8),
 	{.kind = UI_ROW, .children = 2, .gap = 10, .align = UI_ALIGN_START},
 	{.kind = UI_ICON,
      .id = TW_ID_ICON,
@@ -1523,15 +1544,15 @@ static const ui_def tw_def[] = {
 	{.kind = UI_LABEL, .label = DF_T_TAG_ADD_OR_REMOVE_LABEL, .state = offsetof(tw_block, edit_label)},
 	{.kind = UI_EDIT,
      .id = TW_ID_EDIT,
-     .style = UI_EDIT_PATH, /* completions asked for as it is typed */
+     .style = UI_EDIT_PLAIN,
      .flags = UI_FOCUSABLE,
      .state = offsetof(tw_block, edit),
      .buffer = offsetof(tw_block, edit_buf),
      .capacity = sizeof(((tw_block*)0)->edit_buf),
      .extra = offsetof(tw_block, edit_undo),
      .extra_capacity = sizeof(((tw_block*)0)->edit_undo)},
-	/* The same text, once it is too long for one line: UI_EDIT cannot wrap, and UI_TEXT_AREA has no completions, so
-       the row after it offers those. */
+	/* The same text, once it is too long for one line: UI_EDIT cannot wrap. The row after both offers the tags the one
+       being typed may be. */
 	{.kind = UI_TEXT_AREA,
      .id = TW_ID_AREA,
      .max_height = TW_AREA_MAX_HEIGHT,
@@ -1554,9 +1575,17 @@ static const ui_def tw_def[] = {
 	{.kind = UI_BUTTON,
      .id = TW_ID_MATCH_BTN,
      .icon = DF_ICON_ADD,
+     .style = UI_BUTTON_TOGGLE, /* down: the one Enter takes */
+     .flags = UI_FOCUSABLE,
      .state = offsetof(tw_block, match_chips) + offsetof(df_tag_word_chip, btn),
      .buffer = offsetof(tw_block, match_chips) + offsetof(df_tag_word_chip, label),
      .capacity = sizeof(((df_tag_word_chip*)0)->label)},
+	{.kind = UI_LABEL,
+     .id = TW_ID_MATCH_HINT,
+     .label = DF_T_TAGS_SUGGESTED_HINT,
+     .style = UI_TEXT_SMALL,
+     .flags = UI_WRAP | UI_HIDDEN,
+     .state = offsetof(tw_block, match_hint)},
 	{.kind = UI_LABEL, .label = DF_T_HELP_TAG_ADD_REMOVE, .flags = UI_WRAP, .state = offsetof(tw_block, help)},
 	{.kind = UI_SCROLL,
      .id = TW_ID_SCROLL,
@@ -1598,6 +1627,8 @@ static struct
 	df_array vocab;                   /* df_tag_vocab_entry */
 	char last_tags[DF_TAGS_TEXT_CAP]; /* as last accepted, offered again the next time */
 	char before[DF_TAGS_TEXT_CAP];    /* the box's text before the change being heard: Enter in it adds nothing */
+	int32_t match_at;                 /* the offered tag Up and Down chose, or -1 */
+	uint32_t keyboard;                /* the control that has the keyboard */
 	bool tall;                        /* the text is too long for one line: the box is the text area */
 	float width;                      /* the dialog's, in dips */
 	ui_def def[sizeof tw_def / sizeof tw_def[0]];
@@ -1668,13 +1699,24 @@ static float tw_text_width(dd_string text)
 	return (float)size.width;
 }
 
-/* Offers the tags the one at the caret may be, under a box that cannot list them itself. */
+/* Marks the offered tag at `at`, the one Enter takes; -1 marks none. */
+static void tw_mark_match(int32_t at)
+{
+	tw.match_at = at;
+	for (uint32_t i = 0; i < tw.block.matches.count; ++i)
+	{
+		tw.block.match_chips[i].btn.checked = (int32_t)i == at ? 1 : 0;
+	}
+	ui_update(&tw.block.view, TW_ID_MATCHES);
+}
+
+/* Offers the tags the one at the caret may be, under the box. */
 static void tw_show_matches(void)
 {
 	uint32_t count = 0;
 	const dd_string text = df_cs(tw.block.edit_buf);
-	const size_t caret = tw.block.area.line.caret;
-	if (tw.tall && caret <= text.len)
+	const size_t caret = tw_line()->caret;
+	if (caret <= text.len)
 	{
 		size_t start = 0;
 		df_array offers;
@@ -1692,7 +1734,8 @@ static void tw_show_matches(void)
 	}
 	tw.block.matches.count = count;
 	ui_show(&tw.block.view, TW_ID_MATCHES, count > 0);
-	ui_update(&tw.block.view, TW_ID_MATCHES);
+	ui_show(&tw.block.view, TW_ID_MATCH_HINT, count > 0);
+	tw_mark_match(-1);
 }
 
 /* Shows the text in a box of one line, or in one that wraps and grows once it is too long for that, with the caret and
@@ -1786,6 +1829,7 @@ static void tw_take_match(dd_string tag)
 			(void)df_text_append(out, df_cs(" "));
 			const size_t at = df_cs(whole).len;
 			(void)df_text_append(out, (dd_string){text.p + caret, text.len - caret});
+			(void)ui_focus(&tw.block.view, tw_box()); /* first, as the box selects all it holds when a key brings it */
 			tw_set_text(df_cs(whole), at);
 			break;
 		}
@@ -1808,34 +1852,27 @@ static void tw_toggle(dd_string tag, bool positive)
 	(void)ui_focus(&tw.block.view, tw_box());
 }
 
-/* The edit's text with the tag being typed at the caret completed, one row for each tag that may be meant. */
-static void tw_complete(dd_string text, ui_reply* reply)
+/* Up and Down choose among the offered tags, and Up from the first gives them up. */
+static bool tw_step_match(const ui_event* e)
 {
-	size_t caret = tw.block.edit.line.caret;
-	if (caret > text.len)
+	const ui_input* in = &e->in.input;
+	if (e->id != tw_box() || tw.block.matches.count == 0 || in->kind != (uint16_t)UI_IN_KEY_DOWN ||
+	    (in->mods & UI_MOD_MASK) != 0 || (in->key != UI_KEY_DOWN && in->key != UI_KEY_UP))
 	{
-		caret = text.len;
+		return false;
 	}
-	size_t start = 0;
-	df_array offers;
-	df_array_init(&offers, sizeof(dd_string));
-	(void)df_complete_tag_at(text, caret, (df_tag_vocab_view){(const df_tag_vocab_entry*)tw.vocab.p, tw.vocab.count},
-	                         &start, &offers);
-	for (size_t i = 0; i < offers.count; ++i)
-	{
-		char whole[DF_TAGS_TEXT_CAP];
-		const dd_slice_u8 out = dd_slice_of(whole, sizeof whole);
-		(void)df_text_copy(out, (dd_string){text.p, start});
-		(void)df_text_append(out, *(const dd_string*)df_array_at(&offers, i));
-		(void)df_text_append(out, (dd_string){text.p + caret, text.len - caret});
-		const ui_choice c = {.text = df_cs(whole), .item = i + 1};
-		(void)ui_reply_choice(reply, &c);
-	}
-	df_array_free(&offers);
+	const int32_t last = (int32_t)tw.block.matches.count - 1;
+	const int32_t to = tw.match_at + (in->key == UI_KEY_DOWN ? 1 : -1);
+	tw_mark_match(to > last ? last : (to < -1 ? -1 : to));
+	return true;
 }
 
 static void tw_release(void)
 {
+	if (tw.s != NULL)
+	{
+		tw.s->stop_at_end = false;
+	}
 	tw.open = false;
 	tw.s = NULL;
 	df_item_set_free(&tw.items);
@@ -1902,16 +1939,33 @@ static void tw_accept(void)
 	df_array_free(&actions);
 }
 
+static void tw_take_tabbed(dd_view_u8 payload)
+{
+	(void)payload;
+	if (tw.open && tw.keyboard == TW_ID_MATCH_BTN && tw.match_at >= 0 &&
+	    (uint32_t)tw.match_at < tw.block.matches.count)
+	{
+		tw_take_match(df_cs(tw.block.match_chips[tw.match_at].label));
+	}
+}
+
 static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
 {
 	(void)app;
+	(void)reply;
 	switch (e->type)
 	{
 	case UI_EV_CHANGE:
 		if (e->id == tw_box())
 		{
+			const int32_t chosen = tw.match_at;
 			if (tw.tall && tw_typed_enter())
 			{
+				if (chosen >= 0 && (uint32_t)chosen < tw.block.matches.count)
+				{
+					tw_take_match(df_cs(tw.block.match_chips[chosen].label));
+					return UI_DONE;
+				}
 				tw_accept();
 				return UI_DONE;
 			}
@@ -1926,12 +1980,37 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 		/* Not the edit's commit as the keyboard leaves it (via none): only Enter accepts. */
 		if (e->id == tw_box() && e->via != UI_VIA_NONE)
 		{
+			if (tw.match_at >= 0 && (uint32_t)tw.match_at < tw.block.matches.count)
+			{
+				tw_take_match(df_cs(tw.block.match_chips[tw.match_at].label));
+				return UI_DONE;
+			}
 			tw_accept();
 			return UI_DONE;
 		}
 		return UI_DEFAULT;
 
+	case UI_EV_KEY: return tw_step_match(e) ? UI_DONE : UI_DEFAULT;
+
+	case UI_EV_FOCUS:
+	{
+		/* Tab from the box goes to the first tag offered, which is then taken: Tab completes, as in a command line. */
+		const uint32_t from = tw.keyboard;
+		tw.keyboard = e->in.value != 0 ? e->id : 0;
+		if (tw.keyboard == TW_ID_MATCH_BTN && from == tw_box() && tw.block.matches.count > 0)
+		{
+			tw_mark_match(tw.match_at >= 0 ? tw.match_at : 0);
+			(void)df_ui_post(tw_take_tabbed, df_bytes_empty()); /* the keyboard is still on its way there */
+		}
+		return UI_DEFAULT;
+	}
+
 	case UI_EV_TOGGLE:
+		if (e->id == TW_ID_MATCH_BTN && e->item < tw.block.matches.count)
+		{
+			tw_take_match(df_cs(tw.block.match_chips[e->item].label));
+			return UI_DONE;
+		}
 		if (e->id == TW_ID_FAV_BTN && e->item < tw.block.fav_repeat.count)
 		{
 			tw_toggle(df_cs(tw.block.fav_chips[e->item].label), true);
@@ -1949,20 +2028,7 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 		}
 		return UI_DEFAULT;
 
-	case UI_Q_COMPLETIONS:
-		if (e->id == TW_ID_EDIT)
-		{
-			tw_complete(e->in.text, reply);
-			return UI_ANSWERED;
-		}
-		return UI_DEFAULT;
-
 	case UI_EV_PRESS:
-		if (e->id == TW_ID_MATCH_BTN && e->item < tw.block.matches.count)
-		{
-			tw_take_match(df_cs(tw.block.match_chips[e->item].label));
-			return UI_DONE;
-		}
 		if (e->id == TW_ID_ACCEPT)
 		{
 			tw_accept();
@@ -2078,6 +2144,9 @@ void df_tag_window_invoke(df_view_state* s)
 	tw.block.view.name = df_cs("tag_window");
 	tw.s = s;
 	tw.open = true;
+	tw.match_at = -1;
+	tw.keyboard = 0;
+	s->stop_at_end = true;
 	(void)df_format_plural_named(DF_P_TAG_INFO_FMT, df_item_set_first_name(&tw.items),
 	                             (int64_t)df_item_set_count(&tw.items), 0, 0,
 	                             dd_slice_of(tw.block.info_buf, sizeof tw.block.info_buf));

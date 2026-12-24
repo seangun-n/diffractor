@@ -1523,6 +1523,7 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Finds the one moment of each clip that looks most like any moment of the starting clip."),
 	DD_STR("Faces: {0} need a name"),
 	DD_STR("Faces: 1 needs a name"),
+	DD_STR("Tab takes the first one. Down and Up choose another, and Enter takes it."),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3037,6 +3038,7 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("looks_tooltip_best"),
 	DD_STR("faces_count_needs_name_fmt"),
 	DD_STR("faces_one_needs_name"),
+	DD_STR("tags_suggested_hint"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

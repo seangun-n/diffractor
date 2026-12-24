@@ -173,6 +173,7 @@ typedef struct df_faces_actions_state
 	bool nf_preselect;
 	bool nf_offer_next;
 	uint64_t nf_search_gen;
+	uint32_t nf_rows_gen; /* moves each time the rows are bound: typed, or walked with the arrow keys */
 	uint64_t nf_view_gen;
 	char nf_selected_name[DF_NAME_CAP];
 	bool nf_has_selected_name;
@@ -773,6 +774,23 @@ static void nf_clear_rows(void)
 	state.nf_row_count = 0;
 }
 
+static void nf_bind_rows(void)
+{
+	const ui_binding binding = {
+		.fields = df_picker_fields,
+		.field_count = (uint32_t)(sizeof df_picker_fields / sizeof df_picker_fields[0]),
+		.records = state.nf_rows,
+		.count = (uint32_t)state.nf_row_count,
+		.stride = sizeof state.nf_rows[0],
+		.generation = ++state.nf_rows_gen,
+	};
+	const dd_status bind_st = ui_bind(&state.nf_block.view, DF_NF_ID_LIST, binding);
+	if (bind_st != DD_OK)
+	{
+		df_log(df_cs("name face binding"), dd_status_name(bind_st));
+	}
+}
+
 static void nf_update_rows(dd_string query)
 {
 	state.nf_search_gen++;
@@ -930,19 +948,7 @@ static void nf_update_rows(dd_string query)
 
 	df_roster_release(roster);
 
-	const ui_binding binding = {
-		.fields = df_picker_fields,
-		.field_count = (uint32_t)(sizeof df_picker_fields / sizeof df_picker_fields[0]),
-		.records = state.nf_rows,
-		.count = (uint32_t)state.nf_row_count,
-		.stride = sizeof state.nf_rows[0],
-		.generation = (uint32_t)state.nf_search_gen,
-	};
-	const dd_status bind_st = ui_bind(&state.nf_block.view, DF_NF_ID_LIST, binding);
-	if (bind_st != DD_OK)
-	{
-		df_log(df_cs("name face binding"), dd_status_name(bind_st));
-	}
+	nf_bind_rows();
 
 	if (state.nf_overview != NULL && state.nf_overview->store != NULL && state.nf_row_count > 0)
 	{
@@ -969,6 +975,45 @@ static void nf_update_rows(dd_string query)
 			                  (void*)(uintptr_t)state.nf_search_gen, NULL);
 		}
 	}
+}
+
+/* Up, Down and the page keys in the search box move along the names beneath it, leaving what is typed. */
+static bool nf_step(ui_view* view, const ui_event* e)
+{
+	const ui_input* in = &e->in.input;
+	if (e->id != DF_NF_ID_EDIT || state.nf_row_count == 0 || in->kind != (uint16_t)UI_IN_KEY_DOWN ||
+	    (in->mods & UI_MOD_MASK) != 0)
+	{
+		return false;
+	}
+	int64_t delta = 0;
+	switch (in->key)
+	{
+	case UI_KEY_UP: delta = -1; break;
+	case UI_KEY_DOWN: delta = 1; break;
+	case UI_KEY_PAGE_UP: delta = -8; break;
+	case UI_KEY_PAGE_DOWN: delta = 8; break;
+	default: return false;
+	}
+	int64_t at = -1;
+	for (size_t i = 0; i < state.nf_row_count; ++i)
+	{
+		if (state.nf_rows[i].ui_state != 0)
+		{
+			at = (int64_t)i;
+		}
+		state.nf_rows[i].ui_state = 0;
+	}
+	const int64_t last = (int64_t)state.nf_row_count - 1;
+	at = at < 0 ? 0 : at + delta;
+	at = at < 0 ? 0 : (at > last ? last : at);
+	df_picker_row* row = &state.nf_rows[at];
+	row->ui_state = UI_ITEM_SELECTED | UI_ITEM_FOCUSED;
+	state.nf_has_selected_name = true;
+	(void)df_text_copy(dd_slice_of(state.nf_selected_name, sizeof state.nf_selected_name), df_cs(row->edit_text));
+	nf_bind_rows();
+	ui_reveal(view, DF_NF_ID_LIST, row->key);
+	return true;
 }
 
 static void nf_accept(void)
@@ -1024,6 +1069,8 @@ static uint32_t nf_dialog_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 			return UI_DONE;
 		}
 		return UI_DEFAULT;
+
+	case UI_EV_KEY: return nf_step(view, e) ? UI_DONE : UI_DEFAULT;
 
 	case UI_EV_COMMIT:
 		/* Not the edit's commit as the keyboard leaves it (via none): only Enter names the face. */

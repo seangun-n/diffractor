@@ -725,6 +725,7 @@ typedef struct df_view_state
 	df_common_display_state common_display_state;
 
 	bool play_next_on_open;
+	bool stop_at_end; /* the tag window is open over what plays: its end stops there rather than going on */
 	bool search_is_favorite;
 	bool search_is_in_collection;
 

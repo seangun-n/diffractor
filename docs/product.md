@@ -903,10 +903,12 @@ first, then the favourite and recent ones, quoting a tag that holds a space as t
 
 Tag (T) works on the selection in a small window over Items or Fullscreen, not in a view of its own, so a video
 goes on playing in sight while it is tagged. The window has that editor in one line, which grows to several as the
-tags typed need them; choosing a completion fills in the tag and Enter accepts. Under it are tags as buttons that put
+tags typed need them. The tags the one being typed may be stand under the box: Tab takes the first, Down and Up
+choose another for Tab or Enter to take, and Enter with none chosen accepts what is typed. Under them are tags as buttons that put
 a tag into the editor or take it out: the removable ones - every tag the selection has - first, then the common and
-the favourite ones. The window is as tall as they need, up to the main window's height. The tags last accepted are there again the next time, selected, so typing replaces them.
-What it writes goes to the items selected as it opened, although the next may be playing by then. Escape and
+the favourite ones. The common ones are the 20 whole tags on the most files, never one on no file. The window is as tall as they need, up to the main window's height. The tags last accepted are there again the next time, selected, so typing replaces them.
+What it writes goes to the items selected as it opened. A video that ends while the window is open stops there,
+and a slideshow waits. Escape and
 Cancel write nothing. The Tags view reviews a tag renamed or removed everywhere.
 
 **Configure favourite tags** opens with the cursor in the wrapping editor. Enter starts a new line;

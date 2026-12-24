@@ -3793,7 +3793,7 @@ void df_view_state_tick(df_view_state* self, double time_now)
 
 			const bool media_ended = !is_photo && session_ended;
 			const bool photo_ended = is_photo && d->next_photo_tick > slideshow_ticks;
-			const bool held = g_menu_open_for_test && (media_ended || photo_ended);
+			const bool held = (g_menu_open_for_test && (media_ended || photo_ended)) || (self->stop_at_end && photo_ended);
 			const bool is_media_end = !held && media_ended && !d->media_end_handled;
 			if (!held)
 			{
@@ -3837,6 +3837,13 @@ void df_view_state_tick(df_view_state* self, double time_now)
 				t.can_next = display_item != NULL && mode_can_play && !df_item_set_is_empty(&self->display_items);
 				t.repeat = df_setting()->repeat;
 				t.auto_advance = df_setting()->auto_advance;
+
+				if (self->stop_at_end)
+				{
+					/* Its tags are being typed: the one after would take its place under them. */
+					t.can_next = false;
+					t.repeat = DF_REPEAT_NONE;
+				}
 
 				const df_item* next = NULL;
 				if (t.can_next && t.repeat != DF_REPEAT_ONE && (is_slideshow || df_setting()->auto_advance))

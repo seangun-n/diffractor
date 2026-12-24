@@ -8865,6 +8865,71 @@ static void should_show_buttons_on_the_suggested_face_pointed_at(dd_test* t)
 	item_faces_end(t, &f);
 }
 
+// docs/faces.md#95-naming-a-face: Up and Down in the search box choose among the names under it, and Enter gives the
+// one chosen.
+static void should_choose_a_name_with_the_arrow_keys(dd_test* t)
+{
+	item_faces_test f;
+	if (!item_faces_begin(t, &f))
+	{
+		return;
+	}
+	dlg_test_window dw;
+	if (dlg_window_open_with_tables(t, &dw, df_ui_app()))
+	{
+		df_view_state* s = &f.p->fx->state;
+		df_face_search* fs = f.p->fx->index.faces;
+		df_face_search_configure(fs, true, true, true);
+		(void)df_face_book_create(&fs->book, df_cs("Annabel Reed"));
+		(void)df_face_book_create(&fs->book, df_cs("Annette Stone"));
+		df_name_picture_face(s, 2, DF_PICTURE_NAMING_ANYONE, false, NULL, NULL);
+		DD_EXPECT(t, df_dialog_is_open());
+		dlg_type(dw.w, "ann");
+		const ui_snapshot* snap = NULL;
+		dd_string names[2] = {{NULL, 0}, {NULL, 0}};
+		dd_pack pack = {.alloc = t->alloc};
+		if (DD_EXPECT_OK(t, ui_window_snapshot(dw.w, &pack, &snap)))
+		{
+			const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
+			for (size_t i = 0, n = 0; i < nodes.len && n < 2; ++i)
+			{
+				const dd_string name = ui_snapshot_string(snap, nodes.p[i].name);
+				if (name.len > 5 && memcmp(name.p, "Ann", 3) == 0)
+				{
+					names[n++] = df_intern(name);
+				}
+			}
+			dd_block_free(&snap->block, t->alloc);
+		}
+		DD_EXPECT(t, names[1].len > 0 && !dd_string_eq(names[0], names[1]));
+		dlg_key(dw.w, UI_KEY_DOWN);
+		dlg_key(dw.w, UI_KEY_UP);
+		dlg_key(dw.w, UI_KEY_DOWN);
+		dlg_key(dw.w, UI_KEY_DOWN); /* on to New person: ann */
+		dlg_key(dw.w, UI_KEY_UP);
+		dlg_key(dw.w, UI_KEY_ENTER);
+		(void)df_async_drain(1024);
+		df_expect_bool_eq(t, false, df_dialog_is_open(), "Enter names the face", __FILE__, __LINE__);
+		const df_roster* people = df_face_book_people(&fs->book);
+		const df_kept_person* second = df_roster_named(people, names[1]);
+		df_expect_bool_eq(t, true, second != NULL && df_roster_named(people, df_cs("ann")) == NULL,
+		                  "and makes nobody of what was typed", __FILE__, __LINE__);
+		df_array marks;
+		df_array_init(&marks, sizeof(df_face_mark));
+		(void)df_face_book_marks(&fs->book, df_intern(df_cs("c:\\itemfaces0.jpg")), &marks);
+		bool given = false;
+		for (size_t i = 0; second != NULL && i < marks.count; ++i)
+		{
+			given = given || ((const df_face_mark*)df_array_at(&marks, i))->person == second->id;
+		}
+		df_expect_bool_eq(t, true, given, "but gives the name the arrows chose", __FILE__, __LINE__);
+		df_array_free(&marks);
+		df_roster_release(people);
+		dlg_window_close(t, &dw);
+	}
+	item_faces_end(t, &f);
+}
+
 // One press confirms every suggestion below an item.
 static void should_confirm_every_suggestion_below_an_item(dd_test* t)
 {
@@ -9019,6 +9084,18 @@ static void should_complete_and_remember_tags_in_the_tag_window(dd_test* t)
 	                  __FILE__, __LINE__);
 	df_expect_bool_eq(t, true, file_has_tag(tt.root, "second.mp4", "holiday"), "only the tag it names", __FILE__,
 	                  __LINE__);
+
+	/* Tab alone takes the first tag offered and stays in the box; with none offered it moves on as ever. */
+	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	dlg_type(tt.dw.w, "suns");
+	dlg_key(tt.dw.w, UI_KEY_TAB);
+	(void)df_async_drain(1024);
+	dlg_type(tt.dw.w, "late");
+	dlg_key(tt.dw.w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
+	df_expect_bool_eq(t, true, !df_dialog_is_open() && file_has_tag(tt.root, "second.mp4", "late") &&
+	                      !file_has_tag(tt.root, "second.mp4", "suns"),
+	                  "Tab completes, and typing goes on after it", __FILE__, __LINE__);
 	tag_window_test_end(t, &tt);
 }
 
@@ -9047,6 +9124,94 @@ static ld_rect dialog_node(dd_test* t, ui_window* w, uint32_t role, dd_string na
 	return found;
 }
 
+/* As dialog_node, of any role, and the last of the name. */
+static ld_rect dialog_node_named_last(dd_test* t, ui_window* w, dd_string name)
+{
+	ld_rect found = {0, 0, 0, 0};
+	const ui_view* const dialog = df_dialog_current();
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* snap = NULL;
+	if (DD_EXPECT(t, dialog != NULL) && DD_EXPECT_OK(t, ui_window_snapshot(w, &pack, &snap)))
+	{
+		const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
+		for (size_t i = 0; i < nodes.len; ++i)
+		{
+			const ui_snapshot_node* n = &nodes.p[i];
+			if (n->view == dialog->index && n->height > 0 && dd_string_eq(ui_snapshot_string(snap, n->name), name))
+			{
+				found = (ld_rect){n->x, n->y, n->x + n->width, n->y + n->height};
+			}
+		}
+		dd_block_free(&snap->block, t->alloc);
+	}
+	return found;
+}
+
+/* Has the index hold the folder as part of the collection, and its tags counted. */
+static void sum_the_collection(dd_test* t, tag_window_test* tt)
+{
+	df_index_roots roots;
+	df_index_roots_init(&roots);
+	const dd_string folder = df_intern(tt->root);
+	DD_EXPECT_OK(t, df_array_append(&roots.folders, dd_view_of(&folder, sizeof folder)));
+	df_index_state_index_roots(&tt->fx->index, &roots, dd_view_string_make(NULL, 0));
+	df_index_state_index_folders(&tt->fx->index, &df_test_cancel, df_test_cancel_gen, true);
+	df_index_roots_free(&roots);
+	(void)df_async_drain(1024);
+	df_index_state_update_summary(&tt->fx->index, 0);
+}
+
+static void never_wake(void* ctx)
+{
+	(void)ctx;
+}
+
+// A clip that ends while its tags are being typed stops there: the next does not take its place under the window.
+static void should_stop_at_the_end_of_a_clip_while_it_is_tagged(dd_test* t)
+{
+	const bool auto_advance = df_setting()->auto_advance;
+	const df_repeat_mode repeat = df_setting()->repeat;
+	for (int32_t tagging = 0; tagging <= 1; ++tagging)
+	{
+		tag_window_test tt;
+		if (!tag_window_test_begin(t, &tt, tagging != 0 ? "tag-end" : "no-tag-end"))
+		{
+			break;
+		}
+		df_view_state* s = &tt.fx->state;
+		df_setting()->auto_advance = true;
+		df_setting()->repeat = DF_REPEAT_NONE;
+		const uint64_t first = s->focus_key;
+		if (tagging != 0)
+		{
+			(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+		}
+		double now = df_av_now();
+		df_view_state_tick(s, now + 0.1);
+		df_av_session_seek(tt.session, df_av_session_end_time(tt.session) - 0.5, false, false);
+		for (int32_t step = 0; step < 300 && s->focus_key == first && df_av_session_is_playing(tt.session); ++step)
+		{
+			df_av_session_process_io(tt.session, never_wake, NULL, never_wake, NULL);
+			(void)df_av_session_process_video(tt.session, never_wake, NULL, INT32_MAX);
+			now += 0.02;
+			(void)df_av_session_update_for_present(tt.session, now, NULL);
+			df_view_state_tick(s, now);
+		}
+		df_expect_bool_eq(t, tagging != 0, s->focus_key == first,
+		                  tagging != 0 ? "the clip being tagged stays" : "without the window the next plays", __FILE__,
+		                  __LINE__);
+		df_expect_bool_eq(t, tagging != 0, df_dialog_is_open(), "with its window", __FILE__, __LINE__);
+		if (tagging != 0)
+		{
+			dlg_key(tt.dw.w, UI_KEY_ESCAPE);
+			DD_EXPECT(t, !s->stop_at_end);
+		}
+		tag_window_test_end(t, &tt);
+	}
+	df_setting()->auto_advance = auto_advance;
+	df_setting()->repeat = repeat;
+}
+
 // What can be taken off comes first in the tag window, and a list with nothing in it takes no room. The box grows as the
 // tags typed no longer fit one line: the tags are completed from a row beneath it, and Enter still accepts them.
 static void should_grow_the_tag_box_and_list_removable_tags_first(dd_test* t)
@@ -9058,19 +9223,25 @@ static void should_grow_the_tag_box_and_list_removable_tags_first(dd_test* t)
 	}
 	df_view_state* s = &tt.fx->state;
 	df_recent_state_add(&s->recent_tags, df_cs("holiday"));
+	df_recent_state_add(&s->recent_tags, df_cs("on nothing"));
 	ui_window* w = tt.dw.w;
 	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
 	df_expect_i32_eq(t, 0, dialog_node(t, w, UI_ROLE_TEXT, df_tt(DF_T_TAGS_REMOVE_LABEL)).bottom,
 	                 "nothing to take off, so no heading", __FILE__, __LINE__);
-	dlg_type(w, "sunset");
+	dlg_type(w, "sunset \"beach day\"");
 	dlg_key(w, UI_KEY_ENTER);
 	(void)df_async_drain(1024);
+	sum_the_collection(t, &tt);
 
 	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	const ld_rect whole = dialog_node_named_last(t, w, df_cs("beach day"));
 	const ld_rect removable = dialog_node(t, w, UI_ROLE_TEXT, df_tt(DF_T_TAGS_REMOVE_LABEL));
 	const ld_rect common = dialog_node(t, w, UI_ROLE_TEXT, df_tt(DF_T_TAGS_COMMON_LABEL));
 	df_expect_bool_eq(t, true, removable.bottom > 0 && common.bottom > removable.bottom, "removable tags come first",
 	                  __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, whole.top > common.top, "a common tag of two words is whole", __FILE__, __LINE__);
+	df_expect_i32_eq(t, 0, dialog_node_named_last(t, w, df_cs("beach")).bottom + dialog_node_named_last(t, w, df_cs("on nothing")).bottom,
+	                 "and neither its words nor a tag on no file is offered", __FILE__, __LINE__);
 	const ld_rect one = dialog_node(t, w, UI_ROLE_EDIT, df_string_empty());
 	dlg_type(w, "a1 ");
 	char typed[16];
@@ -9083,10 +9254,10 @@ static void should_grow_the_tag_box_and_list_removable_tags_first(dd_test* t)
 	df_expect_bool_eq(t, true, 2 * (many.bottom - many.top) > 3 * (one.bottom - one.top), "the box grows", __FILE__,
 	                  __LINE__);
 	dlg_type(w, "hol");
-	const ld_rect offer = dialog_node(t, w, UI_ROLE_BUTTON, df_cs("holiday"));
+	const ld_rect offer = dialog_node_named_last(t, w, df_cs("holiday"));
 	df_expect_bool_eq(t, true, offer.bottom > many.bottom, "a tag it may be is offered beneath", __FILE__, __LINE__);
 	dlg_key(w, UI_KEY_TAB);
-	dlg_key(w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
 	df_expect_bool_eq(t, true, df_dialog_is_open(), "taking it does not accept", __FILE__, __LINE__);
 	dlg_type(w, "last");
 	dlg_key(w, UI_KEY_ENTER);
@@ -10250,10 +10421,12 @@ static const dd_test_case view_2_cases[] = {
 	{"Should name several faces of the shown item at once", should_name_several_faces_of_the_shown_item_at_once},
 	{"Should show buttons on the suggested face pointed at", should_show_buttons_on_the_suggested_face_pointed_at},
 	{"Should confirm every suggestion below an item", should_confirm_every_suggestion_below_an_item},
+	{"Should choose a name with the arrow keys", should_choose_a_name_with_the_arrow_keys},
 	{"Should size the tiles as the size slider moves", should_size_the_tiles_as_the_size_slider_moves},
 	{"Should leave a video untagged when the tag window is cancelled",
      should_leave_a_video_untagged_when_the_tag_window_is_cancelled},
 	{"Should grow the tag box and list removable tags first", should_grow_the_tag_box_and_list_removable_tags_first},
+	{"Should stop at the end of a clip while it is tagged", should_stop_at_the_end_of_a_clip_while_it_is_tagged},
 	{"Should complete and remember tags in the tag window", should_complete_and_remember_tags_in_the_tag_window},
 	{"Should answer Escape as a dialog's Cancel", should_answer_escape_as_a_dialog_s_cancel},
 	{"Should close Photo Edit only after a confirmed copy", should_close_photo_edit_only_after_a_confirmed_copy},
