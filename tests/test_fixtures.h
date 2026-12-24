@@ -131,6 +131,16 @@ bool df_test_fixture_browse(df_test_fixture* fx, dd_string folder);
 
 /* ---- In-memory media fixtures -------------------------------------------------------------------------------- */
 
+/* One second of a made-up video: its left and right halves, each 0xRRGGBB. */
+typedef struct df_test_scene
+{
+	uint32_t left;
+	uint32_t right;
+} df_test_scene;
+
+/* An uncompressed video of the scenes in turn, a second each, every frame of it a key frame. */
+dd_status df_make_test_clip(const df_test_scene* scenes, size_t count, df_array* out_bytes);
+
 dd_status df_make_test_tracker_module(int32_t speed, df_array* out_bytes);
 dd_status df_make_test_sid_tune(df_array* out_bytes);
 dd_status df_make_test_sid_tune_playing(dd_view_u8 play, df_array* out_bytes);

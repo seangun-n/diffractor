@@ -3100,8 +3100,9 @@ void df_view_state_open_av_session(const df_view_state* self, struct df_display_
 		ctx->display = d;
 		ctx->player = self->player;
 		ctx->generation = generation;
-		df_av_player_open(self->player, item, auto_play && !has_start_at, video_track, audio_track, df_av_can_use_hw(),
-		                  resume, open_av_session_cb, ctx, file, rendered_stream, &subtitles, has_start_at, start_at);
+		df_av_player_open(self->player, item, auto_play && !(has_start_at && self->has_opened_face), video_track,
+		                  audio_track, df_av_can_use_hw(), resume, open_av_session_cb, ctx, file, rendered_stream,
+		                  &subtitles, has_start_at, start_at);
 	}
 	df_array_free(&subtitles.sidecars);
 }

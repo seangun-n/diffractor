@@ -35,6 +35,7 @@ extern const dd_test_suite df_test_av_2_suite;
 extern const dd_test_suite df_test_movie_suite;
 extern const dd_test_suite df_test_faces_suite;
 extern const dd_test_suite df_test_faces_2_suite;
+extern const dd_test_suite df_test_looks_suite;
 extern const dd_test_suite df_test_metadata_suite;
 extern const dd_test_suite df_test_render_suite;
 extern const dd_test_suite df_test_media_edit_suite;

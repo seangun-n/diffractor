@@ -804,6 +804,9 @@ every relation it never chooses which file to keep.
 Copy identity is [collections](collections.md#7-redundancy-one-relation-three-questions)' relation, shared with
 duplicate search and Presence. Related results never become targets automatically.
 
+**Find similar looks**, on a video's menu, lists the collection's videos whose light and color are like it, closest
+first ([looks](looks.md)).
+
 ## Metadata, Editing, And Files
 
 Metadata persists in media or sidecars; the index is a cache. [Metadata](metadata.md) owns format and

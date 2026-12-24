@@ -21,6 +21,7 @@
 #include "model_db.h"
 #include "model_faces_book.h"
 #include "model_faces_search.h"
+#include "model_looks.h"
 #include "model_played.h"
 #include "model_property.h"
 #include "platform_media_shell.h"
@@ -651,6 +652,7 @@ static void restamp_face_record(df_index_state* self, dd_string path, const df_p
 
 	df_face_search_restamp(self->faces, path, pending->from, to, pending->orientation_from, pending->orientation_to);
 	df_face_book_turned(&self->faces->book, path, pending->orientation_from, pending->orientation_to);
+	df_looks_restamp(self->looks, path, pending->from, to);
 }
 
 static void spend_face_restamps(df_index_state* self, const df_index_folder* folder, dd_view_string paths)

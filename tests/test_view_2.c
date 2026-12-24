@@ -48,6 +48,7 @@
 #include "model_faces_book.h"
 #include "model_faces_groups.h"
 #include "model_faces_search.h"
+#include "model_db.h"
 #include "model_index.h"
 #include "model_items.h"
 #include "model_locations.h"
@@ -3079,10 +3080,10 @@ static void should_step_through_what_the_strip_offers(dd_test* t)
 	(void)df_test_fixture_browse(fx, df_string_empty());
 	df_view_state* s = &fx->state;
 
-	df_item files[64];
+	df_item files[56];
 	size_t file_count = 0;
 	const size_t total = df_listing_count(&s->listing);
-	for (size_t i = 0; i < total && file_count < 64; ++i)
+	for (size_t i = 0; i < total && file_count < 56; ++i)
 	{
 		const df_item* it = df_listing_at_order(&s->listing, i);
 		if (it != NULL && !df_item_is_folder(it))
@@ -8334,6 +8335,152 @@ static void should_show_every_tag_as_text_to_copy(dd_test* t)
 	tile_paint_close(t, p);
 }
 
+/* Two seconds, each of one color, as a clip in folder. */
+static void write_test_clip(dd_test* t, dd_string folder, const char* name, uint32_t first, uint32_t second)
+{
+	const df_test_scene scenes[] = {{first, first}, {second, second}};
+	df_array bytes;
+	df_array_init(&bytes, sizeof(uint8_t));
+	uint8_t buf[DF_PATH_CAP];
+	DD_EXPECT_OK(t, df_make_test_clip(scenes, 2, &bytes));
+	DD_EXPECT(t, df_test_write_file(df_path_combine(folder, df_cs(name), dd_slice_of(buf, sizeof buf)),
+	                                df_array_bytes(&bytes)));
+	df_array_free(&bytes);
+}
+
+/* Lets the queues answer, with the model's ticks between, and shows what came of it. */
+static void looks_settle(tile_paint_fixture* p, uint64_t* now)
+{
+	df_view_state* s = &p->fx->state;
+	for (int i = 0; i < 6; ++i)
+	{
+		(void)df_async_drain(1024);
+		*now += 2000;
+		df_view_state_looks_tick(s, *now);
+	}
+	df_view_state_update_item_groups(s);
+	df_view_state_update_selection(s);
+	df_view_items_ops.items_changed(s, true);
+	df_view_items_tick(s, (double)*now / 1000.0);
+	ui_frame frame = {0};
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+}
+
+/* Presses the control called name of role in the window; false where it does not show. */
+static bool press_named(dd_test* t, tile_paint_fixture* p, uint32_t role, dd_string name)
+{
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	ui_frame frame = {0};
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	if (!DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		return false;
+	}
+	const ui_snapshot_node* node = sidebar_named_node(shown, role, name);
+	const bool found = node != NULL;
+	if (found)
+	{
+		left_click(p->w, node, 1);
+	}
+	dd_block_free(&shown->block, t->alloc);
+	return found;
+}
+
+static bool shows_text(dd_test* t, tile_paint_fixture* p, dd_string text)
+{
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	if (!DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		return false;
+	}
+	const bool found = sidebar_named_node(shown, UI_ROLE_TEXT, text) != NULL ||
+	                   sidebar_named_node(shown, UI_ROLE_HEADING, text) != NULL;
+	dd_block_free(&shown->block, t->alloc);
+	return found;
+}
+
+// The strip above the matches: each of its controls, pressed as a person presses them, changes the list, and it goes
+// with the search.
+static void should_find_similar_looks_by_the_strips_controls(dd_test* t)
+{
+	tile_paint_fixture* p = tile_paint_open(t, "looks");
+	if (p == NULL)
+	{
+		return;
+	}
+	const df_settings_looks saved = df_setting()->looks;
+	df_setting()->looks = (df_settings_looks){0};
+	df_database db; /* not open: nothing is kept of what is read */
+	df_database_init(&db, &p->fx->index);
+	df_database_serve(&db);
+	df_async_set_test_database(&db);
+	uint8_t root_buf[DF_PATH_CAP];
+	const dd_string root = df_test_temps_next_folder(df_cs("looks-strip"), dd_slice_of(root_buf, sizeof root_buf));
+	(void)sys_dir_create_chain(root, NULL);
+	write_test_clip(t, root, "start.avi", 0x406080, 0x406080);
+	write_test_clip(t, root, "brighter.avi", 0x90b0d0, 0x90b0d0);
+	write_test_clip(t, root, "moment.avi", 0xe0c040, 0x406080);
+
+	df_view_state* s = &p->fx->state;
+	df_index_state* index = &p->fx->index;
+	df_index_roots roots;
+	df_index_roots_init(&roots);
+	index_roots_add_folder(&roots, root);
+	df_index_state_index_roots(index, &roots, (dd_view_string){NULL, 0});
+	df_index_roots_free(&roots);
+	df_index_state_cache_load_complete(index);
+	df_index_state_index_folders(index, &df_test_cancel, df_test_cancel_gen, true);
+	df_index_state_scan_uncached(index, &df_test_cancel, df_test_cancel_gen);
+	(void)df_async_drain(1024);
+
+	uint64_t now = 10000;
+	(void)df_test_fixture_browse(p->fx, root);
+	looks_settle(p, &now);
+	DD_EXPECT(t, !shows_text(t, p, df_tt(DF_T_LOOKS_TITLE)));
+	df_view_state_select_by_name(s, df_cs("start.avi"), false);
+	df_view_state_update_selection(s);
+	df_view_state_open_looks(s, df_item_set_at(&s->selected, 0));
+	looks_settle(p, &now);
+	df_expect_u64_eq(t, 2, s->listing.items.count, "the start and the clip with its moment", __FILE__, __LINE__);
+	DD_EXPECT(t, shows_text(t, p, df_tt(DF_T_LOOKS_TITLE)));
+	DD_EXPECT(t, shows_text(t, p, df_cs("1 match")));
+
+	/* Brightness off lets in the clip that differs by nothing else. */
+	DD_EXPECT(t, press_named(t, p, UI_ROLE_CHECK_BOX, df_tt(DF_T_LOOKS_BRIGHTNESS)));
+	looks_settle(p, &now);
+	df_expect_u64_eq(t, 3, s->listing.items.count, "brightness off", __FILE__, __LINE__);
+	DD_EXPECT(t, shows_text(t, p, df_cs("2 matches")));
+	DD_EXPECT(t, press_named(t, p, UI_ROLE_CHECK_BOX, df_tt(DF_T_LOOKS_BRIGHTNESS)));
+	looks_settle(p, &now);
+
+	DD_EXPECT(t, press_named(t, p, UI_ROLE_RADIO, df_tt(DF_T_LOOKS_WHOLE_CLIP)));
+	looks_settle(p, &now);
+	df_expect_u64_eq(t, 1, s->listing.items.count, "no whole clip is alike", __FILE__, __LINE__);
+	DD_EXPECT(t, shows_text(t, p, df_tt(DF_T_LOOKS_NONE)));
+	DD_EXPECT(t, press_named(t, p, UI_ROLE_RADIO, df_tt(DF_T_LOOKS_BEST_MOMENT)));
+	looks_settle(p, &now);
+	df_expect_u64_eq(t, 2, s->listing.items.count, "the best moment again", __FILE__, __LINE__);
+
+	DD_EXPECT(t, press_named(t, p, UI_ROLE_RADIO, df_tt(DF_T_LOOKS_BEGINNING)));
+	DD_EXPECT(t, df_setting()->looks.start_at_beginning);
+	DD_EXPECT(t, press_named(t, p, UI_ROLE_RADIO, df_tt(DF_T_LOOKS_MATCHING_MOMENT)));
+	DD_EXPECT(t, !df_setting()->looks.start_at_beginning);
+
+	/* The match's tile paints the frame that matched. */
+	const tile_paint_images images = tile_paint_until(p, 2);
+	DD_EXPECT(t, images.count >= 1);
+
+	df_view_state_browse_back(s);
+	looks_settle(p, &now);
+	df_expect_u64_eq(t, 3, s->listing.items.count, "the folder again", __FILE__, __LINE__);
+	DD_EXPECT(t, !shows_text(t, p, df_tt(DF_T_LOOKS_TITLE)));
+	df_setting()->looks = saved;
+	tile_paint_close(t, p);
+	df_async_set_test_database(NULL);
+}
+
 static void no_face_regions(void* ctx, dd_string path, df_picture_evidence* out)
 {
 	(void)ctx;
@@ -9665,6 +9812,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should leave the view to full screen when a video is opened",
      should_leave_the_view_to_full_screen_when_a_video_is_opened},
 	{"Should show every tag as text to copy", should_show_every_tag_as_text_to_copy},
+	{"Should find similar looks by the strip's controls", should_find_similar_looks_by_the_strips_controls},
 	{"Should list the faces of the shown item", should_list_the_faces_of_the_shown_item},
 	{"Should size the tiles as the size slider moves", should_size_the_tiles_as_the_size_slider_moves},
 	{"Should leave a video untagged when the tag window is cancelled",

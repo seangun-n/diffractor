@@ -620,6 +620,95 @@ bool df_test_fixture_browse(df_test_fixture* fx, dd_string folder)
 
 /* ---- In-memory media fixtures -------------------------------------------------------------------------------- */
 
+static void put_tag(df_array* out, const char* tag)
+{
+	(void)df_array_append(out, dd_view_u8_make((const uint8_t*)tag, 4));
+}
+
+static void put_u32(df_array* out, uint32_t v)
+{
+	const uint8_t b[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)};
+	(void)df_array_append(out, dd_view_u8_make(b, sizeof b));
+}
+
+dd_status df_make_test_clip(const df_test_scene* scenes, size_t count, df_array* out_bytes)
+{
+	enum
+	{
+		WIDTH = 64,
+		HEIGHT = 48,
+		RATE = 4,
+		FRAME_BYTES = WIDTH * HEIGHT * 3
+	};
+	const uint32_t frames = (uint32_t)count * RATE;
+	const uint32_t movi = 4 + frames * (8 + FRAME_BYTES);
+	const uint32_t headers = 4 + (8 + 56) + (8 + 4 + (8 + 56) + (8 + 40));
+	df_array_clear(out_bytes);
+	const dd_status s = df_array_reserve(out_bytes, 1024 + (size_t)movi + (size_t)frames * 16);
+	if (s != DD_OK)
+	{
+		return s;
+	}
+	put_tag(out_bytes, "RIFF");
+	put_u32(out_bytes, 4 + 8 + headers + 8 + movi + 8 + frames * 16);
+	put_tag(out_bytes, "AVI ");
+	put_tag(out_bytes, "LIST");
+	put_u32(out_bytes, headers);
+	put_tag(out_bytes, "hdrl");
+	put_tag(out_bytes, "avih");
+	put_u32(out_bytes, 56);
+	const uint32_t main_header[14] = {1000000 / RATE, FRAME_BYTES * RATE, 0, 0x10, frames, 0, 1, FRAME_BYTES, WIDTH,
+	                                  HEIGHT};
+	for (size_t i = 0; i < 14; ++i)
+	{
+		put_u32(out_bytes, main_header[i]);
+	}
+	put_tag(out_bytes, "LIST");
+	put_u32(out_bytes, 4 + (8 + 56) + (8 + 40));
+	put_tag(out_bytes, "strl");
+	put_tag(out_bytes, "strh");
+	put_u32(out_bytes, 56);
+	put_tag(out_bytes, "vids");
+	const uint32_t stream_header[13] =
+		{0, 0, 0, 0, 1, RATE, 0, frames, FRAME_BYTES, 0xffffffffu, 0, 0, WIDTH | (HEIGHT << 16)};
+	for (size_t i = 0; i < 13; ++i)
+	{
+		put_u32(out_bytes, stream_header[i]);
+	}
+	put_tag(out_bytes, "strf");
+	put_u32(out_bytes, 40);
+	const uint32_t bitmap_header[10] = {40, WIDTH, HEIGHT, 1u | (24u << 16), 0, FRAME_BYTES};
+	for (size_t i = 0; i < 10; ++i)
+	{
+		put_u32(out_bytes, bitmap_header[i]);
+	}
+	put_tag(out_bytes, "LIST");
+	put_u32(out_bytes, movi);
+	put_tag(out_bytes, "movi");
+	for (uint32_t f = 0; f < frames; ++f)
+	{
+		const df_test_scene* scene = &scenes[f / RATE];
+		put_tag(out_bytes, "00db");
+		put_u32(out_bytes, FRAME_BYTES);
+		for (uint32_t i = 0; i < WIDTH * HEIGHT; ++i)
+		{
+			const uint32_t c = i % WIDTH < WIDTH / 2 ? scene->left : scene->right;
+			const uint8_t bgr[3] = {(uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16)};
+			(void)df_array_append(out_bytes, dd_view_u8_make(bgr, sizeof bgr));
+		}
+	}
+	put_tag(out_bytes, "idx1");
+	put_u32(out_bytes, frames * 16);
+	for (uint32_t f = 0; f < frames; ++f)
+	{
+		put_tag(out_bytes, "00db");
+		put_u32(out_bytes, 0x10);
+		put_u32(out_bytes, 4 + f * (8 + FRAME_BYTES));
+		put_u32(out_bytes, FRAME_BYTES);
+	}
+	return DD_OK;
+}
+
 dd_status df_make_test_tracker_module(int32_t speed, df_array* out_bytes)
 {
 	const size_t total = 1084 + 1024 + 64;

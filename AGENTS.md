@@ -88,7 +88,7 @@ A green sibling build does not validate its pin; change each library in its own 
 | Read | When |
 | --- | --- |
 | [Design](docs/design.md), [product](docs/product.md) | Model, index, thumbnails, threads, views, navigation and command behavior |
-| [Collections](docs/collections.md), [locations](docs/locations.md), [faces](docs/faces.md) | Roots, duplicates, visits/maps, face book and face vectors |
+| [Collections](docs/collections.md), [locations](docs/locations.md), [faces](docs/faces.md), [similar looks](docs/looks.md) | Roots, duplicates, visits/maps, face book and face vectors, light and color |
 | [Zoom](docs/zoom.md), [selection controls](docs/selection-controls.md), [rendering](docs/rendering.md) | Pan/navigator, selection panel, colour, HDR, subtitles and device loss |
 | [File I/O](docs/file-io.md), [metadata](docs/metadata.md), [Movie](docs/movie.md) | Sidecars, rollback, tag mapping, edits and movie output |
 | [Agent mode](docs/mcp.md), [crash reports](docs/crash.md) | MCP, `-tool:`, screenshots, recording, diagnostics and dumps |

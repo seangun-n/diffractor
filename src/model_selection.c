@@ -38,6 +38,7 @@
 #include "model_internal.h"
 #include "model_location.h"
 #include "model_property.h"
+#include "model_looks.h"
 #include "model_related.h"
 #include "model_search.h"
 #include "model_tags.h"
@@ -3604,8 +3605,18 @@ void df_view_state_load_display_state(df_view_state* self)
 						self->has_pending_media_start = false;
 					}
 
+					/* docs/looks.md#playing: a match starts where the user chose, never where it was last left. */
+					const bool is_look = display_item->look != DF_ITEM_LOOK_NONE;
+					if (!has_start_at && display_item->look == DF_ITEM_LOOK_MOMENT &&
+					    !df_setting()->looks.start_at_beginning)
+					{
+						has_start_at = true;
+						start_at = (double)display_item->look_ms / 1000.0;
+					}
+
 					df_view_state_open_av_session(self, new_display, display_item, auto_play, -1, -1,
-					                              df_setting()->last_played_pos, NULL, has_start_at, start_at);
+					                              !is_look && df_setting()->last_played_pos, NULL, has_start_at,
+					                              start_at);
 				}
 				df_display_state_scan_media_info(new_display, self);
 
@@ -5743,4 +5754,134 @@ void df_draw_pin_badge(draw_recorder* dc, ld_rect logical_bounds, float alpha)
 	}
 	const draw_color c = draw_color_with_alpha(draw_color_from_color32(DF_COLOR_FOR_ACTION), alpha);
 	draw_list_fill_rect(dc, logical_bounds, c);
+}
+
+/* ---- Similar looks (docs/looks.md) --------------------------------------------------------------------------- */
+
+static df_looks* looks_of(const df_view_state* self)
+{
+	return self->item_index != NULL ? df_index_state_looks(self->item_index) : NULL;
+}
+
+static void begin_looks(df_view_state* self, df_looks* looks, dd_string path)
+{
+	self->looks_start = path;
+	self->looks_answered = false;
+	self->looks_dirty = false;
+	if (!df_setting()->looks.enabled)
+	{
+		df_setting()->looks.enabled = true;
+		df_frame_invalidate_view(DF_VIEW_INVALID_OPTIONS_SAVE);
+	}
+	df_looks_begin(looks, path);
+}
+
+void df_view_state_open_looks(df_view_state* self, const df_item* item)
+{
+	LD_CHECK(df_is_ui_thread());
+	df_looks* const looks = looks_of(self);
+	if (looks == NULL || item == NULL || df_item_is_folder(item) || item->ft->group != &df_file_group_video)
+	{
+		return;
+	}
+	df_related_info related;
+	df_related_info_load(&related, item);
+	related.look = true;
+	const dd_string path = related.path;
+	df_search* search = (df_search*)dd_alloc(df_alloc(), sizeof *search);
+	if (search == NULL)
+	{
+		return;
+	}
+	df_search_init(search);
+	df_search_set_related(search, &related);
+	begin_looks(self, looks, path);
+	(void)df_view_state_open(self, search, (dd_view_string){&path, 1});
+	dd_free(df_alloc(), search, sizeof *search);
+}
+
+static void list_looks_again(df_view_state* self, uint64_t now_ms)
+{
+	self->looks_dirty = false;
+	self->looks_refreshed_ms = now_ms;
+	(void)df_view_state_open(self, &self->search, (dd_view_string){NULL, 0});
+}
+
+void df_view_state_looks_changed(df_view_state* self)
+{
+	if (!df_search_is_look(&self->search))
+	{
+		return;
+	}
+	if (self->has_unpublished_open)
+	{
+		self->looks_dirty = true; /* the tick asks once this query has answered, so a drag never outruns the list */
+		return;
+	}
+	list_looks_again(self, df_now_ms());
+}
+
+void df_view_state_looks_tick(df_view_state* self, uint64_t now_ms)
+{
+	enum
+	{
+		STILL_PLAYING_MS = 3000, /* between two clips played in a row the disk is left alone */
+		RELIST_MS = 1500
+	};
+	df_looks* const looks = looks_of(self);
+	if (looks == NULL)
+	{
+		return;
+	}
+	if (self->display != NULL && df_display_state_is_playing(self->display))
+	{
+		self->looks_played_ms = now_ms;
+	}
+	df_looks_hold(looks, self->looks_played_ms != 0 && now_ms - self->looks_played_ms < STILL_PLAYING_MS);
+
+	if (!df_search_is_look(&self->search))
+	{
+		self->looks_start = df_string_empty();
+		return;
+	}
+	if (!dd_string_eq(self->looks_start, self->search.related.path))
+	{
+		/* Opened from the history, or as the last session left it. */
+		begin_looks(self, looks, self->search.related.path);
+	}
+	if (self->has_unpublished_open)
+	{
+		return;
+	}
+	const uint32_t generation = df_looks_generation(looks);
+	const bool first_answer = !self->looks_answered && df_looks_find(looks, self->looks_start, NULL);
+	if (self->looks_dirty || first_answer)
+	{
+		self->looks_answered = self->looks_answered || first_answer;
+		self->looks_generation = generation;
+		list_looks_again(self, now_ms);
+	}
+	else if (generation != self->looks_generation && now_ms - self->looks_refreshed_ms >= RELIST_MS)
+	{
+		self->looks_generation = generation;
+		self->looks_refreshed_ms = now_ms;
+		df_frame_invalidate_view(DF_VIEW_INVALID_REFRESH_ITEMS);
+	}
+}
+
+bool df_view_state_look_moment(const df_view_state* self, double* out_seconds)
+{
+	const df_display_state* d = self != NULL ? self->display : NULL;
+	if (d == NULL || !df_display_state_is_one(d) || d->is_compare_video || !df_search_is_look(&self->search))
+	{
+		return false;
+	}
+	const df_item* item = df_listing_find(&self->listing, d->item1_key);
+	if (item == NULL || item->look != DF_ITEM_LOOK_MOMENT)
+	{
+		return false;
+	}
+	const double at = (double)item->look_ms / 1000.0 - df_display_state_media_start(d);
+	*out_seconds = at > 0.0 ? at : 0.0;
+	return true;
 }

@@ -334,7 +334,7 @@ static void should_create_database_schema(dd_test* t)
 	                      "WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name)",
 	                      dd_slice_of(qbuf, sizeof qbuf), &qres))
 	{
-		df_expect_text_ieq(t, df_cs("item_imports,item_properties,item_thumbnails,web_service_cache"), qres,
+		df_expect_text_ieq(t, df_cs("item_imports,item_looks,item_properties,item_thumbnails,web_service_cache"), qres,
 		                   "schema tables", __FILE__, __LINE__);
 	}
 	if (query_schema_text(t, raw_db, "SELECT group_concat(name, ',') FROM pragma_table_info('item_properties')",

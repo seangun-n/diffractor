@@ -26,6 +26,7 @@
 #include "model_explore.h"
 #include "model_faces_book.h"
 #include "model_faces_search.h"
+#include "model_looks.h"
 #include "model_locations.h"
 #include "model_played.h"
 #include "model_property.h"
@@ -957,10 +958,61 @@ static void doc_match_cb(void* ctx, uint32_t doc)
 	dc->sink->match_doc(dc->sink->ctx, dc->snapshot, doc, dc->matcher);
 }
 
+static bool is_in_collection(df_index_items* index, dd_string path)
+{
+	const df_index_folder* folder = df_index_items_find(index, sys_path_folder(path));
+	const bool result = folder != NULL && folder->is_in_collection;
+	df_index_folder_release(folder);
+	return result;
+}
+
+/* The clips that look like the search's (docs/looks.md): the store answers, and the index says what each file is now.
+   The starting clip comes with a distance below any other's. */
+static void iterate_looks(const df_search* search, const df_iterate_sink* sink, df_index_state* state,
+                          const df_cancel* cancel, uint32_t cancel_gen, df_index_items* index)
+{
+	const dd_string start = search->related.path;
+	const bool whole_clip = df_looks_options(state->looks).whole_clip;
+	df_index_file file;
+	if (is_in_collection(index, start) && df_index_state_find_item(state, start, &file))
+	{
+		df_search_result first = df_search_result_make(DF_SEARCH_RESULT_LOOK, DF_PROP_NONE, df_string_empty());
+		first.distance = -1;
+		sink->match_item(sink->ctx, start, &file, &first);
+	}
+
+	df_array matches;
+	df_array_init(&matches, sizeof(df_look_match));
+	const dd_status st = df_looks_query(state->looks, start, cancel, cancel_gen, &matches);
+	if (st != DD_OK && st != DD_NOT_FOUND)
+	{
+		df_log(df_cs("similar looks"), dd_status_name(st));
+	}
+	for (size_t i = 0; i < matches.count && !df_cancelled(cancel, cancel_gen); ++i)
+	{
+		const df_look_match* m = (const df_look_match*)df_array_at(&matches, i);
+		if (!is_in_collection(index, m->path) || !df_index_state_find_item(state, m->path, &file))
+		{
+			continue; /* deleted, or no longer collected */
+		}
+		df_search_result match = df_search_result_make(whole_clip ? DF_SEARCH_RESULT_LOOK_WHOLE : DF_SEARCH_RESULT_LOOK,
+		                                               DF_PROP_NONE, df_string_empty());
+		match.distance = (int32_t)(m->distance * 1000.0f);
+		match.look_ms = m->time_ms;
+		sink->match_item(sink->ctx, m->path, &file, &match);
+	}
+	df_array_free(&matches);
+}
+
 static void iterate_items(const df_search* search_in, const df_iterate_sink* sink, df_index_state* state,
                           const df_cancel* cancel, uint32_t cancel_gen, df_index_items* index,
                           bool refresh_from_file_system, bool show_sidecars, df_index_search_context* context)
 {
+	if (df_search_is_look(search_in))
+	{
+		iterate_looks(search_in, sink, state, cancel, cancel_gen, index);
+		return;
+	}
 	const df_search* search = search_in;
 	df_search* resolved_related = NULL;
 	const dd_allocator* alloc = df_alloc();
@@ -1618,7 +1670,9 @@ void df_index_state_query_items(df_index_state* self, const df_search* search, d
 				memset(qi, 0, sizeof *qi);
 				qi->kind = DF_QUERY_ITEM_EXISTING;
 				qi->path = id;
-				qi->match = df_search_result_make(DF_SEARCH_RESULT_SIMILAR, DF_PROP_NONE, df_string_empty());
+				qi->match = df_search_result_make(search->related.look ? DF_SEARCH_RESULT_LOOK
+				                                                       : DF_SEARCH_RESULT_SIMILAR,
+				                                  DF_PROP_NONE, df_string_empty());
 				qi->match.distance = -1;
 			}
 		}
@@ -1741,6 +1795,7 @@ dd_status df_index_state_materialize_query_items(df_index_state* self, const df_
 			df_item_refresh_layout_dims(&item, NULL, NULL);
 			df_index_folder_release(detached);
 			df_index_folder_release(folder);
+			df_item_set_look(&item, &qi->match);
 			const dd_status st = df_item_set_add(out_set, &item);
 			df_index_folder_release(item.folder);
 			if (st != DD_OK)
@@ -1809,7 +1864,9 @@ dd_status df_index_state_materialize_query_items(df_index_state* self, const df_
 			const df_item* prev = existing != NULL ? df_listing_find(existing, key) : NULL;
 			if (prev != NULL)
 			{
-				const dd_status st = df_item_set_add(out_set, prev);
+				item = *prev;
+				df_item_set_look(&item, &qi->match);
+				const dd_status st = df_item_set_add(out_set, &item);
 				if (st != DD_OK)
 				{
 					return st;
@@ -3290,6 +3347,9 @@ void df_index_state_init(df_index_state* self, struct df_location_cache* locatio
 	{
 		df_face_search_init(self->faces, self);
 	}
+	self->looks = (df_looks*)dd_alloc(df_alloc(), sizeof(df_looks));
+	LD_CHECK(self->looks != NULL);
+	df_looks_init(self->looks, self);
 }
 
 void df_index_state_free(df_index_state* self)
@@ -3299,6 +3359,12 @@ void df_index_state_free(df_index_state* self)
 		df_face_search_free(self->faces);
 		df_alloc()->free(df_alloc()->ctx, self->faces, sizeof(df_face_search));
 		self->faces = NULL;
+	}
+	if (self->looks != NULL)
+	{
+		df_looks_free(self->looks);
+		dd_free(df_alloc(), self->looks, sizeof(df_looks));
+		self->looks = NULL;
 	}
 
 	df_shared_slot_store(&self->indexing_progress, NULL);
@@ -3410,6 +3476,10 @@ void df_index_state_paths_moved_files(df_index_state* self, df_folder_move_view 
 	{
 		df_face_book_moved_files(&self->faces->book, (df_file_move_view){(const df_file_move*)files.p, files.len});
 		df_index_state_move_played(self, files);
+		for (size_t i = 0; i < files.len; ++i)
+		{
+			df_looks_moved(self->looks, files.p[i].from, files.p[i].to);
+		}
 	}
 }
 
@@ -5338,6 +5408,11 @@ void df_index_state_set_load_ms(df_index_state* self, int32_t ms)
 	{
 		self->stats.index_load_ms = ms;
 	}
+}
+
+struct df_looks* df_index_state_looks(df_index_state* self)
+{
+	return self != NULL ? self->looks : NULL;
 }
 
 struct df_face_search* df_index_state_faces(df_index_state* self)

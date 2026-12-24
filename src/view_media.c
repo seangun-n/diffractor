@@ -57,6 +57,7 @@ enum
 	ID_PIC_OPTIONS,
 	ID_PIC_TIME,
 	ID_PIC_SCRUBBER,
+	ID_PIC_LOOK_MARK,
 	ID_PIC_SLIDESHOW_PROGRESS,
 	ID_OVERLAY_LEFT_BG,
 	ID_OVERLAY_DESC,
@@ -68,6 +69,7 @@ enum
 	ID_OVERLAY_PROPS,
 	ID_OVERLAY_TIME,
 	ID_OVERLAY_SCRUBBER,
+	ID_OVERLAY_LOOK_MARK,
 	ID_OVERLAY_PLAY_PAUSE,
 	ID_OVERLAY_OPTIONS,
 	ID_OVERLAY_SPLIT,
@@ -180,6 +182,7 @@ typedef struct df_media_view_block
 	ui_label_state pic_time;
 	char pic_time_buf[64];
 	ui_slider_state pic_scrubber;
+	ui_canvas_state pic_look_mark;
 	ui_progress_state pic_slideshow_progress;
 
 	ui_canvas_state overlay_left_bg;
@@ -193,6 +196,7 @@ typedef struct df_media_view_block
 	ui_properties_state overlay_props;
 	ui_label_state overlay_time;
 	ui_slider_state overlay_scrubber;
+	ui_canvas_state overlay_look_mark;
 	ui_button_state overlay_play_pause;
 	ui_button_state overlay_options;
 	ui_split_state overlay_split;
@@ -268,8 +272,8 @@ typedef struct df_presentation_view_state
 
 /* ---- View definitions ---------------------------------------------------------------------------------------- */
 
-static const ui_def media_def[] =
-	{{.kind = UI_DOCK, .children = 2, .flags = UI_POINTER, .state = offsetof(df_media_view_block, root_dock)},
+static const ui_def media_def[] = {
+	{.kind = UI_DOCK, .children = 2, .flags = UI_POINTER, .state = offsetof(df_media_view_block, root_dock)},
      {.kind = UI_ROW,
       .children = 5,
       .id = ID_PIC_TRANSPORT,
@@ -291,11 +295,13 @@ static const ui_def media_def[] =
       .state = offsetof(df_media_view_block, pic_time),
       .buffer = offsetof(df_media_view_block, pic_time_buf),
       .capacity = sizeof(((df_media_view_block*)0)->pic_time_buf)},
+	{.kind = UI_DOCK, .children = 2, .grow = 1},
+	{.kind = UI_CANVAS, .id = ID_PIC_LOOK_MARK, .dock = UI_OVER, .state = offsetof(df_media_view_block, pic_look_mark)},
      {.kind = UI_SLIDER,
       .id = ID_PIC_SCRUBBER,
       .style = UI_SLIDER_TIMELINE,
+     .dock = UI_FILL,
       .flags = UI_TOOLTIP,
-      .grow = 1,
       .min = 0.0,
       .max = 1000.0,
       .step = 1.0,
@@ -492,11 +498,19 @@ static const ui_def media_def[] =
       .state = offsetof(df_media_view_block, overlay_time),
       .buffer = offsetof(df_media_view_block, pic_time_buf),
       .capacity = sizeof(((df_media_view_block*)0)->pic_time_buf)},
+	{.kind = UI_DOCK, .children = 2, .grow = 1},
+	{.kind = UI_CANVAS,
+     .id = ID_OVERLAY_LOOK_MARK,
+     .dock = UI_OVER,
+     .flags = UI_HIDDEN,
+     .motion = UI_MOTION_FADE,
+     .duration = DF_MEDIA_OVERLAY_FADE_MS,
+     .state = offsetof(df_media_view_block, overlay_look_mark)},
      {.kind = UI_SLIDER,
       .id = ID_OVERLAY_SCRUBBER,
       .style = UI_SLIDER_TIMELINE,
+     .dock = UI_FILL,
       .flags = UI_HIDDEN | UI_TOOLTIP,
-      .grow = 1,
       .max = 1000.0,
       .step = 1.0,
       .motion = UI_MOTION_FADE,
@@ -873,6 +887,7 @@ static void sync_overlay_visibility(void)
 	set_overlay_leaf(ID_OVERLAY_PLAY_PAUSE, transport);
 	set_overlay_leaf(ID_OVERLAY_TIME, transport && media_state.block.view.bounds.width >= 720.0f);
 	set_overlay_leaf(ID_OVERLAY_SCRUBBER, transport);
+	set_overlay_leaf(ID_OVERLAY_LOOK_MARK, transport);
 	set_overlay_leaf(ID_OVERLAY_OPTIONS, transport);
 	if (strip)
 	{
@@ -1856,6 +1871,11 @@ static uint32_t media_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 	}
 
 	case UI_EV_PAINT:
+		if (e->id == ID_PIC_LOOK_MARK || e->id == ID_OVERLAY_LOOK_MARK)
+		{
+			df_media_timeline_paint_look(s, &e->in.paint);
+			return UI_DONE;
+		}
 		if (e->id == ID_OVERLAY_LEFT_BG || e->id == ID_OVERLAY_CENTRE_BG)
 		{
 			const ui_paint_event* p = &e->in.paint;

@@ -70,6 +70,9 @@ static const dd_string s_drop_box = DD_STR("dropbox");
 static const dd_string s_more = DD_STR("more");
 static const dd_string s_library_types = DD_STR("library_types");
 static const dd_string s_without_subfolders = DD_STR("without_subfolders");
+static const dd_string s_looks = DD_STR("looks");
+static const dd_string s_looks_enabled = DD_STR("enabled");
+static const dd_string s_looks_start_at_beginning = DD_STR("start_at_beginning");
 static const dd_string s_faces = DD_STR("faces");
 static const dd_string s_faces_enabled = DD_STR("enabled");
 static const dd_string s_faces_photos = DD_STR("photos");
@@ -1206,6 +1209,8 @@ void df_settings_read(void)
 	sys_settings_get_i32(store, s_faces, s_faces_tile_size, &s->faces.tile_size);
 	s->faces.tile_size = df_clamp_i32(s->faces.tile_size, DF_FACES_MIN_TILE_SIZE, DF_FACES_MAX_TILE_SIZE);
 	sys_settings_get_bool(store, s_faces, s_faces_next_after_naming, &s->faces.next_after_naming);
+	sys_settings_get_bool(store, s_looks, s_looks_enabled, &s->looks.enabled);
+	sys_settings_get_bool(store, s_looks, s_looks_start_at_beginning, &s->looks.start_at_beginning);
 
 	{
 		int32_t favorites_version = 0;
@@ -1514,6 +1519,8 @@ void df_settings_write(void)
 	sys_settings_set_i32(store, s_faces, s_faces_groups_width, s->faces.groups_width);
 	sys_settings_set_i32(store, s_faces, s_faces_tile_size, s->faces.tile_size);
 	sys_settings_set_bool(store, s_faces, s_faces_next_after_naming, s->faces.next_after_naming);
+	sys_settings_set_bool(store, s_looks, s_looks_enabled, s->looks.enabled);
+	sys_settings_set_bool(store, s_looks, s_looks_start_at_beginning, s->looks.start_at_beginning);
 
 	{
 		const int32_t favorite_count = (int32_t)df_min_size(s->favorite_searches.count,

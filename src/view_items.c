@@ -53,6 +53,7 @@
 #include "model_db.h"
 #include "model_display.h"
 #include "model_index.h"
+#include "model_looks.h"
 #include "model_items.h"
 #include "model_location.h"
 #include "model_property.h"
@@ -171,7 +172,22 @@ enum
 	ID_READING_NOTICE_BACKGROUND,
 	ID_INDEXING_NOTICE,
 	ID_INDEXING_NOTICE_BACKGROUND,
-	ID_VIDEO_DURATION
+	ID_VIDEO_DURATION,
+	ID_VIDEO_LOOK_MARK,
+	ID_LOOKS_STRIP,
+	ID_LOOKS_COUNT,
+	ID_LOOKS_STATUS,
+	ID_LOOKS_SLIDER, /* the strip's controls run from here */
+	ID_LOOKS_BRIGHTNESS,
+	ID_LOOKS_WARMTH,
+	ID_LOOKS_COLORS,
+	ID_LOOKS_CONTRAST,
+	ID_LOOKS_COMPARE,
+	ID_LOOKS_START_AT,    /* to here */
+	ID_LOOKS_BEST_MOMENT, /* the choices of Compare */
+	ID_LOOKS_WHOLE_CLIP,
+	ID_LOOKS_MATCHING_MOMENT, /* and of Start at */
+	ID_LOOKS_BEGINNING
 };
 
 enum
@@ -354,6 +370,7 @@ typedef struct df_items_view_block
 	ui_label_state video_duration;
 	char video_duration_buf[24];
 	ui_slider_state video_scrubber;
+	ui_canvas_state video_look_mark;
 
 	ui_label_state selection_form_title;
 	char selection_form_title_buf[128];
@@ -434,6 +451,20 @@ typedef struct df_items_view_block
 	char related_text_buf[DF_LINE_CAP];
 	ui_label_state related_presence;
 	char related_presence_buf[128];
+
+	ui_box_state looks_strip;
+	ui_label_state looks_labels[5]; /* what names the parts, in their order */
+	ui_label_state looks_count;
+	char looks_count_buf[64];
+	ui_label_state looks_status;
+	char looks_status_buf[DF_LINE_CAP];
+	ui_slider_state looks_slider;
+	ui_check_state looks_brightness;
+	ui_check_state looks_warmth;
+	ui_check_state looks_colors;
+	ui_check_state looks_contrast;
+	ui_radio_state looks_compare;
+	ui_radio_state looks_start_at;
 
 	ui_box_state places_row;
 	ui_repeat_state places_chips;
@@ -641,11 +672,16 @@ static const ui_def items_def[] =
       .state = offsetof(df_items_view_block, video_elapsed),
       .buffer = offsetof(df_items_view_block, video_elapsed_buf),
       .capacity = sizeof(((df_items_view_block*)0)->video_elapsed_buf)},
+     {.kind = UI_DOCK, .children = 2, .grow = 1},
+     {.kind = UI_CANVAS,
+      .id = ID_VIDEO_LOOK_MARK,
+      .dock = UI_OVER,
+      .state = offsetof(df_items_view_block, video_look_mark)},
      {.kind = UI_SLIDER,
       .id = ID_VIDEO_SCRUBBER,
       .style = UI_SLIDER_TIMELINE,
       .flags = UI_TOOLTIP,
-      .grow = 1,
+      .dock = UI_FILL,
       .min = 0.0,
       .max = 1000.0,
       .step = 1.0,
@@ -1030,7 +1066,7 @@ static const ui_def items_def[] =
       .capacity = sizeof(((df_items_view_block*)0)->verbose_toggle_buf)},
 
      /* Right pane: notices, the tiles grid and footer */
-     {.kind = UI_COLUMN, .children = 6, .pad_y = 4},
+     {.kind = UI_COLUMN, .children = 7, .pad_y = 4},
 
      {.kind = UI_DOCK,
       .children = 2,
@@ -1093,6 +1129,81 @@ static const ui_def items_def[] =
       .state = offsetof(df_items_view_block, related_presence),
       .buffer = offsetof(df_items_view_block, related_presence_buf),
       .capacity = sizeof(((df_items_view_block*)0)->related_presence_buf)},
+
+     /* What finds similar looks: how close, by what, and how a match plays (docs/looks.md). */
+     {.kind = UI_COLUMN,
+      .children = 5,
+      .id = ID_LOOKS_STRIP,
+      .pad_x = 12,
+      .pad_y = 6,
+      .gap = 6,
+      .flags = UI_HIDDEN,
+      .state = offsetof(df_items_view_block, looks_strip)},
+     {.kind = UI_ROW, .children = 3, .gap = 12},
+     {.kind = UI_LABEL,
+      .label = DF_T_LOOKS_TITLE,
+      .style = UI_TEXT_HEADING,
+      .state = offsetof(df_items_view_block, looks_labels[0])},
+     {.kind = UI_LABEL,
+      .id = ID_LOOKS_COUNT,
+      .state = offsetof(df_items_view_block, looks_count),
+      .buffer = offsetof(df_items_view_block, looks_count_buf),
+      .capacity = sizeof(((df_items_view_block*)0)->looks_count_buf)},
+     {.kind = UI_LABEL,
+      .id = ID_LOOKS_STATUS,
+      .grow = 1,
+      .style = UI_TEXT_MUTED,
+      .flags = UI_WRAP,
+      .state = offsetof(df_items_view_block, looks_status),
+      .buffer = offsetof(df_items_view_block, looks_status_buf),
+      .capacity = sizeof(((df_items_view_block*)0)->looks_status_buf)},
+     {.kind = UI_ROW, .children = 3, .gap = 8},
+     {.kind = UI_LABEL, .label = DF_T_LOOKS_VERY_CLOSE, .state = offsetof(df_items_view_block, looks_labels[1])},
+     {.kind = UI_SLIDER,
+      .id = ID_LOOKS_SLIDER,
+      .grow = 1,
+      .max_width = 420,
+      .min = 0.0,
+      .max = 100.0,
+      .step = 1.0,
+      .state = offsetof(df_items_view_block, looks_slider)},
+     {.kind = UI_LABEL, .label = DF_T_LOOKS_LOOSELY_ALIKE, .state = offsetof(df_items_view_block, looks_labels[2])},
+     {.kind = UI_ROW, .children = 4, .gap = 16, .flags = UI_WRAP},
+     {.kind = UI_CHECK,
+      .id = ID_LOOKS_BRIGHTNESS,
+      .label = DF_T_LOOKS_BRIGHTNESS,
+      .state = offsetof(df_items_view_block, looks_brightness)},
+     {.kind = UI_CHECK,
+      .id = ID_LOOKS_WARMTH,
+      .label = DF_T_LOOKS_WARMTH,
+      .state = offsetof(df_items_view_block, looks_warmth)},
+     {.kind = UI_CHECK,
+      .id = ID_LOOKS_COLORS,
+      .label = DF_T_LOOKS_COLORS,
+      .state = offsetof(df_items_view_block, looks_colors)},
+     {.kind = UI_CHECK,
+      .id = ID_LOOKS_CONTRAST,
+      .label = DF_T_LOOKS_CONTRAST,
+      .state = offsetof(df_items_view_block, looks_contrast)},
+     {.kind = UI_ROW, .children = 2, .gap = 8},
+     {.kind = UI_LABEL, .label = DF_T_LOOKS_COMPARE, .state = offsetof(df_items_view_block, looks_labels[3])},
+     {.kind = UI_RADIO,
+      .children = 2,
+      .id = ID_LOOKS_COMPARE,
+      .style = UI_RADIO_ROW,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(df_items_view_block, looks_compare)},
+     {.kind = UI_LABEL, .id = ID_LOOKS_BEST_MOMENT, .label = DF_T_LOOKS_BEST_MOMENT},
+     {.kind = UI_LABEL, .id = ID_LOOKS_WHOLE_CLIP, .label = DF_T_LOOKS_WHOLE_CLIP},
+     {.kind = UI_ROW, .children = 2, .gap = 8},
+     {.kind = UI_LABEL, .label = DF_T_LOOKS_START_AT, .state = offsetof(df_items_view_block, looks_labels[4])},
+     {.kind = UI_RADIO,
+      .children = 2,
+      .id = ID_LOOKS_START_AT,
+      .style = UI_RADIO_ROW,
+      .state = offsetof(df_items_view_block, looks_start_at)},
+     {.kind = UI_LABEL, .id = ID_LOOKS_MATCHING_MOMENT, .label = DF_T_LOOKS_MATCHING_MOMENT},
+     {.kind = UI_LABEL, .id = ID_LOOKS_BEGINNING, .label = DF_T_LOOKS_BEGINNING},
 
      {.kind = UI_ROW,
       .children = 2,
@@ -1228,6 +1339,7 @@ enum
 	DF_GALLERY_SIZE_FIELD = 7,
 	DF_GALLERY_DIMENSIONS_FIELD = 9,
 	DF_GALLERY_CREATED_FIELD = 10,
+	DF_GALLERY_LOOK_FIELD = 14,
 	DF_GALLERY_DETAILS = 2
 };
 
@@ -1280,6 +1392,17 @@ static const ui_template gallery_templates[] = {
 	{gallery_detail_rows, (uint32_t)(sizeof gallery_detail_rows / sizeof gallery_detail_rows[0]), 0, 28},
 };
 
+/* A search for similar looks says under each picture where it matches, so the pointer need not visit each. */
+static const ui_def look_tile_rows[] =
+	{{.kind = UI_COLUMN, .children = 2, .pad = 1, .align = UI_ALIGN_STRETCH},
+     {.kind = UI_PICTURE, .grow = 1, .field = DF_GALLERY_ASPECT_FIELD},
+     {.kind = UI_LABEL, .style = UI_TEXT_SMALL, .align = UI_JUSTIFY_CENTRE, .field = DF_GALLERY_LOOK_FIELD}};
+
+static const ui_template look_templates[] = {
+	{look_tile_rows, (uint32_t)(sizeof look_tile_rows / sizeof look_tile_rows[0]), 100, 100},
+	{gallery_detail_rows, (uint32_t)(sizeof gallery_detail_rows / sizeof gallery_detail_rows[0]), 0, 28},
+};
+
 static const ui_field items_fields[] = {
 	{.use = UI_USE_KEY, .type = UI_TYPE_U64, .at = offsetof(df_item, key)},
 	[DF_GALLERY_TITLE_FIELD -
@@ -1318,7 +1441,8 @@ static const ui_field items_fields[] = {
      .label = DF_T_PROP_NAME_MODIFIED,
      .flags = UI_FIELD_RIGHT | UI_FIELD_SORT},
 	{.use = UI_USE_COLUMN, .type = UI_TYPE_QUERY, .at = 2, .label = DF_T_DUPLICATES, .flags = UI_FIELD_SORT},
-	{.use = UI_USE_COLUMN, .type = UI_TYPE_QUERY, .at = 3, .label = DF_T_PROP_NAME_LABEL, .flags = UI_FIELD_SORT}};
+	{.use = UI_USE_COLUMN, .type = UI_TYPE_QUERY, .at = 3, .label = DF_T_PROP_NAME_LABEL, .flags = UI_FIELD_SORT},
+	[DF_GALLERY_LOOK_FIELD - 1] = {.use = UI_USE_SUBTITLE, .type = UI_TYPE_STRING, .at = offsetof(df_item, look_text)}};
 
 static const ui_field sel_prop_fields[] =
 	{{.use = UI_USE_KEY, .type = UI_TYPE_U64, .at = offsetof(df_selection_prop_record, key)},
@@ -1347,6 +1471,8 @@ static const df_view_menu s_listing_menu = {
 			DF_CMD_MENU_GROUP,
 			DF_CMD_MENU_DISPLAY_OPTIONS,
 			0,
+			DF_CMD_SEARCH_LOOKS,
+			0,
 			DF_CMD_TOOL_COPY_TO_FOLDER,
 			DF_CMD_TOOL_MOVE_TO_FOLDER,
 			DF_CMD_EDIT_COPY_ITEM_PATH,
@@ -1354,7 +1480,7 @@ static const df_view_menu s_listing_menu = {
 			DF_CMD_REFRESH,
 			DF_CMD_TOOL_NEW_FOLDER,
 		},
-	.list_count = 14,
+	.list_count = 16,
 };
 
 static const df_view_menu s_listing_space_menu = {
@@ -2056,6 +2182,8 @@ static void clear_seek_preview_texture(draw_textures* textures)
 	seek_preview_image = NULL;
 }
 
+static void look_pictures_forget(draw_textures* textures);
+
 static void seek_preview_ready(void* ctx)
 {
 	ui_tooltip_refresh(ctx, 0);
@@ -2407,6 +2535,7 @@ static bool thumb_cache_insert(draw_textures* textures, uint64_t key, uint64_t v
 	{
 		/* Another table: the textures in the last are its to free, and their refs mean nothing in this one. */
 		thumb_cache_forget_all(NULL);
+		look_pictures_forget(NULL);
 		state.thumb_cache_textures = textures;
 	}
 
@@ -2728,6 +2857,316 @@ static bool thumbnail_coming(const df_item* item)
 	       df_item_should_load_shell_thumbnail(item, has);
 }
 
+/* ---- Similar looks (docs/looks.md) --------------------------------------------------------------------------- */
+
+/* The matching frame of each match on show, read when its tile is painted and kept while it is among the last
+   DF_LOOK_PICTURES used. Until it comes the tile shows the clip's own thumbnail. */
+enum
+{
+	DF_LOOK_PICTURES = 256,
+	DF_LOOK_PICTURE_SIDE = 320,
+	DF_LOOK_PICTURE_READS = 2 /* at once, so a drive that seeks is not asked for a page of frames together */
+};
+
+typedef struct df_look_picture
+{
+	uint64_t key;
+	uint32_t look_ms;
+	int64_t modified;
+	uint64_t used;
+	draw_texture_ref tex;
+	ld_size size;
+	bool pending;
+	bool failed;
+} df_look_picture;
+
+typedef struct df_look_picture_read
+{
+	uint64_t key;
+	dd_string path; /* interned */
+	int64_t modified;
+	uint32_t look_ms;
+	const df_image* frame; /* the answer; null where it could not be read */
+} df_look_picture_read;
+
+static struct
+{
+	df_look_picture items[DF_LOOK_PICTURES];
+	const draw_textures* textures;
+	uint64_t clock;
+	uint32_t reads;
+} look_pictures;
+
+static void look_pictures_forget(draw_textures* textures)
+{
+	for (size_t i = 0; i < DF_LOOK_PICTURES; ++i)
+	{
+		df_look_picture* p = &look_pictures.items[i];
+		if (p->tex.generation != 0 && textures != NULL && textures == look_pictures.textures)
+		{
+			draw_textures_remove(textures, p->tex);
+		}
+		memset(p, 0, sizeof *p);
+	}
+	look_pictures.textures = NULL;
+}
+
+static df_look_picture* look_picture_find(uint64_t key, uint32_t look_ms, int64_t modified)
+{
+	for (size_t i = 0; i < DF_LOOK_PICTURES; ++i)
+	{
+		df_look_picture* p = &look_pictures.items[i];
+		if (p->key == key && p->look_ms == look_ms && p->modified == modified)
+		{
+			return p;
+		}
+	}
+	return NULL;
+}
+
+static void look_picture_read_release(void* block)
+{
+	df_look_picture_read* read = (df_look_picture_read*)block;
+	df_image_release(read->frame);
+	dd_free(df_alloc(), read, sizeof *read);
+}
+
+static void look_picture_ready(void* block)
+{
+	df_look_picture_read* read = (df_look_picture_read*)block;
+	if (look_pictures.reads > 0)
+	{
+		--look_pictures.reads;
+	}
+	df_look_picture* p = look_picture_find(read->key, read->look_ms, read->modified);
+	draw_textures* const textures = df_ui_textures();
+	if (p != NULL && p->pending)
+	{
+		p->pending = false;
+		p->failed = read->frame == NULL || textures == NULL || textures != look_pictures.textures ||
+		            draw_textures_put(textures, dd_image_slice_view(read->frame->pixels), &p->tex) != DD_OK;
+		if (!p->failed)
+		{
+			p->size = (ld_size){read->frame->pixels.width, read->frame->pixels.height};
+		}
+	}
+	if (ui_view_shown(&state.block.view))
+	{
+		ui_changed(&state.block.view, ID_ITEMS_TILES, 0); /* the others waiting for a read ask again */
+	}
+	look_picture_read_release(read);
+}
+
+static void look_picture_worker(void* block)
+{
+	df_look_picture_read* read = (df_look_picture_read*)block;
+	read->frame = df_look_read_frame(read->path, read->look_ms, (ld_size){DF_LOOK_PICTURE_SIDE, DF_LOOK_PICTURE_SIDE});
+	/* Refused, the window is closing: the tiles it would have gone to are gone. */
+	(void)df_ui_post_owned(look_picture_ready, read, look_picture_read_release);
+}
+
+/* Answers with the matching frame of item, a match of one moment; or asks for it, and the tile shows its thumbnail. */
+static bool reply_look_picture(df_view_state* s, const df_item* item, ui_reply* reply)
+{
+	if (item->look != DF_ITEM_LOOK_MOMENT || s->textures == NULL)
+	{
+		return false;
+	}
+	if (look_pictures.textures != s->textures)
+	{
+		look_pictures_forget(NULL);
+		look_pictures.textures = s->textures;
+	}
+	df_look_picture* p = look_picture_find(item->key, item->look_ms, item->modified);
+	if (p != NULL)
+	{
+		p->used = ++look_pictures.clock;
+		if (p->pending || p->failed || draw_textures_get(s->textures, p->tex) == NULL)
+		{
+			return false;
+		}
+		ui_reply_picture(reply, p->tex, p->size);
+		return true;
+	}
+	if (look_pictures.reads >= DF_LOOK_PICTURE_READS || item->online_status != DF_ITEM_ONLINE_STATUS_DISK)
+	{
+		return false;
+	}
+
+	df_look_picture_read* read = (df_look_picture_read*)dd_alloc(df_alloc(), sizeof *read);
+	if (read == NULL)
+	{
+		return false;
+	}
+	char path[DF_PATH_CAP];
+	*read = (df_look_picture_read){.key = item->key,
+	                               .path = df_intern(df_item_path(item, dd_slice_of(path, sizeof path))),
+	                               .modified = item->modified,
+	                               .look_ms = item->look_ms};
+	p = &look_pictures.items[0];
+	for (size_t i = 1; i < DF_LOOK_PICTURES; ++i)
+	{
+		if (!look_pictures.items[i].pending && (p->pending || look_pictures.items[i].used < p->used))
+		{
+			p = &look_pictures.items[i];
+		}
+	}
+	if (p->tex.generation != 0)
+	{
+		draw_textures_remove(s->textures, p->tex);
+	}
+	*p = (df_look_picture){.key = item->key,
+	                       .look_ms = item->look_ms,
+	                       .modified = item->modified,
+	                       .used = ++look_pictures.clock,
+	                       .pending = true};
+	++look_pictures.reads;
+	if (df_async_post_owned(DF_QUEUE_THUMBNAIL_DECODE, look_picture_worker, read, look_picture_read_release) != DD_OK)
+	{
+		--look_pictures.reads;
+		memset(p, 0, sizeof *p); /* the next paint asks again */
+	}
+	return false;
+}
+
+void df_media_timeline_paint_look(const df_view_state* s, const ui_paint_event* p)
+{
+	double at = 0.0;
+	const double length = s != NULL ? df_display_playback_duration(s->display) : 0.0;
+	if (length <= 0.0 || !df_view_state_look_moment(s, &at) || at > length)
+	{
+		return;
+	}
+	const float width = (float)(p->pixels.right - p->pixels.left);
+	const float middle = ((float)p->pixels.top + (float)p->pixels.bottom) * 0.5f;
+	const float x = (float)p->pixels.left + width * (float)(at / length);
+	const ld_rect mark = {(int32_t)lroundf(x - 2.0f * p->scale), (int32_t)lroundf(middle - 8.0f * p->scale),
+	                      (int32_t)lroundf(x + 2.0f * p->scale), (int32_t)lroundf(middle + 8.0f * p->scale)};
+	draw_list_fill_rounded_rect(p->rec, mark, (int32_t)lroundf(2.0f * p->scale), draw_color_rgba8(255, 176, 32, 255));
+}
+
+/* What the strip says beside the count: what is still missing from the list, or why it is empty. */
+static void format_looks_status(const df_view_state* s, const df_look_options* options, size_t matches, dd_slice_u8 out)
+{
+	const df_looks* looks = df_index_state_looks(s->item_index);
+	const df_look_progress progress = df_looks_progress(looks);
+	const bool nothing_on = !options->brightness && !options->warmth && !options->colors && !options->contrast;
+	const df_fmt_arg args[2] = {df_arg_count((int64_t)progress.done), df_arg_count((int64_t)progress.eligible)};
+	if (nothing_on)
+	{
+		(void)df_text_copy(out, df_tt(DF_T_LOOKS_NOTHING_ON));
+	}
+	else if (!df_looks_find(looks, s->search.related.path, NULL))
+	{
+		(void)df_text_copy(out, df_tt(progress.running ? DF_T_LOOKS_READING_START : DF_T_LOOKS_START_UNREADABLE));
+	}
+	else if (progress.done < progress.eligible && progress.held)
+	{
+		(void)df_format(df_tt(DF_T_LOOKS_HELD_FMT), (df_fmt_args){args, 2}, out);
+	}
+	else if (progress.done < progress.eligible && progress.running)
+	{
+		(void)df_format(df_tt(DF_T_LOOKS_READING_FMT), (df_fmt_args){args, 2}, out);
+	}
+	else
+	{
+		(void)df_text_copy(out, matches == 0 ? df_tt(DF_T_LOOKS_NONE) : df_string_empty());
+	}
+}
+
+/* Writes text into buffer, and answers whether it changed. */
+static bool replace_text(char* buffer, size_t capacity, const char* text)
+{
+	if (strcmp(buffer, text) == 0)
+	{
+		return false;
+	}
+	(void)df_text_copy(dd_slice_of(buffer, capacity), df_cs(text));
+	return true;
+}
+
+static void update_looks_status(const df_view_state* s, const df_look_options* options)
+{
+	df_items_view_block* b = &state.block;
+	size_t matches = 0;
+	for (size_t i = 0; i < s->listing.items.count; ++i)
+	{
+		const uint8_t look = ((const df_item*)df_array_at(&s->listing.items, i))->look;
+		matches += look == DF_ITEM_LOOK_MOMENT || look == DF_ITEM_LOOK_WHOLE ? 1u : 0u;
+	}
+	char text[DF_LINE_CAP];
+	df_format_plural(DF_P_LOOKS_MATCHES_FMT, (int64_t)matches, 0, dd_slice_of(text, sizeof text));
+	if (replace_text(b->looks_count_buf, sizeof b->looks_count_buf, text))
+	{
+		ui_update(&b->view, ID_LOOKS_COUNT);
+	}
+	format_looks_status(s, options, matches, dd_slice_of(text, sizeof text));
+	if (replace_text(b->looks_status_buf, sizeof b->looks_status_buf, text))
+	{
+		ui_update(&b->view, ID_LOOKS_STATUS);
+	}
+}
+
+static void update_looks_strip(const df_view_state* s)
+{
+	df_items_view_block* b = &state.block;
+	const bool shown = df_search_is_look(&s->search) && s->item_index != NULL;
+	ui_show(&b->view, ID_LOOKS_STRIP, shown);
+	if (!shown)
+	{
+		return;
+	}
+	const df_look_options options = df_looks_options(df_index_state_looks(s->item_index));
+	if (b->looks_slider.dragging == 0)
+	{
+		b->looks_slider.value = options.looseness;
+	}
+	b->looks_brightness.value = options.brightness ? UI_CHECK_ON : UI_CHECK_OFF;
+	b->looks_warmth.value = options.warmth ? UI_CHECK_ON : UI_CHECK_OFF;
+	b->looks_colors.value = options.colors ? UI_CHECK_ON : UI_CHECK_OFF;
+	b->looks_contrast.value = options.contrast ? UI_CHECK_ON : UI_CHECK_OFF;
+	b->looks_compare.value = options.whole_clip ? ID_LOOKS_WHOLE_CLIP : ID_LOOKS_BEST_MOMENT;
+	/* A whole clip has no one moment to start at. */
+	b->looks_start_at.value = options.whole_clip || df_setting()->looks.start_at_beginning ? ID_LOOKS_BEGINNING
+	                                                                                       : ID_LOOKS_MATCHING_MOMENT;
+	ui_enable(&b->view, ID_LOOKS_START_AT, !options.whole_clip);
+	update_looks_status(s, &options);
+	ui_update(&b->view, ID_LOOKS_STRIP);
+}
+
+/* A control of the strip was moved, switched or chosen: false for a control of another part. */
+static bool looks_strip_event(df_view_state* s, const ui_event* e)
+{
+	if (e->id < ID_LOOKS_SLIDER || e->id > ID_LOOKS_START_AT || s == NULL || s->item_index == NULL)
+	{
+		return false;
+	}
+	if (e->id == ID_LOOKS_START_AT)
+	{
+		df_setting()->looks.start_at_beginning = e->in.value == ID_LOOKS_BEGINNING;
+		df_frame_invalidate_view(DF_VIEW_INVALID_OPTIONS_SAVE);
+		return true;
+	}
+	df_looks* const looks = df_index_state_looks(s->item_index);
+	df_look_options options = df_looks_options(looks);
+	switch (e->id)
+	{
+	case ID_LOOKS_SLIDER: options.looseness = e->in.number; break;
+	case ID_LOOKS_BRIGHTNESS: options.brightness = e->in.value == UI_CHECK_ON; break;
+	case ID_LOOKS_WARMTH: options.warmth = e->in.value == UI_CHECK_ON; break;
+	case ID_LOOKS_COLORS: options.colors = e->in.value == UI_CHECK_ON; break;
+	case ID_LOOKS_CONTRAST: options.contrast = e->in.value == UI_CHECK_ON; break;
+	case ID_LOOKS_COMPARE: options.whole_clip = e->in.value == ID_LOOKS_WHOLE_CLIP; break;
+	default: return false;
+	}
+	if (df_looks_set_options(looks, &options))
+	{
+		df_view_state_looks_changed(s);
+		update_looks_strip(s);
+	}
+	return true;
+}
+
 uint32_t df_view_items_reply_thumbnail(df_view_state* s, uint64_t key, ui_reply* reply, bool hover)
 {
 	df_item* item = df_listing_find(&s->listing, key);
@@ -2739,6 +3178,10 @@ uint32_t df_view_items_reply_thumbnail(df_view_state* s, uint64_t key, ui_reply*
 	    s->textures == hover_frame_textures && draw_textures_get(s->textures, hover_frame.tex) != NULL)
 	{
 		ui_reply_picture(reply, hover_frame.tex, hover_frame.size);
+		return UI_ANSWERED;
+	}
+	if (reply_look_picture(s, item, reply))
+	{
 		return UI_ANSWERED;
 	}
 	/* Only the index reads the source; this path stages a surface from the stored thumbnail. */
@@ -3308,7 +3751,7 @@ static void bind_gallery_listing(df_view_state* s)
 	                .order_count = (uint32_t)s->listing.order.count,
 	                .sections = (const ui_section*)state.sections.p,
 	                .section_count = (uint32_t)state.sections.count,
-	                .templates = gallery_templates,
+	                .templates = df_search_is_look(&s->search) ? look_templates : gallery_templates,
 	                .template_count = sizeof gallery_templates / sizeof gallery_templates[0],
 	                .generation = (uint32_t)s->listing.generation,
 	                .tags = {df_array_tag(&s->listing.items), df_array_tag(&s->listing.order),
@@ -3578,8 +4021,9 @@ static bool update_reading_line(df_index_state* index)
 static void update_places_and_related_rows(df_view_state* s)
 {
 	/* Related header row */
+	update_looks_strip(s);
 	bool show_related = false;
-	if (df_search_has_related(&s->search))
+	if (df_search_has_related(&s->search) && !df_search_is_look(&s->search))
 	{
 		const dd_string name = sys_path_file_name(s->search.related.path);
 		if (name.len > 0)
@@ -6359,6 +6803,10 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		return UI_DEFAULT;
 
 	case UI_EV_SELECT:
+		if (looks_strip_event(s, e))
+		{
+			return UI_DONE;
+		}
 		if (e->id == ID_VERBOSE_TREE)
 		{
 			show_verbose_detail(e->in.selection.focus);
@@ -6602,6 +7050,13 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			return df_media_timeline_tooltip(s, &state.block.video_scrubber, reply);
 		}
+		if (e->id == ID_LOOKS_COMPARE)
+		{
+			(void)ui_reply_text(reply, df_tt(state.block.looks_compare.value == ID_LOOKS_WHOLE_CLIP
+			                                     ? DF_T_LOOKS_TOOLTIP_WHOLE
+			                                     : DF_T_LOOKS_TOOLTIP_BEST));
+			return UI_ANSWERED;
+		}
 		if (e->id == ID_VIDEO_OPTIONS)
 		{
 			(void)ui_reply_text(reply, df_tt(DF_T_COMMAND_PLAYBACK_MENU));
@@ -6678,6 +7133,10 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 	}
 
 	case UI_EV_TOGGLE:
+		if (looks_strip_event(s, e))
+		{
+			return UI_DONE;
+		}
 		if (e->id == ID_COMPARE_PIN_A || e->id == ID_COMPARE_PIN_B)
 		{
 			if (s != NULL && df_display_is_comparison(s->display))
@@ -6900,6 +7359,10 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 
 	case UI_EV_CHANGE:
 	case UI_EV_COMMIT:
+		if (looks_strip_event(s, e))
+		{
+			return UI_DONE;
+		}
 		if (e->id == ID_ITEMS_SPLIT && e->type == UI_EV_COMMIT)
 		{
 			df_setting()->item_splitter_pos = (int32_t)lround(e->in.number * DF_ITEM_SPLITTER_MAX);
@@ -6934,6 +7397,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == ID_READING_NOTICE_BACKGROUND || e->id == ID_INDEXING_NOTICE_BACKGROUND)
 		{
 			paint_collection_notice(&e->in.paint);
+			return UI_DONE;
+		}
+		if (e->id == ID_VIDEO_LOOK_MARK)
+		{
+			df_media_timeline_paint_look(s, &e->in.paint);
 			return UI_DONE;
 		}
 		if (e->id == ID_MEDIA_VIEWER)
@@ -7311,6 +7779,12 @@ void df_view_items_tick(df_view_state* s, double time_now)
 		}
 	}
 
+	if (df_search_is_look(&s->search) && s->item_index != NULL)
+	{
+		const df_look_options options = df_looks_options(df_index_state_looks(s->item_index));
+		update_looks_status(s, &options);
+	}
+
 	if (time_now >= state.next_thumbnail_retry)
 	{
 		state.next_thumbnail_retry = time_now + 1.5;
@@ -7345,6 +7819,7 @@ void df_view_items_forget_model(const df_view_state* s)
 	/* The textures go from the table they are in while it stands; a table already gone, or another's, took its own. */
 	draw_textures* const textures = s->textures;
 	thumb_cache_forget_all(textures != NULL && textures == state.thumb_cache_textures ? textures : NULL);
+	look_pictures_forget(textures);
 	forget_visible_window(s);
 	df_view_items_unbind_listing(s);
 	if (state.model == s)

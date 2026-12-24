@@ -272,6 +272,7 @@ set(DIFFRACTOR_SOURCES
         src/model_items.c
         src/model_location.c
         src/model_locations.c
+        src/model_looks.c
         src/model_movie.c
         src/model_played.c
         src/model_postings.c
@@ -344,6 +345,7 @@ set(DIFFRACTOR_TEST_SOURCES
         tests/test_index.c
         tests/test_index_2.c
         tests/test_leaks.c
+        tests/test_looks.c
         tests/test_locations.c
         tests/test_main.c
         tests/test_media_edit.c

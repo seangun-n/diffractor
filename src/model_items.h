@@ -367,6 +367,15 @@ enum
 	DF_ITEM_HAS_COVER_ART = 1 << 11
 };
 
+/* What an item is in a search for similar looks (docs/looks.md). */
+typedef enum df_item_look
+{
+	DF_ITEM_LOOK_NONE = 0,
+	DF_ITEM_LOOK_START,  /* the clip the others are compared with */
+	DF_ITEM_LOOK_MOMENT, /* one moment of it matches */
+	DF_ITEM_LOOK_WHOLE   /* its whole clip matches */
+} df_item_look;
+
 /* One record of what Items shows - what C++'s item_element was, without the drawing, which libdesktop's tiles do from
    these fields. Plain data, copied by value into item sets. folder is retained by whatever holds the record (the
    listing, an item set); file points into folder's block. The UI thread writes a listing's records; an item set's
@@ -406,6 +415,10 @@ typedef struct df_item
 	uint8_t online_status; /* df_item_online_status */
 	uint8_t orientation;   /* the layout's dd_orientation */
 	uint8_t ui_state;      /* libdesktop's collections' own byte (UI_USE_STATE: UI_ITEM_*) */
+	uint8_t look;          /* df_item_look: its place in a search for similar looks */
+	int32_t look_distance; /* how far it is from the starting clip: what the matches are ordered by */
+	uint32_t look_ms;      /* DF_ITEM_LOOK_MOMENT: when its matching frame shows */
+	dd_string look_text;   /* interned: what its tile says of the match */
 } df_item;
 
 /* The key of the item at path, the identity two spellings of one file share on this system (case aside on Windows, not
@@ -421,6 +434,9 @@ static inline const df_item_metadata* df_item_metadata_of(const df_item* item)
 {
 	return item->file != NULL && item->file->has_metadata ? &item->file->metadata : NULL;
 }
+
+/* Sets the item's look fields from the search's match, or clears them for a match of another kind. */
+void df_item_set_look(df_item* item, const struct df_search_result* match);
 
 static inline bool df_item_is_folder(const df_item* item)
 {

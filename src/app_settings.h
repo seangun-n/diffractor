@@ -290,6 +290,13 @@ static inline bool df_settings_faces_is_on(const df_settings_faces* f)
 	return f->photos || f->videos;
 }
 
+/* docs/looks.md: the collection's videos are read for their looks from the first time the user asks for some. */
+typedef struct df_settings_looks
+{
+	bool enabled;
+	bool start_at_beginning; /* a match opened plays from its beginning, not from its matching moment */
+} df_settings_looks;
+
 /* ---- Main settings struct ------------------------------------------------------------------------------------ */
 
 typedef struct df_settings
@@ -440,6 +447,7 @@ typedef struct df_settings
 	df_settings_rename rename;
 	df_settings_index collection;
 	df_settings_faces faces;
+	df_settings_looks looks;
 
 	/* The favourite searches and the headings between them, in the order the sidebar lists them.
 	   df_array of df_favorite_search. */

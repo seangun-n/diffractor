@@ -29,6 +29,17 @@ CREATE TABLE IF NOT EXISTS item_thumbnails
     CONSTRAINT pk_item_thumbnails PRIMARY KEY (folder, name)
 );
 
+-- What each video's frames measure in light and color, for Find similar looks; read again when missing.
+CREATE TABLE IF NOT EXISTS item_looks
+(
+    folder TEXT NOT NULL,
+    name   TEXT NOT NULL,
+    stamp  INTEGER64 NOT NULL,
+    record BLOB NOT NULL,
+
+    CONSTRAINT pk_item_looks PRIMARY KEY (folder, name)
+);
+
 -- Short-lived responses from external web services, keyed by request identity.
 CREATE TABLE IF NOT EXISTS web_service_cache
 (

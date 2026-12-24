@@ -798,6 +798,7 @@ typedef struct df_index_state
 	df_item_set deferred_modified_scans;
 
 	struct df_face_search* faces;
+	struct df_looks* looks;
 
 	sys_mutex face_restamps_rw;
 	df_array face_restamps; /* df_pending_face_restamp */
@@ -853,6 +854,7 @@ void df_index_state_set_database_stats(df_index_state* self, uint64_t size, dd_s
 void df_index_state_get_database_stats(df_index_state* self, df_index_database_stats* out);
 void df_index_state_set_load_ms(df_index_state* self, int32_t ms);
 struct df_face_search* df_index_state_faces(df_index_state* self);
+struct df_looks* df_index_state_looks(df_index_state* self);
 void df_index_state_searching_inc(df_index_state* self);
 void df_index_state_searching_dec(df_index_state* self);
 bool df_index_state_is_indexing(const df_index_state* self);

@@ -74,7 +74,9 @@ typedef enum df_search_result_type
 	DF_SEARCH_RESULT_RELATED_TIME,
 	DF_SEARCH_RESULT_RELATED_LOCATION,
 	DF_SEARCH_RESULT_RELATED_FILM,
-	DF_SEARCH_RESULT_RELATED_ON_THIS_DAY
+	DF_SEARCH_RESULT_RELATED_ON_THIS_DAY,
+	DF_SEARCH_RESULT_LOOK,      /* docs/looks.md: look_ms is the matching moment */
+	DF_SEARCH_RESULT_LOOK_WHOLE /* its whole clip matches, no one moment of it */
 } df_search_result_type;
 
 /* DF_SEARCH_RESULT_SIMILAR carries the duplicate axis because it already means "a possible copy" everywhere else. */
@@ -115,7 +117,9 @@ static inline df_related_axis df_related_axis_of(df_search_result_type type)
 	case DF_SEARCH_RESULT_MATCH_FOLDER:
 	case DF_SEARCH_RESULT_MATCH_EXT:
 	case DF_SEARCH_RESULT_MATCH_LOCATION:
-	case DF_SEARCH_RESULT_MATCH_VOLUME: return DF_RELATED_AXIS_DUPLICATE;
+	case DF_SEARCH_RESULT_MATCH_VOLUME:
+	case DF_SEARCH_RESULT_LOOK:
+	case DF_SEARCH_RESULT_LOOK_WHOLE: return DF_RELATED_AXIS_DUPLICATE;
 	}
 	return DF_RELATED_AXIS_DUPLICATE;
 }
@@ -237,6 +241,7 @@ typedef struct df_search_result
 {
 	df_search_result_type type;
 	int32_t distance;
+	uint32_t look_ms; /* DF_SEARCH_RESULT_LOOK: when the matching frame shows */
 	df_prop_id key;
 	dd_string text; /* interned */
 } df_search_result;
@@ -559,6 +564,7 @@ typedef struct df_related_info
 	df_xy16 episode;
 	df_xy16 disk;
 	df_xy16 track;
+	bool look; /* docs/looks.md: asks for the clips that look like it, not those related to it */
 	bool is_loaded;
 } df_related_info;
 
@@ -577,7 +583,7 @@ static inline int64_t df_related_info_episode_ordinal(const df_related_info* r)
 
 static inline bool df_related_info_eq(const df_related_info* a, const df_related_info* b)
 {
-	return dd_string_eq(a->path, b->path);
+	return dd_string_eq(a->path, b->path) && a->look == b->look;
 }
 
 /* Loads related_info from a df_item (reads item->file and its metadata). */
@@ -637,6 +643,8 @@ bool df_search_can_match_folder(const df_search* self);
 bool df_search_needs_metadata(const df_search* self);
 bool df_search_reads_faces(const df_search* self);
 bool df_search_has_related(const df_search* self);
+/* Whether it lists the clips that look like one: a related search of its own kind. */
+bool df_search_is_look(const df_search* self);
 bool df_search_has_date(const df_search* self);
 int32_t df_search_year(const df_search* self);
 df_date_parts df_search_find_date_parts(const df_search* self);
