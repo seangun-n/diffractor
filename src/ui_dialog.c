@@ -246,6 +246,7 @@ typedef struct df_dialog_state
 	df_tracked_dialog stack[DF_DIALOG_STACK_MAX];
 	size_t stack_count;
 	uint64_t generation;
+	uint64_t caret_generation; /* the generation whose dialog was last told it has the keyboard; 0: none */
 } df_dialog_state;
 
 static df_dialog_state state;
@@ -973,6 +974,30 @@ ui_view* df_dialog_current(void)
 uint64_t df_dialog_generation(void)
 {
 	return state.generation;
+}
+
+void df_dialog_settle_keyboard(ui_view* page, bool focused)
+{
+	ui_window* const w = dialog_window();
+	if (w == NULL)
+	{
+		return;
+	}
+	const bool open = df_dialog_is_open();
+	if (focused)
+	{
+		state.caret_generation = 0;
+	}
+	else if (open != (state.caret_generation != 0) || (open && state.caret_generation != state.generation))
+	{
+		const ui_input focus = {.kind = UI_IN_FOCUS, .value = open ? 1 : 0};
+		(void)ui_window_input(w, &focus);
+		state.caret_generation = open ? state.generation : 0;
+	}
+	if (!open && page != NULL && ui_window_focus(w) == NULL)
+	{
+		ui_window_set_focus(w, page);
+	}
 }
 
 bool df_dialog_shows_work(void)

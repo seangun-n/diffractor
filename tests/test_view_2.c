@@ -9118,6 +9118,70 @@ static void should_open_favorite_tags_in_a_wrapping_editor_with_a_blinking_caret
 	dd_free(t->alloc, settings, sizeof *settings);
 }
 
+typedef struct settle_page
+{
+	ui_view view;
+	ui_button_state button;
+} settle_page;
+
+static const ui_def settle_page_def[] = {
+	{.kind = UI_BUTTON, .id = 1, .text = DD_STR("Page"), .state = offsetof(settle_page, button)},
+};
+
+// A dialog is a window of its own, so the main window hears it lost the keyboard as one opens. The caret still blinks in
+// the dialog's edit; and once the dialog has gone the keyboard is back with the page, even where a second dialog took
+// the place of the first and had only that one to return to.
+static void should_keep_the_caret_in_a_dialog_and_give_the_keyboard_back(dd_test* t)
+{
+	dlg_test_window dw;
+	if (!dlg_window_open_with_tables(t, &dw, df_ui_app()))
+	{
+		return;
+	}
+	df_settings* const settings = dd_alloc(t->alloc, sizeof *settings);
+	if (!DD_EXPECT(t, settings != NULL))
+	{
+		dlg_window_close(t, &dw);
+		return;
+	}
+	memset(settings, 0, sizeof *settings);
+	df_settings_set_test_instance(settings);
+	ui_theme theme;
+	ui_theme_defaults(true, &theme);
+	theme.caret = 0x123456ffu;
+	ui_window_set_theme(dw.w, &theme);
+	settle_page page_block;
+	memset(&page_block, 0, sizeof page_block);
+	page_block.view.def = settle_page_def;
+	page_block.view.count = 1;
+	page_block.view.size = (uint32_t)sizeof page_block;
+	page_block.view.name = df_cs("page");
+	ui_view* const page = &page_block.view;
+	DD_EXPECT_OK(t, ui_window_set_view(dw.w, 1, page, NULL, NULL));
+
+	DD_EXPECT(t, df_commands_run(DF_CMD_FAVORITE_TAGS, 0));
+	const ui_input lost = {.kind = UI_IN_FOCUS, .value = 0};
+	(void)ui_window_input(dw.w, &lost);
+	bool caret;
+	bool wrapped;
+	favorite_tags_paint(&dw, &theme, &caret, &wrapped);
+	df_expect_bool_eq(t, false, caret, "ui draws no caret in a window it was told lost the keyboard", __FILE__,
+	                  __LINE__);
+	df_dialog_settle_keyboard(page, false);
+	favorite_tags_paint(&dw, &theme, &caret, &wrapped);
+	df_expect_bool_eq(t, true, caret, "the caret shows in the dialog", __FILE__, __LINE__);
+
+	dlg_key(dw.w, UI_KEY_ESCAPE);
+	DD_EXPECT(t, !df_dialog_is_open());
+	ui_window_set_focus(dw.w, NULL);
+	df_dialog_settle_keyboard(page, true);
+	df_expect_bool_eq(t, true, ui_window_focus(dw.w) == page, "the page has the keyboard again", __FILE__, __LINE__);
+	ui_view_close(page);
+	dlg_window_close(t, &dw);
+	df_settings_set_test_instance(NULL);
+	dd_free(t->alloc, settings, sizeof *settings);
+}
+
 static void should_show_and_apply_each_multiline_metadata_field_independently(dd_test* t)
 {
 	df_test_fixture* const fx = df_test_fixture_create(t, DF_ASYNC_INLINE);
@@ -9682,6 +9746,8 @@ static const dd_test_case view_2_cases[] = {
      should_show_the_add_or_remove_tags_editor_below_its_label},
 	{"Should open favorite tags in a wrapping editor with a blinking caret",
      should_open_favorite_tags_in_a_wrapping_editor_with_a_blinking_caret},
+	{"Should keep the caret in a dialog and give the keyboard back",
+     should_keep_the_caret_in_a_dialog_and_give_the_keyboard_back},
 	{"Should show and apply each multiline metadata field independently",
      should_show_and_apply_each_multiline_metadata_field_independently},
 	{"Should fit Options sections and keep folder choices independent",

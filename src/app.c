@@ -3598,6 +3598,16 @@ static void present_video(df_view_state* vs, double now)
 	df_view_media_video_frame_changed(vs->display, vs->view_mode == DF_VIEW_TYPE_MEDIA, state.other_screen_shown);
 }
 
+static void settle_keyboard(void)
+{
+	pf_window_info info;
+	const df_view_ops* ops = df_frame_view_ops(state.active_view);
+	if (pf_window_get(DF_WINDOW_MAIN, &info) == DD_OK)
+	{
+		df_dialog_settle_keyboard(ops != NULL && ops->view != NULL ? ops->view() : NULL, info.focused);
+	}
+}
+
 static void tick(void)
 {
 	df_view_state* vs = df_view_state_instance();
@@ -3628,6 +3638,7 @@ static void tick(void)
 	{
 		(void)df_ui_deliver_parked();
 		(void)df_command_status_drain_pending();
+		settle_keyboard();
 		df_view_state_tick(vs, now);
 		df_view_items_tick(vs, now);
 		df_tutorial_tick();
