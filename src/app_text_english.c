@@ -1524,6 +1524,11 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Faces: {0} need a name"),
 	DD_STR("Faces: 1 needs a name"),
 	DD_STR("Tab takes the first one. Down and Up choose another, and Enter takes it."),
+	DD_STR("By first name"),
+	DD_STR("By last name"),
+	DD_STR("Most confirmed clips"),
+	DD_STR("Most suggested clips"),
+	DD_STR("Where this face is"),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3039,6 +3044,11 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("faces_count_needs_name_fmt"),
 	DD_STR("faces_one_needs_name"),
 	DD_STR("tags_suggested_hint"),
+	DD_STR("faces_people_by_first_name"),
+	DD_STR("faces_people_by_last_name"),
+	DD_STR("faces_people_by_confirmed"),
+	DD_STR("faces_people_by_suggested"),
+	DD_STR("faces_whole_picture"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

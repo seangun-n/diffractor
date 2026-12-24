@@ -130,6 +130,20 @@ const df_faces_view_person* df_faces_view_model_find_person(const df_faces_view_
 /* Works out scope, scoped_runs and named_by_folder from m->store and m->overview. Called during build. */
 void df_faces_view_model_limit_to(df_faces_view_model* m, df_faces_scope to);
 
+/* How the People pane lists the people: docs/faces.md#91-people. The setting keeps the number. */
+typedef enum df_people_order
+{
+	DF_PEOPLE_ORDER_LAST_NAME = 0,
+	DF_PEOPLE_ORDER_FIRST_NAME,
+	DF_PEOPLE_ORDER_CONFIRMED,
+	DF_PEOPLE_ORDER_SUGGESTED,
+	DF_PEOPLE_ORDER_COUNT
+} df_people_order;
+
+df_people_order df_view_faces_people_order(void);
+/* UI thread. */
+void df_view_faces_set_people_order(df_view_state* s, df_people_order order);
+
 /* How a person's page is ordered, Confirmed and Suggested each within itself: docs/faces.md#92-faces. */
 typedef enum df_face_order
 {
@@ -226,6 +240,8 @@ typedef struct df_face_row
 	df_array overview_people; /* int32_t indices into overview->people */
 	df_array file_people;     /* int32_t indices into model->people */
 	uint32_t book_person;
+	uint32_t confirmed; /* the pictures and videos the person is confirmed in, or that name them */
+	uint32_t suggested;
 	uint32_t icon;    /* DF_ICON_* for UI_USE_ICON */
 	uint8_t depth;    /* 0 for top-level/surname, 1 for grouped under surname */
 	uint8_t ui_state; /* UI_ITEM_* owned by UI_LIST */

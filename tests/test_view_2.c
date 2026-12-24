@@ -8840,7 +8840,7 @@ static void should_show_buttons_on_the_suggested_face_pointed_at(dd_test* t)
 		const int32_t settled = face_cell_of_member(DF_MEMBER_CONFIRMED);
 		if (DD_EXPECT(t, offered >= 0 && settled >= 0))
 		{
-			const ld_rectf tile = df_view_faces_cell_bounds(offered);
+			const ld_rectf tile = df_view_faces_cell_bounds(settled);
 			df_expect_bool_eq(t, true, tile.height > tile.width && tile.height < tile.width + 24.0f,
 			                  "a face's tile is its square picture and a line under it", __FILE__, __LINE__);
 			point_at_face_cell(p, settled);

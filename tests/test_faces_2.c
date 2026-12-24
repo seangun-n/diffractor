@@ -10,6 +10,7 @@
 // docs/faces.md owns the behaviour.
 
 #include "app.h"
+#include "app_toolbar.h"
 #include "app_command_ids.h"
 #include "app_icons.h"
 #include "app_settings.h"
@@ -1329,6 +1330,9 @@ static void should_group_small_and_turned_faces_only_when_very_alike(dd_test* t)
 	recognition_fixture_free(&f);
 }
 
+static ui_tiles_state* faces_page_tiles(void);
+static void faces_page_event(df_view_state* s, uint16_t type, uint32_t id, uint64_t item, int64_t value);
+
 // docs/faces.md#91-people: a run's heading can name or hide every face under it, and the unique and the unclear faces'
 // headings can hide theirs; Hide all hides just those faces, with an Undo, and Name all selects its run to be named.
 // The scroll bar beside them is as wide as their widest word, not their widest name.
@@ -1382,6 +1386,14 @@ static void should_name_or_hide_a_whole_unknown_group_from_its_heading(dd_test* 
 	                      headings[2].button_count == 1 && headings[2].buttons[0].action == DF_HEADING_ACTION_HIDE,
 	                  "a run can be named or hidden; the unique and unclear faces only hidden", __FILE__, __LINE__);
 
+	/* The headings on the page carry the buttons, and a press of one is heard. */
+	const ui_binding* shown = &faces_page_tiles()->items.binding;
+	uint32_t with_buttons = 0;
+	for (uint32_t i = 0; i < shown->section_count; ++i)
+	{
+		with_buttons += shown->sections[i].actions[0].key != 0 && shown->sections[i].actions[0].icon != 0 ? 1u : 0u;
+	}
+	df_expect_u32_eq(t, 3, with_buttons, "each heading shows its buttons", __FILE__, __LINE__);
 	df_face_book* book = &fx->index.faces->book;
 	df_view_faces_press_heading_button(&fx->state, 2, DF_HEADING_ACTION_HIDE);
 	df_array m_u1;
@@ -1412,7 +1424,13 @@ static void should_name_or_hide_a_whole_unknown_group_from_its_heading(dd_test* 
 	df_array_free(&m_u2);
 	df_array_free(&m_single);
 
-	df_view_faces_press_heading_button(&fx->state, 0, DF_HEADING_ACTION_NAME);
+	uint32_t tiles_id = 0;
+	const ui_view* page = df_view_faces_ops.view();
+	for (uint32_t i = 0; i < page->count; ++i)
+	{
+		tiles_id = page->def[i].kind == UI_TILES ? page->def[i].id : tiles_id;
+	}
+	faces_page_event(&fx->state, UI_EV_PRESS, tiles_id, shown->sections[0].actions[0].key, 0);
 	df_array sel;
 	df_array_init(&sel, sizeof(int32_t));
 	(void)df_view_faces_selected_cells(&sel);
@@ -1600,6 +1618,93 @@ static void choose_face_order(df_view_state* s, df_face_order order)
 	}
 }
 
+static ui_tiles_state* faces_page_tiles(void)
+{
+	ui_view* view = df_view_faces_ops.view();
+	for (uint32_t i = 0; i < view->count; ++i)
+	{
+		if (view->def[i].kind == UI_TILES)
+		{
+			return (ui_tiles_state*)(void*)((uint8_t*)(void*)view + view->def[i].state);
+		}
+	}
+	return NULL;
+}
+
+static void faces_page_event(df_view_state* s, uint16_t type, uint32_t id, uint64_t item, int64_t value)
+{
+	ui_event e = {0};
+	e.type = type;
+	e.id = id;
+	e.item = item;
+	e.in.value = value;
+	(void)df_view_faces_ops.fn(s, df_view_faces_ops.view(), &e, NULL);
+}
+
+/* Purpose: the named people as the People pane lists them, the surname headings among them. */
+static dd_string people_listed(dd_slice_u8 out)
+{
+	size_t count = 0;
+	const df_face_row* rows = df_view_faces_rows(&count);
+	(void)df_text_copy(out, df_string_empty());
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (df_face_row_is_named(&rows[i]) || rows[i].what == DF_FACE_ROW_SURNAME)
+		{
+			(void)df_text_append(out, dd_string_cstr(rows[i].title));
+			(void)df_text_append(out, df_cs(rows[i].what == DF_FACE_ROW_SURNAME ? "/ " : ", "));
+		}
+	}
+	return df_text_of(dd_view_of(out.p, out.len));
+}
+
+// docs/faces.md#91-people: filed by family name, or listed by first name, or with the most clips first.
+static void should_list_people_in_the_order_chosen(dd_test* t)
+{
+	recognition_fixture f;
+	recognition_fixture_init(&f);
+	const uint32_t zoe = df_face_book_create(&f.book, df_cs("Zoe Ash"));
+	const uint32_t bea = df_face_book_create(&f.book, df_cs("Bea Ash"));
+	const uint32_t max = df_face_book_create(&f.book, df_cs("Max Cole"));
+	static const char* const clips[] = {"m1.mp4", "m2.mp4", "m3.mp4", "z1.mp4", "z2.mp4", "b1.mp4"};
+	const uint32_t who[] = {max, max, max, zoe, zoe, bea};
+	df_face_mark mark;
+	df_face_mark_init(&mark);
+	mark.box = f.left;
+	for (size_t i = 0; i < sizeof clips / sizeof clips[0]; ++i)
+	{
+		const df_faces_vector look = leaning_vector((int32_t)who[i], (int32_t)who[i] + 1, 0.0f, (int32_t)i + 1);
+		df_faces_found_face face = face_like(&look, f.left, true);
+		(void)recognition_add(&f, dd_string_cstr(clips[i]), (df_faces_found_face_view){&face, 1});
+		df_faces_found_face_free(&face);
+		mark.person = who[i];
+		recognition_set_marks(&f, recognition_path(dd_string_cstr(clips[i])), (df_face_mark_view){&mark, 1});
+	}
+	df_face_mark_free(&mark);
+
+	const int32_t saved = df_setting()->faces.people_order;
+	df_setting()->faces.people_order = DF_PEOPLE_ORDER_LAST_NAME;
+	faces_view_fixture v;
+	faces_view_fixture_init(&v, t, &f, no_regions, NULL);
+	df_view_state* s = &v.fx->state;
+	uint8_t buf[256];
+	const dd_slice_u8 out = dd_slice_of(buf, sizeof buf);
+	df_expect_text_eq(t, df_cs("Ash/ Bea Ash, Zoe Ash, Max Cole, "), people_listed(out), "by family name", __FILE__,
+	                  __LINE__);
+	df_view_faces_set_people_order(s, DF_PEOPLE_ORDER_FIRST_NAME);
+	df_expect_text_eq(t, df_cs("Bea Ash, Max Cole, Zoe Ash, "), people_listed(out),
+	                  "by first name, with no family's heading to break the alphabet", __FILE__, __LINE__);
+	df_view_faces_set_people_order(s, DF_PEOPLE_ORDER_CONFIRMED);
+	df_expect_text_eq(t, df_cs("Max Cole, Zoe Ash, Bea Ash, "), people_listed(out), "the most confirmed clips first",
+	                  __FILE__, __LINE__);
+	df_expect_i32_eq(t, DF_PEOPLE_ORDER_CONFIRMED, df_setting()->faces.people_order, "and the setting keeps it",
+	                 __FILE__, __LINE__);
+
+	df_setting()->faces.people_order = saved;
+	faces_view_fixture_free(&v);
+	recognition_fixture_free(&f);
+}
+
 // Clips cut from one long video are told by their names, and by the faces in them looking alike.
 static void should_order_a_persons_page_by_filename_or_likeness(dd_test* t)
 {
@@ -1669,6 +1774,31 @@ static void should_order_a_persons_page_by_filename_or_likeness(dd_test* t)
 		df_expect_bool_eq(t, true, cells[i - 1].score >= cells[i].score, "and best match first as before", __FILE__,
 		                  __LINE__);
 	}
+
+	/* The status bar's slider sizes the faces as it moves. */
+	const int32_t size_before = df_setting()->faces.tile_size;
+	const int16_t width_before = faces_page_tiles()->items.binding.templates->width;
+	ui_event slid = {0};
+	slid.type = UI_EV_CHANGE;
+	slid.id = DF_STATUS_FACE_SIZE;
+	slid.in.number = size_before == DF_FACES_MAX_TILE_SIZE ? DF_FACES_MIN_TILE_SIZE : DF_FACES_MAX_TILE_SIZE;
+	(void)df_toolbar_status_fn(s, df_toolbar_status_view(), &slid, NULL);
+	df_expect_bool_eq(t, true, faces_page_tiles()->items.binding.templates->width != width_before,
+	                  "the slider changes how large the faces are", __FILE__, __LINE__);
+	df_view_faces_set_tile_size(s, size_before);
+
+	/* Another person chosen in the list starts at the top, wherever this page was scrolled to. */
+	faces_page_tiles()->items.scroll.offset.y = 400.0f;
+	const ui_view* page = df_view_faces_ops.view();
+	for (uint32_t i = 0; i < page->count; ++i)
+	{
+		if (page->def[i].kind == UI_LIST && (page->def[i].flags & UI_DROP) != 0)
+		{
+			faces_page_event(s, UI_EV_SELECT, page->def[i].id, 0, 0);
+		}
+	}
+	df_expect_f64_eq(t, 0.0, (double)faces_page_tiles()->items.scroll.offset.y, "the page starts at its top", __FILE__,
+	                 __LINE__);
 
 	faces_view_fixture_free(&v);
 	recognition_fixture_free(&f);
@@ -3336,6 +3466,9 @@ static void should_review_name_and_undo_selected_faces(dd_test* t)
 		                    nb.y + nb.height <= cb.y + cb.height;
 		df_expect_bool_eq(t, true, no_overlap_c && no_overlap_r && inside,
 		                  "naming as someone else has a corner of the face's own", __FILE__, __LINE__);
+		df_expect_bool_eq(t, true, rej_b.x + rej_b.width * 2.0f <= conf_b.x,
+		                  "Not and Confirm are on opposite sides, so neither is pressed for the other", __FILE__,
+		                  __LINE__);
 
 		cells = df_view_faces_cells(&ccount);
 		const df_faces_shown target = cells[idx3].shown;
@@ -4997,6 +5130,7 @@ static const dd_test_case faces_2_cases[] = {
 	{"Should offer whom a face most likely is when naming it", should_offer_whom_a_face_most_likely_is_when_naming_it},
 	{"Should not offer whom a face cannot be when naming it", should_not_offer_whom_a_face_cannot_be_when_naming_it},
 	{"Should list whom to name a face most likely first", should_list_whom_to_name_a_face_most_likely_first},
+	{"Should list people in the order chosen", should_list_people_in_the_order_chosen},
 	{"Should order a person's page by filename or likeness", should_order_a_persons_page_by_filename_or_likeness},
 	{"Should name the only face of a picture", should_name_the_only_face_of_a_picture},
 	{"Should keep faces below half similarity in Unknown", should_keep_faces_below_half_similarity_in_unknown},

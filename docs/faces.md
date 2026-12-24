@@ -563,10 +563,11 @@ faces**, and last, under **Probably not faces** and in no group, those resemblin
 `same_face` ([§5.3](#53-comparing-faces)) - found by comparing Unknown with the faces so marked alone, which are few. A
 group's faces, and those of each heading after the groups, are in the order their pictures were taken, the oldest first
 and those with no date last, then by path; the line under Unknown's name says so - **Lookalikes together, largest groups
-first, each by date taken**. The scroll bar names each heading's band, as Items' does, wrapping names so the bar is no
-wider than the widest word.
+first, each by date taken**. The section bar beside the faces tints each heading's band by what is under it - the groups
+blue and purple in turn, the unique faces green, the unclear ones amber, the probably not faces red - and pointing at a
+band names it.
 
-Where the book can be changed, a group's heading ends with **Name all**, naming every face under it as one person
+Where the book can be changed, a group's heading ends with a button for **Name all**, naming every face under it as one person
 through the popup **F2** opens ([§9.5](#95-naming-a-face)), and **Hide all**; the unique and unclear headings, of many
 people, have **Hide all** alone. Each acts as selecting the faces and pressing **F2** or **H** does, leaving the same
 receipt and **Undo**, its bubble saying what it will do to how many faces. **Probably not faces** ends with **Mark all
@@ -585,18 +586,22 @@ Each person has one row, with the pictures they are confirmed in, the faces sugg
 representative confirmed faces. People are filed by family name - the last word, before a suffix such as Jr. or III, or
 the first word of a Chinese, Japanese or Korean name written with a space - or by the whole name where it has none; two
 or more sharing one are listed under a heading for it, which folds the list only, and a filter still finds them. The
-rail scrolls, resizes with the pane and marks selected rows, offscreen ones included; a name too long ends in an
+list above the names chooses another order, which the setting keeps: **By first name**, **Most confirmed clips** or
+**Most suggested clips**, none of them with family headings. The rail scrolls, resizes with the pane - dragged anywhere
+along its edge - and marks selected rows, offscreen ones included; a name too long ends in an
 ellipsis, shown whole on pointing.
 
 ### 9.2 Faces
 
-A person's page lists **Confirmed** then **Suggested**, strongest first; **Confirm all**, ending the Suggested heading,
+A person's page lists **Confirmed** then **Suggested**, each under a large title, strongest first, and starts at its top
+whenever another person is chosen; **Confirm all**, ending the Suggested heading,
 confirms every suggestion once the user agrees. A low score never revokes a name. The list beside
 **Their years** orders each of the two within itself: **Best match first**; **Sorted by filename**, clip 2 before clip
 10, so clips cut from one video and named alike sit together; or **Similar faces together**, from the best match on,
 each next face the one most like any already listed. Likeness is worked out off the UI thread, the page staying best
 match first until it is. The choice holds for every person until Diffractor closes. Pointing at a suggestion shows four
-buttons on its picture, for that face alone: **Not this person** and **Confirm** at the top right, **Name as someone
+buttons on its picture, for that face alone: **Not this person** at the top left and **Confirm** at the top right, far
+enough apart that neither is pressed for the other, **Name as someone
 else** at the bottom left ([§9.5](#95-naming-a-face)) and **Not a face** at the bottom right, each saying what it does
 when pointed at. After one is pressed, the face that comes to lie under the pointer shows its own.
 
@@ -627,6 +632,9 @@ The page holds its place through confirmations, drags and new suggestions: a vis
 and elsewhere a nearby face still in the same section stays put. Unknown and Hidden only lose faces while shown, so
 there the first heading or face still listed keeps its place, or takes that of the first that left, and the rest close
 up.
+
+Selecting one face shows its whole picture, or its video's frame, at the foot of the panel on the right, with a box
+round the face.
 
 Pointing at a face shows its whole photo upright, within a third of the window's width and height, the face outlined,
 with the name - and **Suggested** for an offer - above, and the filename, date and place below. A video's face is shown

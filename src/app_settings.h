@@ -281,6 +281,8 @@ typedef struct df_settings_faces
 	/* The width of the People pane in device-independent pixels; 0 for its default. */
 	int32_t groups_width;
 	int32_t tile_size;
+	/* A df_people_order: how the People pane lists the people. */
+	int32_t people_order;
 	/* docs/faces.md#95-naming-a-face: naming a picture's only face goes on to the next picture. */
 	bool next_after_naming;
 } df_settings_faces;

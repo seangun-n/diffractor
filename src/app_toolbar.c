@@ -29,6 +29,7 @@
 #include "model_index.h"
 #include "ui_elements.h"
 #include "ui_view.h"
+#include "view_faces.h"
 #include "util_interfaces.h"
 
 #include <stdio.h>
@@ -980,11 +981,7 @@ uint32_t df_toolbar_status_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			status_state.face_size_dragging = true;
 			const int32_t sz = (int32_t)e->in.number;
-			if (df_setting()->faces.tile_size != sz)
-			{
-				df_setting()->faces.tile_size = sz;
-				df_frame_invalidate_view(DF_VIEW_INVALID_VIEW_LAYOUT);
-			}
+			df_view_faces_set_tile_size(df_view_state_instance(), sz);
 			return UI_DONE;
 		}
 		break;
@@ -1007,8 +1004,7 @@ uint32_t df_toolbar_status_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == DF_STATUS_FACE_SIZE)
 		{
 			status_state.face_size_dragging = false;
-			df_setting()->faces.tile_size = (int32_t)e->in.number;
-			df_frame_invalidate_view(DF_VIEW_INVALID_VIEW_LAYOUT);
+			df_view_faces_set_tile_size(df_view_state_instance(), (int32_t)e->in.number);
 			df_frame_focus_view();
 			return UI_DONE;
 		}
