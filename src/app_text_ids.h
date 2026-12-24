@@ -1526,11 +1526,13 @@ typedef enum df_text_id
 	DF_T_LOOKS_HELD_FMT = 1506,
 	DF_T_LOOKS_TOOLTIP_WHOLE = 1507,
 	DF_T_LOOKS_TOOLTIP_BEST = 1508,
+	DF_T_FACES_COUNT_NEEDS_NAME_FMT = 1509,
+	DF_T_FACES_ONE_NEEDS_NAME = 1510,
 } df_text_id;
 
 enum
 {
-	DF_TEXT_COUNT = 1509 /* ids 0 to DF_TEXT_COUNT - 1 */
+	DF_TEXT_COUNT = 1511 /* ids 0 to DF_TEXT_COUNT - 1 */
 };
 
 typedef enum df_plural_id

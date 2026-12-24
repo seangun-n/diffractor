@@ -8538,7 +8538,7 @@ static void check_item_faces(dd_test* t, tile_paint_fixture* p, dd_string text, 
 	}
 	df_expect_bool_eq(t, true,
 	                  sidebar_named_node(shown, UI_ROLE_TEXT, text) != NULL ||
-	                      sidebar_named_node(shown, UI_ROLE_CHECK_BOX, text) != NULL,
+	                      sidebar_named_node(shown, UI_ROLE_LINK, text) != NULL,
 	                  what, __FILE__, __LINE__);
 	df_expect_u32_eq(t, (uint32_t)cells,
 	                 (uint32_t)count_named_nodes(shown, UI_ROLE_BUTTON, df_tt(DF_T_FACES_NAME_FACE)), what, __FILE__,
@@ -8662,11 +8662,12 @@ static void should_list_the_faces_of_the_shown_item(dd_test* t)
 	df_view_items_faces_changed(s);
 	const dd_string none = df_string_empty();
 	check_item_faces(t, p, df_tt(DF_T_FACES_NEEDS_NAME), 2, none, "a face of nobody known needs a name");
-	check_item_faces(t, p, df_cs("Robin"), 2, none, "and one like a named face is offered as them");
+	check_item_faces(t, p, df_tt(DF_T_FACES_ONE_NEEDS_NAME), 2, none, "and the heading counts it");
+	check_item_faces(t, p, df_cs("Robin"), 2, none, "one like a named face is offered as them");
 	check_item_faces(t, p, df_tt(DF_T_FACES_SUGGESTED), 2, df_tt(DF_T_BUTTON_CONFIRM), "said to be a suggestion");
 	check_item_faces(t, p, df_tt(DF_T_FACES_CONFIRMED), 2, df_tt(DF_T_COMMAND_FACE_HIDE), "which Confirm settles");
-	check_item_faces(t, p, df_tt(DF_T_FACES_NEEDS_NAME), 1, df_tt(DF_T_COMMAND_FACE_NOT_A_FACE),
-	                 "Hide takes the face away and leaves the other");
+	check_item_faces(t, p, df_tt(DF_T_FACES_CONFIRMED), 1, df_tt(DF_T_COMMAND_FACE_NOT_A_FACE),
+	                 "Hide takes away the first face, the one with no name, and leaves the other");
 	check_item_faces(t, p, df_tt(DF_T_FACES_NONE_IN_ITEM), 0, none, "as Not a face does");
 
 	show_tile_item(p, 1);
@@ -8697,6 +8698,13 @@ static bool press_item_faces(dd_test* t, tile_paint_fixture* p, uint32_t role, d
 	return found;
 }
 
+static df_command probed_command;
+
+static void note_probed_command(df_command id)
+{
+	probed_command = id;
+}
+
 // The faces below an item can be named together: all that have no confirmed name, or those ticked. Every suggestion can
 // be confirmed at once, and a letter typed for the name is a letter, whatever command has it for a key.
 static void should_name_several_faces_of_the_shown_item_at_once(dd_test* t)
@@ -8714,14 +8722,27 @@ static void should_name_several_faces_of_the_shown_item_at_once(dd_test* t)
 	df_dialog_set_window_for_test(p->w);
 	const dd_string none = df_string_empty();
 	check_item_faces(t, p, df_cs("Robin"), 2, none, "two faces, one suggested");
-	DD_EXPECT(t, press_item_faces(t, p, UI_ROLE_CHECK_BOX, df_tt(DF_T_FACES_NEEDS_NAME)));
-	df_expect_bool_eq(t, false, press_item_faces(t, p, UI_ROLE_BUTTON, df_cs("Confirm ticked (1)")),
+	/* Clicking a face selects it, and leaves the keyboard's commands with the player. */
+	const ui_input space = {.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .key = UI_KEY_SPACE};
+	df_frame_set_command_probe_for_test(note_probed_command);
+	const dd_string presses[] = {df_tt(DF_T_FACES_NEEDS_NAME), df_tt(DF_T_FACES_NEEDS_NAME), df_tt(DF_T_FACES_REJECT)};
+	for (size_t i = 0; i < 3; ++i)
+	{
+		DD_EXPECT(t, press_item_faces(t, p, i < 2 ? UI_ROLE_LINK : UI_ROLE_BUTTON, presses[i]));
+		probed_command = (df_command)0;
+		(void)ui_window_input(p->w, &space);
+		df_expect_bool_eq(t, true, probed_command == DF_CMD_PLAY, "space plays after a click on a face", __FILE__,
+		                  __LINE__);
+	}
+	df_frame_set_command_probe_for_test(NULL);
+	DD_EXPECT(t, press_item_faces(t, p, UI_ROLE_LINK, df_tt(DF_T_FACES_NEEDS_NAME)));
+	df_expect_bool_eq(t, false, press_item_faces(t, p, UI_ROLE_BUTTON, df_cs("Confirm selected (1)")),
 	                  "what is ticked is no suggestion", __FILE__, __LINE__);
-	df_expect_bool_eq(t, true, press_item_faces(t, p, UI_ROLE_BUTTON, df_cs("Name ticked (1)")),
+	df_expect_bool_eq(t, true, press_item_faces(t, p, UI_ROLE_BUTTON, df_cs("Name selected (1)")),
 	                  "the button names what is ticked", __FILE__, __LINE__);
 	DD_EXPECT(t, df_dialog_is_open());
 	dlg_key(p->w, UI_KEY_ESCAPE);
-	df_expect_bool_eq(t, true, press_item_faces(t, p, UI_ROLE_CHECK_BOX, df_tt(DF_T_FACES_NEEDS_NAME)),
+	df_expect_bool_eq(t, true, press_item_faces(t, p, UI_ROLE_LINK, df_tt(DF_T_FACES_NEEDS_NAME)),
 	                  "cancelled, it is still ticked and unnamed", __FILE__, __LINE__);
 	df_expect_bool_eq(t, true, press_item_faces(t, p, UI_ROLE_BUTTON, df_cs("Name all (2)")),
 	                  "with none ticked it names every one", __FILE__, __LINE__);
@@ -8734,8 +8755,8 @@ static void should_name_several_faces_of_the_shown_item_at_once(dd_test* t)
 	const ui_snapshot* shown = NULL;
 	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
 	{
-		df_expect_u32_eq(t, 2, (uint32_t)count_named_nodes(shown, UI_ROLE_CHECK_BOX, df_cs("Kim")), "both of them",
-		                 __FILE__, __LINE__);
+		df_expect_u32_eq(t, 2, (uint32_t)count_named_nodes(shown, UI_ROLE_LINK, df_cs("Kim")), "both of them", __FILE__,
+		                 __LINE__);
 		dd_block_free(&shown->block, t->alloc);
 	}
 	df_dialog_set_window_for_test(NULL);

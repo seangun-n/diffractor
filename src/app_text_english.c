@@ -1483,17 +1483,17 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Yes, this is the person named here. Diffractor learns from it."),
 	DD_STR("This is someone else. That name is not suggested for this face again."),
 	DD_STR("Say who this is: choose a name, or type a new one."),
-	DD_STR("A real face you do not want to name. It leaves the lists; Hidden in Faces brings it back."),
-	DD_STR("The scan was wrong: this is not a face at all. Hidden in Faces brings it back."),
-	DD_STR("Tick several faces to name or confirm just those together."),
+	DD_STR("A real face you do not want to name. It is no longer shown. To undo this, open Faces and look in the Hidden list."),
+	DD_STR("The scan was wrong: this is not a face at all. It is no longer shown. To undo this, open Faces and look in the Hidden list."),
+	DD_STR("Click to select this face. With several selected, you can name or confirm them together."),
 	DD_STR("Name all ({0})"),
-	DD_STR("Name ticked ({0})"),
+	DD_STR("Name selected ({0})"),
 	DD_STR("Confirm all ({0})"),
-	DD_STR("Confirm ticked ({0})"),
-	DD_STR("Gives one name to every face here that has none confirmed yet. Tick faces to name only those."),
-	DD_STR("Gives one name to the faces you ticked."),
-	DD_STR("Says yes to every name suggested here. Tick faces to confirm only those."),
-	DD_STR("Says yes to the names suggested for the faces you ticked."),
+	DD_STR("Confirm selected ({0})"),
+	DD_STR("Gives one name to every face here that has none confirmed yet. Click faces to name only those."),
+	DD_STR("Gives one name to the faces you selected."),
+	DD_STR("Says yes to every name suggested here. Click faces to confirm only those."),
+	DD_STR("Says yes to the names suggested for the faces you selected."),
 	DD_STR("Find similar looks"),
 	DD_STR("Show the videos in the collection whose light and color look most like this one's, closest first."),
 	DD_STR("looks"),
@@ -1521,6 +1521,8 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("{} of {} clips read. The rest are read while nothing plays."),
 	DD_STR("Compares up to 12 frames of each clip, in any order. Matches play from the beginning."),
 	DD_STR("Finds the one moment of each clip that looks most like any moment of the starting clip."),
+	DD_STR("Faces: {0} need a name"),
+	DD_STR("Faces: 1 needs a name"),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3033,6 +3035,8 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("looks_held_fmt"),
 	DD_STR("looks_tooltip_whole"),
 	DD_STR("looks_tooltip_best"),
+	DD_STR("faces_count_needs_name_fmt"),
+	DD_STR("faces_one_needs_name"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {
