@@ -8637,6 +8637,91 @@ static void should_complete_and_remember_tags_in_the_tag_window(dd_test* t)
 	tag_window_test_end(t, &tt);
 }
 
+/* Where and how large the open dialog's node of the role and name is, in pixels; zero where it does not show. */
+static ld_rect dialog_node(dd_test* t, ui_window* w, uint32_t role, dd_string name)
+{
+	ld_rect found = {0, 0, 0, 0};
+	const ui_view* const dialog = df_dialog_current();
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* snap = NULL;
+	if (DD_EXPECT(t, dialog != NULL) && DD_EXPECT_OK(t, ui_window_snapshot(w, &pack, &snap)))
+	{
+		const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
+		for (size_t i = 0; i < nodes.len; ++i)
+		{
+			const ui_snapshot_node* n = &nodes.p[i];
+			if (n->view == dialog->index && n->role == role && n->height > 0 &&
+			    (name.len == 0 || dd_string_eq(ui_snapshot_string(snap, n->name), name)))
+			{
+				found = (ld_rect){n->x, n->y, n->x + n->width, n->y + n->height};
+				break;
+			}
+		}
+		dd_block_free(&snap->block, t->alloc);
+	}
+	return found;
+}
+
+// What can be taken off comes first in the tag window, and a list with nothing in it takes no room. The box grows as the
+// tags typed no longer fit one line: the tags are completed from a row beneath it, and Enter still accepts them.
+static void should_grow_the_tag_box_and_list_removable_tags_first(dd_test* t)
+{
+	tag_window_test tt;
+	if (!tag_window_test_begin(t, &tt, "tag-long"))
+	{
+		return;
+	}
+	df_view_state* s = &tt.fx->state;
+	df_recent_state_add(&s->recent_tags, df_cs("holiday"));
+	ui_window* w = tt.dw.w;
+	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	df_expect_i32_eq(t, 0, dialog_node(t, w, UI_ROLE_TEXT, df_tt(DF_T_TAGS_REMOVE_LABEL)).bottom,
+	                 "nothing to take off, so no heading", __FILE__, __LINE__);
+	dlg_type(w, "sunset");
+	dlg_key(w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
+
+	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	const ld_rect removable = dialog_node(t, w, UI_ROLE_TEXT, df_tt(DF_T_TAGS_REMOVE_LABEL));
+	const ld_rect common = dialog_node(t, w, UI_ROLE_TEXT, df_tt(DF_T_TAGS_COMMON_LABEL));
+	df_expect_bool_eq(t, true, removable.bottom > 0 && common.bottom > removable.bottom, "removable tags come first",
+	                  __FILE__, __LINE__);
+	const ld_rect one = dialog_node(t, w, UI_ROLE_EDIT, df_string_empty());
+	dlg_type(w, "a1 ");
+	char typed[16];
+	for (int32_t i = 2; i <= 40; ++i)
+	{
+		(void)snprintf(typed, sizeof typed, "tag%d ", (int)i);
+		dlg_type(w, typed);
+	}
+	const ld_rect many = dialog_node(t, w, UI_ROLE_EDIT, df_string_empty());
+	df_expect_bool_eq(t, true, 2 * (many.bottom - many.top) > 3 * (one.bottom - one.top), "the box grows", __FILE__,
+	                  __LINE__);
+	dlg_type(w, "hol");
+	const ld_rect offer = dialog_node(t, w, UI_ROLE_BUTTON, df_cs("holiday"));
+	df_expect_bool_eq(t, true, offer.bottom > many.bottom, "a tag it may be is offered beneath", __FILE__, __LINE__);
+	dlg_key(w, UI_KEY_TAB);
+	dlg_key(w, UI_KEY_ENTER);
+	df_expect_bool_eq(t, true, df_dialog_is_open(), "taking it does not accept", __FILE__, __LINE__);
+	dlg_type(w, "last");
+	dlg_key(w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
+	df_expect_bool_eq(t, false, df_dialog_is_open(), "Enter does", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, file_has_tag(tt.root, "first.mp4", "holiday"), "completed", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, file_has_tag(tt.root, "first.mp4", "tag17"), "with the ones in between", __FILE__,
+	                  __LINE__);
+	df_expect_bool_eq(t, true, file_has_tag(tt.root, "first.mp4", "last"), "and the last", __FILE__, __LINE__);
+
+	/* Offered again they fill the tall box from the start, selected; one typed over them replaces them all. */
+	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	dlg_type(w, "-tag17");
+	dlg_key(w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
+	df_expect_bool_eq(t, false, file_has_tag(tt.root, "first.mp4", "tag17"), "typing replaces the last tags", __FILE__,
+	                  __LINE__);
+	tag_window_test_end(t, &tt);
+}
+
 typedef struct dialog_answers
 {
 	uint32_t calls;
@@ -9733,6 +9818,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should size the tiles as the size slider moves", should_size_the_tiles_as_the_size_slider_moves},
 	{"Should leave a video untagged when the tag window is cancelled",
      should_leave_a_video_untagged_when_the_tag_window_is_cancelled},
+	{"Should grow the tag box and list removable tags first", should_grow_the_tag_box_and_list_removable_tags_first},
 	{"Should complete and remember tags in the tag window", should_complete_and_remember_tags_in_the_tag_window},
 	{"Should answer Escape as a dialog's Cancel", should_answer_escape_as_a_dialog_s_cancel},
 	{"Should close Photo Edit only after a confirmed copy", should_close_photo_edit_only_after_a_confirmed_copy},

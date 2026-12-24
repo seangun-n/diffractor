@@ -24,6 +24,8 @@
 #include "ui_dialog.h"
 #include "util_top.h"
 #include "view_tag_review.h"
+#include "libdesktop/draw/text.h"
+#include "libdesktop/platform/window.h"
 #include "libdesktop/text/compare.h"
 #include "libdesktop/text/strings.h"
 #include "libdesktop/ui/controls.h"
@@ -32,7 +34,7 @@
 
 enum
 {
-	DF_TAGS_MAX_WORDS = 32,
+	DF_TAGS_MAX_WORDS = 64,
 	DF_TAGS_RECOMMENDED_LIMIT = 20,
 	DF_TAGS_MAX_COMPLETIONS = 20,
 	ID_TAGS_SPLIT = 1,
@@ -869,7 +871,7 @@ static uint32_t fill_existing_chips(const df_view_state* s, df_tag_word_chip* ch
 	df_array_init(&existing_counts, sizeof(df_text_word_count));
 	(void)df_view_state_selected_tags(s, &existing_counts);
 	uint32_t count = 0;
-	for (size_t j = 0; j < existing_counts.count && count < DF_TAGS_RECOMMENDED_LIMIT; ++j)
+	for (size_t j = 0; j < existing_counts.count && count < DF_TAGS_MAX_WORDS; ++j)
 	{
 		const df_text_word_count* wc = (const df_text_word_count*)df_array_at(&existing_counts, j);
 		df_tag_word_chip* chip = &chips[count++];
@@ -1407,6 +1409,9 @@ enum
 	TW_ID_TITLE,
 	TW_ID_INFO,
 	TW_ID_EDIT,
+	TW_ID_AREA,
+	TW_ID_MATCHES,
+	TW_ID_MATCH_BTN,
 	TW_ID_SCROLL,
 	TW_ID_FAV_TITLE,
 	TW_ID_FAV_REPEAT,
@@ -1422,6 +1427,20 @@ enum
 	TW_ID_CLOSE
 };
 
+enum
+{
+	TW_WIDTH = 640, /* dips, or what the main window has room for */
+	TW_LEAST_WIDTH = 440,
+	TW_EDGE = 40,             /* kept free either side of the dialog */
+	TW_FIXED_HEIGHT = 250,    /* all but the chips: title, edit, help and buttons */
+	TW_LEAST_CHIPS = 260,     /* what the chips may take however small the main window */
+	TW_SPARE_HEIGHT = 64,     /* kept free under the chips, for the box to grow into before they have to scroll */
+	TW_AREA_MAX_HEIGHT = 150, /* a box of about seven lines; past that it scrolls */
+	TW_EDIT_PADDING = 24,
+	TW_FONT = 14,
+	TW_MATCHES_MAX = 6
+};
+
 typedef struct tw_block
 {
 	ui_view view;
@@ -1434,6 +1453,10 @@ typedef struct tw_block
 	ui_edit_state edit;
 	char edit_buf[DF_TAGS_TEXT_CAP];
 	char edit_undo[DF_TAGS_TEXT_CAP];
+	ui_text_area_state area;
+	char area_undo[DF_TAGS_TEXT_CAP];
+	ui_repeat_state matches;
+	df_tag_word_chip match_chips[TW_MATCHES_MAX];
 	ui_label_state help;
 	ui_scroll_state scroll;
 	ui_label_state fav_title;
@@ -1449,18 +1472,6 @@ typedef struct tw_block
 	ui_button_state cancel_btn;
 	ui_button_state close_btn;
 } tw_block;
-
-/* UI thread. items is what was selected as the window opened: what plays next may select something else before the
-   tags are accepted, and they are meant for what was on screen when they were asked for. */
-static struct
-{
-	bool open;
-	df_view_state* s;
-	df_item_set items;
-	df_array vocab;                   /* df_tag_vocab_entry */
-	char last_tags[DF_TAGS_TEXT_CAP]; /* as last accepted, offered again the next time */
-	tw_block block;
-} tw;
 
 #define TW_CHIPS(title_id, repeat_id, button_id, label_text, title_member, repeat_member, chips_member)                \
 	{.kind = UI_LABEL, .id = (title_id), .label = (label_text), .state = offsetof(tw_block, title_member)},            \
@@ -1489,7 +1500,7 @@ static const ui_def tw_def[] = {
      .gap = 8,
      .flags = UI_CAPTION,
      .state = offsetof(tw_block, root)},
-	DF_DIALOG_CONTENT(6, 8),
+	DF_DIALOG_CONTENT(8, 8),
 	{.kind = UI_ROW, .children = 2, .gap = 10, .align = UI_ALIGN_START},
 	{.kind = UI_ICON,
      .id = TW_ID_ICON,
@@ -1519,21 +1530,49 @@ static const ui_def tw_def[] = {
      .capacity = sizeof(((tw_block*)0)->edit_buf),
      .extra = offsetof(tw_block, edit_undo),
      .extra_capacity = sizeof(((tw_block*)0)->edit_undo)},
+	/* The same text, once it is too long for one line: UI_EDIT cannot wrap, and UI_TEXT_AREA has no completions, so
+       the row after it offers those. */
+	{.kind = UI_TEXT_AREA,
+     .id = TW_ID_AREA,
+     .max_height = TW_AREA_MAX_HEIGHT,
+     .flags = UI_FOCUSABLE | UI_HIDDEN,
+     .state = offsetof(tw_block, area),
+     .buffer = offsetof(tw_block, edit_buf),
+     .capacity = sizeof(((tw_block*)0)->edit_buf),
+     .extra = offsetof(tw_block, area_undo),
+     .extra_capacity = sizeof(((tw_block*)0)->area_undo)},
+	{.kind = UI_REPEAT,
+     .children = 1,
+     .id = TW_ID_MATCHES,
+     .state = offsetof(tw_block, matches),
+     .extra = offsetof(tw_block, match_chips),
+     .extra_capacity = sizeof(((tw_block*)0)->match_chips),
+     .stride = sizeof(df_tag_word_chip),
+     .style = UI_REPEAT_ROW,
+     .flags = UI_WRAP | UI_HIDDEN,
+     .gap = 4},
+	{.kind = UI_BUTTON,
+     .id = TW_ID_MATCH_BTN,
+     .icon = DF_ICON_ADD,
+     .state = offsetof(tw_block, match_chips) + offsetof(df_tag_word_chip, btn),
+     .buffer = offsetof(tw_block, match_chips) + offsetof(df_tag_word_chip, label),
+     .capacity = sizeof(((df_tag_word_chip*)0)->label)},
 	{.kind = UI_LABEL, .label = DF_T_HELP_TAG_ADD_REMOVE, .flags = UI_WRAP, .state = offsetof(tw_block, help)},
 	{.kind = UI_SCROLL,
      .id = TW_ID_SCROLL,
      .children = 1,
-     .max_height = 260,
+     .max_height = TW_LEAST_CHIPS, /* or what the main window has room for: df_tag_window_invoke */
      .grow = 1,
      .style = UI_SCROLL_VERTICAL,
      .state = offsetof(tw_block, scroll)},
-	{.kind = UI_COLUMN, .children = 6, .gap = 6},
-	TW_CHIPS(TW_ID_FAV_TITLE, TW_ID_FAV_REPEAT, TW_ID_FAV_BTN, DF_T_TAGS_FAVORITE_LABEL, fav_title, fav_repeat,
-             fav_chips),
-	TW_CHIPS(TW_ID_COMMON_TITLE, TW_ID_COMMON_REPEAT, TW_ID_COMMON_BTN, DF_T_TAGS_COMMON_LABEL, common_title,
-             common_repeat, common_chips),
+	{.kind = UI_COLUMN, .children = 7, .gap = 6},
 	TW_CHIPS(TW_ID_EXISTING_TITLE, TW_ID_EXISTING_REPEAT, TW_ID_EXISTING_BTN, DF_T_TAGS_REMOVE_LABEL, existing_title,
              existing_repeat, existing_chips),
+	TW_CHIPS(TW_ID_COMMON_TITLE, TW_ID_COMMON_REPEAT, TW_ID_COMMON_BTN, DF_T_TAGS_COMMON_LABEL, common_title,
+             common_repeat, common_chips),
+	TW_CHIPS(TW_ID_FAV_TITLE, TW_ID_FAV_REPEAT, TW_ID_FAV_BTN, DF_T_TAGS_FAVORITE_LABEL, fav_title, fav_repeat,
+             fav_chips),
+	{.kind = UI_SPACER, .height = TW_SPARE_HEIGHT},
 	{.kind = UI_ROW, .children = 3, .gap = 8, .align = UI_JUSTIFY_END},
 	{.kind = UI_SPACER, .grow = 1},
 	{.kind = UI_BUTTON,
@@ -1548,6 +1587,22 @@ static const ui_def tw_def[] = {
      .state = offsetof(tw_block, cancel_btn)},
 	DF_DIALOG_CLOSE(tw_block, close_btn, TW_ID_CLOSE, 0),
 };
+
+/* UI thread. items is what was selected as the window opened: what plays next may select something else before the
+   tags are accepted, and they are meant for what was on screen when they were asked for. */
+static struct
+{
+	bool open;
+	df_view_state* s;
+	df_item_set items;
+	df_array vocab;                   /* df_tag_vocab_entry */
+	char last_tags[DF_TAGS_TEXT_CAP]; /* as last accepted, offered again the next time */
+	char before[DF_TAGS_TEXT_CAP];    /* the box's text before the change being heard: Enter in it adds nothing */
+	bool tall;                        /* the text is too long for one line: the box is the text area */
+	float width;                      /* the dialog's, in dips */
+	ui_def def[sizeof tw_def / sizeof tw_def[0]];
+	tw_block block;
+} tw;
 
 /* Whether the text adds the tag (positive) or takes it off. */
 static bool tw_says(const df_array* actions, dd_string tag, bool positive)
@@ -1588,8 +1643,159 @@ static void tw_sync_chips(void)
 	ui_update_view(&tw.block.view);
 }
 
+static uint32_t tw_box(void)
+{
+	return tw.tall ? TW_ID_AREA : TW_ID_EDIT;
+}
+
+static ui_line* tw_line(void)
+{
+	return tw.tall ? &tw.block.area.line : &tw.block.edit.line;
+}
+
+/* The text's width on one line, in dips. */
+static float tw_text_width(dd_string text)
+{
+	draw_text_cache* cache = pf_text_cache();
+	const draw_font_desc desc = {.family = DD_STR("sans-serif"), .size = (float)TW_FONT, .weight = 400};
+	draw_font font = 0;
+	ld_size size = {0, 0};
+	if (cache == NULL || draw_font_make(cache, &desc, &font) != DD_OK ||
+	    draw_text_measure(cache, font, DRAW_TEXT_SINGLE_LINE, text, INT32_MAX, 0, &size) != DD_OK)
+	{
+		return (float)text.len * (float)TW_FONT * 0.55f;
+	}
+	return (float)size.width;
+}
+
+/* Offers the tags the one at the caret may be, under a box that cannot list them itself. */
+static void tw_show_matches(void)
+{
+	uint32_t count = 0;
+	const dd_string text = df_cs(tw.block.edit_buf);
+	const size_t caret = tw.block.area.line.caret;
+	if (tw.tall && caret <= text.len)
+	{
+		size_t start = 0;
+		df_array offers;
+		df_array_init(&offers, sizeof(dd_string));
+		(void)df_complete_tag_at(text, caret,
+		                         (df_tag_vocab_view){(const df_tag_vocab_entry*)tw.vocab.p, tw.vocab.count}, &start,
+		                         &offers);
+		for (size_t i = 0; start < caret && i < offers.count && count < TW_MATCHES_MAX; ++i)
+		{
+			df_tag_word_chip* chip = &tw.block.match_chips[count++];
+			(void)df_text_copy(dd_slice_of(chip->label, sizeof chip->label),
+			                   *(const dd_string*)df_array_at(&offers, i));
+		}
+		df_array_free(&offers);
+	}
+	tw.block.matches.count = count;
+	ui_show(&tw.block.view, TW_ID_MATCHES, count > 0);
+	ui_update(&tw.block.view, TW_ID_MATCHES);
+}
+
+/* Shows the text in a box of one line, or in one that wraps and grows once it is too long for that, with the caret and
+   the selection where they were. A little is kept free, so that a letter more or less does not switch the two. */
+static void tw_fit_box(void)
+{
+	const float room = tw.width - 2.0f * 12.0f - (float)TW_EDIT_PADDING;
+	const float width = tw_text_width(df_cs(tw.block.edit_buf));
+	const bool tall = width > (tw.tall ? room * 0.85f : room);
+	if (tall != tw.tall)
+	{
+		const ui_line was = *tw_line();
+		char text[DF_TAGS_TEXT_CAP];
+		(void)df_text_copy(dd_slice_of(text, sizeof text), df_cs(tw.block.edit_buf));
+		ui_view* view = &tw.block.view;
+		tw.tall = tall;
+		ui_show(view, tw_box(), true);
+		(void)ui_set_text(view, tw_box(), df_cs(text));
+		(void)ui_focus(view, tw_box());
+		ui_show(view, tall ? TW_ID_EDIT : TW_ID_AREA, false);
+		ui_line* line = tw_line();
+		line->caret = was.caret <= line->len ? was.caret : line->len;
+		line->anchor = was.anchor <= line->len ? was.anchor : line->len;
+	}
+	tw_show_matches();
+}
+
+/* Puts text in the box with the caret at caret. */
+static void tw_set_text(dd_string text, size_t caret)
+{
+	(void)ui_set_text(&tw.block.view, tw_box(), text);
+	ui_line* line = tw_line();
+	line->caret = (uint32_t)(caret < text.len ? caret : text.len);
+	line->anchor = line->caret;
+	(void)df_text_copy(dd_slice_of(tw.before, sizeof tw.before), df_cs(tw.block.edit_buf));
+	tw_fit_box();
+	tw_sync_chips();
+}
+
+/* A box of several lines puts Enter in its text. Whether that is what was typed: the tags are then taken as they were
+   before it. Lines pasted in become one, as tags are parted by spaces. */
+static bool tw_typed_enter(void)
+{
+	char text[DF_TAGS_TEXT_CAP];
+	(void)df_text_copy(dd_slice_of(text, sizeof text), df_cs(tw.block.edit_buf));
+	const size_t len = df_cs(text).len;
+	const size_t caret = tw_line()->caret;
+	size_t breaks = 0;
+	for (size_t i = 0; i < len; ++i)
+	{
+		if (text[i] == '\n' || text[i] == '\r')
+		{
+			text[i] = ' ';
+			++breaks;
+		}
+	}
+	if (breaks == 0)
+	{
+		return false;
+	}
+	if (breaks == 1 && caret > 0 && caret <= len && tw.block.edit_buf[caret - 1] == '\n' &&
+	    len <= df_cs(tw.before).len + 1)
+	{
+		(void)df_text_copy(dd_slice_of(tw.block.edit_buf, sizeof tw.block.edit_buf), df_cs(tw.before));
+		return true;
+	}
+	tw_set_text(df_cs(text), caret);
+	return false;
+}
+
+/* A tag offered under the box, pressed: it takes the place of the one being typed. */
+static void tw_take_match(dd_string tag)
+{
+	char whole[DF_TAGS_TEXT_CAP];
+	const dd_slice_u8 out = dd_slice_of(whole, sizeof whole);
+	const dd_string text = df_cs(tw.block.edit_buf);
+	const size_t caret = tw_line()->caret < text.len ? tw_line()->caret : text.len;
+	size_t start = 0;
+	df_array offers;
+	df_array_init(&offers, sizeof(dd_string));
+	(void)df_complete_tag_at(text, caret, (df_tag_vocab_view){(const df_tag_vocab_entry*)tw.vocab.p, tw.vocab.count},
+	                         &start, &offers);
+	for (size_t i = 0; i < offers.count; ++i)
+	{
+		/* As offered, quoted where the tag needs it. */
+		const dd_string offer = *(const dd_string*)df_array_at(&offers, i);
+		if (dd_string_eq(offer, tag))
+		{
+			(void)df_text_copy(out, (dd_string){text.p, start});
+			(void)df_text_append(out, offer);
+			(void)df_text_append(out, df_cs(" "));
+			const size_t at = df_cs(whole).len;
+			(void)df_text_append(out, (dd_string){text.p + caret, text.len - caret});
+			tw_set_text(df_cs(whole), at);
+			break;
+		}
+	}
+	df_array_free(&offers);
+	(void)ui_focus(&tw.block.view, tw_box());
+}
+
 /* A chip pressed: its tag goes into the edit or out of it, and the keyboard returns there for the next one. */
-static void tw_toggle(ui_view* view, dd_string tag, bool positive)
+static void tw_toggle(dd_string tag, bool positive)
 {
 	char text[DF_TAGS_TEXT_CAP];
 	(void)df_text_copy(dd_slice_of(text, sizeof text), df_cs(tw.block.edit_buf));
@@ -1598,9 +1804,8 @@ static void tw_toggle(ui_view* view, dd_string tag, bool positive)
 	{
 		(void)df_text_append(dd_slice_of(text, sizeof text), df_cs(" ")); /* the next tag typed is one of its own */
 	}
-	(void)ui_set_text(view, TW_ID_EDIT, df_cs(text));
-	tw_sync_chips();
-	(void)ui_focus(view, TW_ID_EDIT);
+	tw_set_text(df_cs(text), df_cs(text).len);
+	(void)ui_focus(&tw.block.view, tw_box());
 }
 
 /* The edit's text with the tag being typed at the caret completed, one row for each tag that may be meant. */
@@ -1703,8 +1908,15 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 	switch (e->type)
 	{
 	case UI_EV_CHANGE:
-		if (e->id == TW_ID_EDIT)
+		if (e->id == tw_box())
 		{
+			if (tw.tall && tw_typed_enter())
+			{
+				tw_accept();
+				return UI_DONE;
+			}
+			(void)df_text_copy(dd_slice_of(tw.before, sizeof tw.before), df_cs(tw.block.edit_buf));
+			tw_fit_box();
 			tw_sync_chips();
 			return UI_DONE;
 		}
@@ -1712,7 +1924,7 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 
 	case UI_EV_COMMIT:
 		/* Not the edit's commit as the keyboard leaves it (via none): only Enter accepts. */
-		if (e->id == TW_ID_EDIT && e->via != UI_VIA_NONE)
+		if (e->id == tw_box() && e->via != UI_VIA_NONE)
 		{
 			tw_accept();
 			return UI_DONE;
@@ -1722,17 +1934,17 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 	case UI_EV_TOGGLE:
 		if (e->id == TW_ID_FAV_BTN && e->item < tw.block.fav_repeat.count)
 		{
-			tw_toggle(view, df_cs(tw.block.fav_chips[e->item].label), true);
+			tw_toggle(df_cs(tw.block.fav_chips[e->item].label), true);
 			return UI_DONE;
 		}
 		if (e->id == TW_ID_COMMON_BTN && e->item < tw.block.common_repeat.count)
 		{
-			tw_toggle(view, df_cs(tw.block.common_chips[e->item].label), true);
+			tw_toggle(df_cs(tw.block.common_chips[e->item].label), true);
 			return UI_DONE;
 		}
 		if (e->id == TW_ID_EXISTING_BTN && e->item < tw.block.existing_repeat.count)
 		{
-			tw_toggle(view, df_cs(tw.block.existing_chips[e->item].label), false);
+			tw_toggle(df_cs(tw.block.existing_chips[e->item].label), false);
 			return UI_DONE;
 		}
 		return UI_DEFAULT;
@@ -1746,6 +1958,11 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 		return UI_DEFAULT;
 
 	case UI_EV_PRESS:
+		if (e->id == TW_ID_MATCH_BTN && e->item < tw.block.matches.count)
+		{
+			tw_take_match(df_cs(tw.block.match_chips[e->item].label));
+			return UI_DONE;
+		}
 		if (e->id == TW_ID_ACCEPT)
 		{
 			tw_accept();
@@ -1770,6 +1987,49 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 	}
 }
 
+/* The dialog is measured as it is shown and keeps that height, so what it has no tags for is hidden first, and its chips
+   may take what the main window has room for. */
+static void tw_size(void)
+{
+	pf_window_info info;
+	float width = (float)TW_WIDTH;
+	float chips = (float)TW_LEAST_CHIPS;
+	if (pf_window_get(DF_WINDOW_MAIN, &info) == DD_OK && info.scale > 0.0)
+	{
+		const float room = (float)((double)info.size.width / info.scale) - 2.0f * (float)TW_EDGE;
+		width = room < width ? room : width;
+		width = width > (float)TW_LEAST_WIDTH ? width : (float)TW_LEAST_WIDTH;
+		const float height = (float)((double)info.size.height / info.scale) - (float)(TW_FIXED_HEIGHT + 2 * TW_EDGE);
+		chips = height > chips ? height : chips;
+	}
+	tw.width = width;
+	const struct
+	{
+		uint32_t title;
+		uint32_t repeat;
+		uint32_t count;
+	} sections[] = {
+		{TW_ID_EXISTING_TITLE, TW_ID_EXISTING_REPEAT, tw.block.existing_repeat.count},
+		{TW_ID_COMMON_TITLE, TW_ID_COMMON_REPEAT, tw.block.common_repeat.count},
+		{TW_ID_FAV_TITLE, TW_ID_FAV_REPEAT, tw.block.fav_repeat.count},
+	};
+	for (size_t row = 0; row < sizeof tw_def / sizeof tw_def[0]; ++row)
+	{
+		ui_def* d = &tw.def[row];
+		if (d->id == TW_ID_SCROLL)
+		{
+			d->max_height = (int16_t)(chips < 2000.0f ? chips : 2000.0f);
+		}
+		for (size_t i = 0; i < sizeof sections / sizeof sections[0]; ++i)
+		{
+			if ((d->id == sections[i].title || d->id == sections[i].repeat) && sections[i].count == 0)
+			{
+				d->flags |= UI_HIDDEN;
+			}
+		}
+	}
+}
+
 void df_tag_window_invoke(df_view_state* s)
 {
 	if (s == NULL)
@@ -1778,7 +2038,7 @@ void df_tag_window_invoke(df_view_state* s)
 	}
 	if (tw.open)
 	{
-		(void)ui_focus(&tw.block.view, TW_ID_EDIT);
+		(void)ui_focus(&tw.block.view, tw_box());
 		return;
 	}
 	const df_item_set* selected = df_view_state_selected_items(s);
@@ -1809,7 +2069,10 @@ void df_tag_window_invoke(df_view_state* s)
 	(void)df_collection_tag_vocabulary(s, df_string_empty(), &tw.vocab);
 
 	memset(&tw.block, 0, sizeof tw.block);
-	tw.block.view.def = tw_def;
+	memcpy(tw.def, tw_def, sizeof tw.def);
+	tw.tall = false;
+	tw.before[0] = 0;
+	tw.block.view.def = tw.def;
 	tw.block.view.count = (uint32_t)(sizeof tw_def / sizeof tw_def[0]);
 	tw.block.view.size = (uint32_t)sizeof tw.block;
 	tw.block.view.name = df_cs("tag_window");
@@ -1824,9 +2087,11 @@ void df_tag_window_invoke(df_view_state* s)
 	                                                 tw.block.common_chips);
 	tw.block.existing_repeat.count = fill_existing_chips(s, tw.block.existing_chips);
 
+	tw_size();
+
 	const ui_dialog_desc desc = {
 		.title = title,
-		.size = {440.0f, 0.0f},
+		.size = {tw.width, 0.0f},
 		.flags = UI_DIALOG_MODAL | UI_DIALOG_DRAWN_CAPTION,
 	};
 	if (ui_dialog_show(w, &tw.block.view, tw_fn, NULL, &desc) != DD_OK)
@@ -1836,16 +2101,12 @@ void df_tag_window_invoke(df_view_state* s)
 	}
 	df_dialog_track(&tw.block.view, false);
 	ui_view* view = &tw.block.view;
-	ui_show(view, TW_ID_FAV_TITLE, tw.block.fav_repeat.count > 0);
-	ui_show(view, TW_ID_FAV_REPEAT, tw.block.fav_repeat.count > 0);
-	ui_show(view, TW_ID_COMMON_TITLE, tw.block.common_repeat.count > 0);
-	ui_show(view, TW_ID_COMMON_REPEAT, tw.block.common_repeat.count > 0);
-	ui_show(view, TW_ID_EXISTING_TITLE, tw.block.existing_repeat.count > 0);
-	ui_show(view, TW_ID_EXISTING_REPEAT, tw.block.existing_repeat.count > 0);
 	tw_sync_chips();
 	(void)ui_focus(view, TW_ID_EDIT);
 	tw.block.edit.line.anchor = 0; /* the last tags are selected: typing replaces them, Enter uses them again */
 	tw.block.edit.line.caret = tw.block.edit.line.len;
+	(void)df_text_copy(dd_slice_of(tw.before, sizeof tw.before), df_cs(tw.block.edit_buf));
+	tw_fit_box();
 }
 
 /* ---- For tests ------------------------------------------------------------------------------------------------ */
