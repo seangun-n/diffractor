@@ -123,7 +123,7 @@ void df_dialog_untrack(ui_view* view);
 /* Gives the open dialog the keyboard's marks, and page the keyboard once the dialog has gone. A dialog is a window of its
    own, so the main window is told it lost the keyboard and ui then draws no caret in any edit of the dialog; and a
    dialog opened as another closes takes the closing one for the view to return to, which leaves the keyboard with
-   nothing. The frame calls it on its tick; focused is whether the main window has the system's keyboard focus. UI
+   nothing. The box that then has it gets the keys that type (df_commands_leave_typing). The frame calls it on its tick; focused is whether the main window has the system's keyboard focus. UI
    thread only. */
 void df_dialog_settle_keyboard(ui_view* page, bool focused);
 

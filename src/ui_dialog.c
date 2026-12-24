@@ -10,6 +10,7 @@
 #include "ui_dialog.h"
 
 #include "app.h"
+#include "app_commands.h"
 #include "app_text.h"
 #include "libdesktop/draw/list.h"
 #include "libdesktop/draw/paint.h"
@@ -314,6 +315,7 @@ static void stack_push(ui_view* view, bool shows_work)
 		state.stack[state.stack_count].shows_work = shows_work;
 		state.stack_count += 1;
 	}
+	df_frame_invalidate_view(DF_VIEW_INVALID_COMMAND_STATE); /* the commands are off while it shows */
 }
 
 static void stack_remove(ui_view* view)
@@ -327,6 +329,7 @@ static void stack_remove(ui_view* view)
 				state.stack[j - 1] = state.stack[j];
 			}
 			state.stack_count -= 1;
+			df_frame_invalidate_view(DF_VIEW_INVALID_COMMAND_STATE);
 			return;
 		}
 	}
@@ -998,6 +1001,7 @@ void df_dialog_settle_keyboard(ui_view* page, bool focused)
 	{
 		ui_window_set_focus(w, page);
 	}
+	df_commands_leave_typing(w);
 }
 
 bool df_dialog_shows_work(void)

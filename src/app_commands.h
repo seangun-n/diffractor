@@ -107,6 +107,11 @@ bool df_commands_is_bound(df_command id);
    and notifies ui_commands_changed(df_frame_window()) when a window is open. UI thread. */
 void df_commands_update_state(void);
 
+/* Leaves the keys that type - a letter, a digit, a sign - to the text box of w that has the keyboard: ui runs a command
+   for a key a box does not take itself, and types only what no command took. The frame calls it as what has the
+   keyboard may have changed. UI thread. */
+void df_commands_leave_typing(const ui_window* w);
+
 /* Command state and metadata accessors. UI thread. */
 bool df_command_enabled(df_command id);
 bool df_command_checked(df_command id);

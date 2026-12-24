@@ -1718,6 +1718,64 @@ const ui_app_def* df_ui_app(void)
 	return &app_def;
 }
 
+/* The commands without the keys that type; as cmd_table, by id. Filled the first time it is wanted. */
+static ui_command cmd_table_typing[DF_COMMAND_COUNT];
+
+static bool key_types(uint16_t chord)
+{
+	const uint16_t key = chord & UI_KEY_MASK;
+	if ((chord & (UI_MOD_CTRL | UI_MOD_ALT | UI_MOD_META)) != 0)
+	{
+		return false;
+	}
+	return key == UI_KEY_SPACE || (key >= '0' && key <= '9') || (key >= 'A' && key <= 'Z') ||
+	       (key >= UI_KEY_NUMPAD_0 && key <= UI_KEY_DIVIDE) || (key >= UI_KEY_SEMICOLON && key <= UI_KEY_GRAVE) ||
+	       (key >= UI_KEY_LEFT_BRACKET && key <= UI_KEY_QUOTE);
+}
+
+static bool window_types(const ui_window* w)
+{
+	const ui_view* view = w != NULL ? ui_window_focus(w) : NULL;
+	for (uint32_t i = 0; view != NULL && view->focus != 0 && i < view->count; ++i)
+	{
+		const ui_def* d = &view->def[i];
+		if (d->id == view->focus)
+		{
+			return (d->flags & UI_READ_ONLY) == 0 &&
+			       (d->kind == UI_EDIT || d->kind == UI_TEXT_AREA || d->kind == UI_NUMBER || d->kind == UI_BREADCRUMB);
+		}
+	}
+	return false;
+}
+
+void df_commands_leave_typing(const ui_window* w)
+{
+	if (!window_types(w))
+	{
+		app_def.commands = &cmd_table[1];
+		return;
+	}
+	if (cmd_table_typing[1].id == 0)
+	{
+		memcpy(cmd_table_typing, cmd_table, sizeof cmd_table_typing);
+		for (size_t i = 0; i < DF_COMMAND_COUNT; ++i)
+		{
+			ui_command* c = &cmd_table_typing[i];
+			size_t kept = 0;
+			for (size_t k = 0; k < UI_COMMAND_KEYS; ++k)
+			{
+				const uint16_t key = c->keys[k];
+				c->keys[k] = 0;
+				if (key != 0 && !key_types(key))
+				{
+					c->keys[kept++] = key;
+				}
+			}
+		}
+	}
+	app_def.commands = &cmd_table_typing[1];
+}
+
 /* ---- State helpers and accessors ----------------------------------------------------------------------------- */
 
 static void set_cmd_enable(df_command id, bool enable)

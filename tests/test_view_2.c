@@ -9256,11 +9256,18 @@ static void should_keep_the_caret_in_a_dialog_and_give_the_keyboard_back(dd_test
 	favorite_tags_paint(&dw, &theme, &caret, &wrapped);
 	df_expect_bool_eq(t, true, caret, "the caret shows in the dialog", __FILE__, __LINE__);
 
+	/* A letter is a command's key, but in a box it is typed: ui types only a key nothing took. */
+	const ui_input letter = {.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .key = 'K'};
+	df_expect_bool_eq(t, false, ui_window_input(dw.w, &letter), "a letter is left for the box to type", __FILE__,
+	                  __LINE__);
+
 	dlg_key(dw.w, UI_KEY_ESCAPE);
 	DD_EXPECT(t, !df_dialog_is_open());
 	ui_window_set_focus(dw.w, NULL);
 	df_dialog_settle_keyboard(page, true);
 	df_expect_bool_eq(t, true, ui_window_focus(dw.w) == page, "the page has the keyboard again", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, ui_window_input(dw.w, &letter), "and the letter is a command's again", __FILE__,
+	                  __LINE__);
 	ui_view_close(page);
 	dlg_window_close(t, &dw);
 	df_settings_set_test_instance(NULL);
