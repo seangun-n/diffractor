@@ -3326,6 +3326,7 @@ static void scan_pass(df_face_search* fs, uint64_t session)
 		}
 
 		df_scan_io_permit permit;
+		memset(&permit, 0, sizeof permit);
 		/* What plays keeps its drive, unless the faces are wanted of what is on screen. */
 		const bool on_screen = wanted.len > 0 && dd_string_eq(c->path, wanted);
 		bool got_permit = (on_screen || !held_for_playback(fs, seek_free)) &&
