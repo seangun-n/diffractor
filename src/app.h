@@ -142,6 +142,8 @@ void df_frame_command_hover(df_command id, ld_rect window_bounds);
 
 /* Shows a dynamic command menu at `at` (in view's dips). UI thread. */
 void df_frame_track_menu(ui_view* view, ld_pointf at, df_command_list commands);
+/* The menu a view gives for a point: its row - Cut, Copy, Rename, Delete - first, a rule, then its list. */
+void df_frame_track_view_menu(ui_view* view, ld_pointf at, const struct df_view_menu* menu);
 void df_frame_set_track_menu_hook_for_test(void (*fn)(void* ctx, ui_view* view, ld_pointf at), void* ctx);
 
 /* Moves keyboard focus to the active client view. UI thread. */

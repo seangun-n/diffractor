@@ -62,6 +62,7 @@
 #include "platform_media_shell.h"
 #include "ui_document.h"
 #include "ui_media_monitor.h"
+#include "ui_tag_chips.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -403,7 +404,7 @@ typedef struct df_items_view_block
 	ui_properties_state selection_props;
 	ui_box_state selection_tags;
 	ui_button_state selection_tag_links;
-	ui_label_state selection_tag_text;
+	ui_canvas_state selection_tag_text;
 	ui_button_state selection_folder;
 	char selection_folder_buf[DF_PATH_CAP];
 	ui_table_state comparison_table;
@@ -552,7 +553,7 @@ typedef struct df_items_view_state
 	bool faces_ticked; /* the section's buttons act on the ticked faces, not on all of them */
 	uint32_t faces_turn;
 	df_array tags;          /* dd_string, interned: the shown item's */
-	df_array tag_text;      /* uint8_t: the tags as the Tags editor reads them, borrowed by their label */
+	df_tag_chips tag_chips; /* the tags as they show */
 	uint64_t tag_item;      /* whose tags show; 0: none */
 	uint32_t tag_generation;
 	df_array compare_rows;  /* df_selection_row */
@@ -834,11 +835,10 @@ static const ui_def items_def[] =
       .icon = DF_ICON_TAG,
       .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
       .state = offsetof(df_items_view_block, selection_tag_links)},
-     {.kind = UI_LABEL,
+     {.kind = UI_CANVAS,
       .id = ID_SELECTION_TAG_TEXT,
       .grow = 1,
       .align = UI_ALIGN_CENTRE,
-      .flags = UI_WRAP | UI_SELECTABLE | UI_FOCUSABLE,
       .state = offsetof(df_items_view_block, selection_tag_text)},
      {.kind = UI_BUTTON,
       .id = ID_SELECTION_FOLDER,
@@ -5062,8 +5062,7 @@ static dd_string selected_result_folder(const df_view_state* s, const df_item* i
 	return parent.len < path.len ? parent : df_string_empty();
 }
 
-/* Purpose: shows an item's tags as one text, a tag that holds a space in quotes so the text pastes into the Tags
-   editor as it is. The same tags of the same item stay bound, keeping what is selected. */
+/* Purpose: shows an item's tags. The same tags of the same item stay as they are, keeping what is selected. */
 static void sync_selection_tags(uint64_t item, const df_array* tags)
 {
 	ui_view* view = &state.block.view;
@@ -5078,35 +5077,22 @@ static void sync_selection_tags(uint64_t item, const df_array* tags)
 	{
 		return;
 	}
-	ui_unbind(view, ID_SELECTION_TAG_TEXT);
 	state.tag_item = 0;
 	state.tag_generation += 1;
 	df_array_free(&state.tags);
-	df_array_free(&state.tag_text);
 	df_array_init(&state.tags, sizeof(dd_string));
-	df_array_init(&state.tag_text, 1);
 	dd_status result = DD_OK;
 	if (next.len != 0)
 	{
 		result = df_array_append(&state.tags, df_array_bytes(tags));
-		size_t length = 0;
 		if (result == DD_OK)
 		{
-			(void)txt_str_combine(next, df_cs(" "), true, (dd_slice_u8){NULL, 0}, &length);
-			result = df_array_reserve(&state.tag_text, length);
-		}
-		if (result == DD_OK)
-		{
-			result = txt_str_combine(next, df_cs(" "), true, (dd_slice_u8){state.tag_text.p, length}, &length);
-		}
-		if (result == DD_OK)
-		{
-			result = ui_bind_text(view, ID_SELECTION_TAG_TEXT, dd_string_make(state.tag_text.p, length),
-			                      state.tag_generation);
+			result = df_tag_chips_set(&state.tag_chips, &state.block.selection_tag_text, next, view->scale);
 		}
 		if (result == DD_OK)
 		{
 			state.tag_item = item;
+			ui_update(view, ID_SELECTION_TAG_TEXT);
 		}
 		else
 		{
@@ -7095,7 +7081,9 @@ static void timeline_input(df_view_state* s, ui_view* view, const ui_input* in)
 	if (in->kind == UI_IN_POINTER_DOWN && left && (slider->control.flags & UI_DISABLED) == 0)
 	{
 		slider->dragging = 1;
-		ui_focus(view, ID_VIDEO_SCRUBBER);
+		/* The keyboard comes with the press, without the outline the slider would draw. */
+		state.block.video_timeline.wants |= UI_CANVAS_KEYS;
+		ui_focus(view, ID_VIDEO_TIMELINE);
 	}
 	if (slider->dragging == 0)
 	{
@@ -7119,6 +7107,35 @@ static void timeline_input(df_view_state* s, ui_view* view, const ui_input* in)
 		(void)items_view_fn(NULL, view, &moved, NULL);
 		ui_update(view, ID_VIDEO_SCRUBBER);
 	}
+}
+
+/* Purpose: what the slider does with a key, for the canvas over it after a press. */
+static bool timeline_key(ui_view* view, const ui_input* in)
+{
+	ui_slider_state* slider = &state.block.video_scrubber;
+	if (in->kind != UI_IN_KEY_DOWN || (in->mods & UI_MOD_MASK) != 0 || (slider->control.flags & UI_DISABLED) != 0)
+	{
+		return false;
+	}
+	double value = slider->value;
+	switch (in->key)
+	{
+	case UI_KEY_LEFT:
+	case UI_KEY_DOWN: value -= 1.0; break;
+	case UI_KEY_RIGHT:
+	case UI_KEY_UP: value += 1.0; break;
+	case UI_KEY_PAGE_DOWN: value -= 10.0; break;
+	case UI_KEY_PAGE_UP: value += 10.0; break;
+	case UI_KEY_HOME: value = 0.0; break;
+	case UI_KEY_END: value = 1000.0; break;
+	case UI_KEY_TAB: ui_focus(view, ID_VIDEO_SCRUBBER); return true;
+	default: return false;
+	}
+	slider->value = df_clamp_f64(value, 0.0, 1000.0);
+	const ui_event moved = {.type = UI_EV_COMMIT, .id = ID_VIDEO_SCRUBBER, .in.number = slider->value};
+	(void)items_view_fn(NULL, view, &moved, NULL);
+	ui_update(view, ID_VIDEO_SCRUBBER);
+	return true;
 }
 
 static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
@@ -7170,9 +7187,8 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			ui_unbind(view, ID_SELECTION_PROPS);
 		}
 		df_array_free(&state.sel_props);
-		ui_unbind(view, ID_SELECTION_TAG_TEXT);
 		df_array_free(&state.tags);
-		df_array_free(&state.tag_text);
+		df_tag_chips_free(&state.tag_chips);
 		state.tag_item = 0;
 		ui_show(view, ID_SELECTION_TAGS, false);
 		clear_face_cells(s);
@@ -7261,6 +7277,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		if (e->id == DF_TIMER_PLAYBACK_TICK)
 		{
+			df_tag_chips_settle(&state.tag_chips, view, ID_SELECTION_TAG_TEXT, &state.block.selection_tag_text);
 			if (s != NULL && state.block.root_switch.shown == 1u)
 			{
 				df_zoom_nav_tick(&state.zoom_nav, &state.block.view, ID_ZOOM_VIEWER, &state.block.zoom_viewer, s);
@@ -7428,7 +7445,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			items_comparison_pointer(s, view, &e->in.input);
 			return UI_DONE;
 		}
-		if (e->id == ID_VIDEO_TIMELINE)
+		if (e->id == ID_SELECTION_TAG_TEXT)
+		{
+			df_tag_chips_pointer(&state.tag_chips, view, e->id, &e->in.input);
+		}
+		else if (e->id == ID_VIDEO_TIMELINE)
 		{
 			timeline_input(s, view, &e->in.input);
 		}
@@ -7611,8 +7632,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		const df_view_menu* menu = df_view_items_ops.context_menu(s, e->in.point);
 		if (menu != NULL)
 		{
-			df_command_list cmds = {menu->list, menu->list_count};
-			df_frame_track_menu(&state.block.view, e->in.point, cmds);
+			df_frame_track_view_menu(&state.block.view, e->in.point, menu);
 			return UI_DONE;
 		}
 		return UI_DEFAULT;
@@ -7924,6 +7944,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			paint_face_marks(&e->in.paint, state.block.faces_marks.control.bounds);
 			return UI_DONE;
 		}
+		if (e->id == ID_SELECTION_TAG_TEXT)
+		{
+			df_tag_chips_paint(&state.tag_chips, &e->in.paint);
+			return UI_DONE;
+		}
 		if (e->id == ID_VIDEO_LOOK_MARK)
 		{
 			df_media_timeline_paint_look(s, &e->in.paint);
@@ -7972,7 +7997,33 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		return UI_DEFAULT;
 
+	case UI_EV_FOCUS:
+		/* The id is the control that has it, so another's is these losing it. */
+		df_tag_chips_focus(&state.tag_chips, view, ID_SELECTION_TAG_TEXT,
+		                   e->id == ID_SELECTION_TAG_TEXT && e->in.value != 0);
+		if (e->id != ID_VIDEO_TIMELINE || e->in.value == 0)
+		{
+			state.block.video_timeline.wants &= ~(uint32_t)UI_CANVAS_KEYS;
+		}
+		return df_frame_common_event(view, e, reply);
+
+	case UI_Q_SNAPSHOT:
+		if (e->id == ID_SELECTION_TAG_TEXT)
+		{
+			df_tag_chips_snapshot(&state.tag_chips, reply);
+			return UI_ANSWERED;
+		}
+		return df_frame_common_event(view, e, reply);
+
 	case UI_EV_KEY:
+		if (e->id == ID_SELECTION_TAG_TEXT && df_tag_chips_key(&state.tag_chips, view, e->id, &e->in.input))
+		{
+			return UI_DONE;
+		}
+		if (e->id == ID_VIDEO_TIMELINE && timeline_key(view, &e->in.input))
+		{
+			return UI_DONE;
+		}
 		if (e->in.input.key == UI_KEY_ESCAPE && e->in.input.kind == UI_IN_KEY_DOWN && items_cancel_comparison(s))
 		{
 			return UI_DONE;

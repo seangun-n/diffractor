@@ -1972,6 +1972,25 @@ void df_frame_track_menu(ui_view* view, ld_pointf at, df_command_list commands)
 	}
 }
 
+void df_frame_track_view_menu(ui_view* view, ld_pointf at, const df_view_menu* menu)
+{
+	uint32_t commands[DF_VIEW_MENU_ROW_CAP + 1 + DF_VIEW_MENU_LIST_CAP];
+	size_t count = 0;
+	for (uint32_t i = 0; i < menu->row_count; ++i)
+	{
+		commands[count++] = menu->row[i];
+	}
+	if (menu->row_count != 0 && menu->list_count != 0)
+	{
+		commands[count++] = DF_CMD_NONE;
+	}
+	for (uint32_t i = 0; i < menu->list_count; ++i)
+	{
+		commands[count++] = menu->list[i];
+	}
+	df_frame_track_menu(view, at, (df_command_list){commands, count});
+}
+
 void df_frame_set_status(dd_string title, dd_string text)
 {
 	const bool changed = !dd_string_eq(df_cs(state.status_title), title) ||

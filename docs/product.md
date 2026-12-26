@@ -658,7 +658,8 @@ in the media. The progress bar is as wide as the
 preview, or as Fullscreen's panel. Seeking while paused updates the frame, progress bar and elapsed time without resuming playback. In
 Items the wheel turned over the scrubber scrolls the panel, as anywhere else in it. Over Fullscreen's, which has nothing
 to scroll, it jumps through what plays as , and . do - away from the user on, towards back; a scrubber that cannot seek
-does not take the wheel. No line follows the pointer along a scrubber. Fullscreen cancels a
+does not take the wheel. No line follows the pointer along a scrubber, and a press on Items' leaves
+the arrow keys to it with no outline around it. Fullscreen cancels a
 drag when its selection or playback target changes rather than seeking in the replacement. Resting on the scrubber
 shows the time under the pointer and a preview frame for video. When two videos are selected, the paired tracks seek
 both clips to the same elapsed time, holding the shorter clip on its last frame. Audio comparison shows duration, codec,

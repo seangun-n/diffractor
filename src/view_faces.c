@@ -5215,7 +5215,7 @@ static uint32_t faces_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		const df_view_menu* m = df_view_faces_ops.context_menu(s, e->in.point);
 		if (m != NULL && m->list_count > 0)
 		{
-			df_frame_track_menu(view, e->in.point, (df_command_list){m->list, m->list_count});
+			df_frame_track_view_menu(view, e->in.point, m);
 			return UI_DONE;
 		}
 		break;

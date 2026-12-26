@@ -1883,8 +1883,7 @@ static uint32_t media_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		const df_view_menu* menu = df_media_view_menu();
 		if (menu != NULL)
 		{
-			df_command_list cmds = {menu->list, menu->list_count};
-			df_frame_track_menu(&media_state.block.view, e->in.point, cmds);
+			df_frame_track_view_menu(&media_state.block.view, e->in.point, menu);
 			return UI_DONE;
 		}
 		return UI_DEFAULT;

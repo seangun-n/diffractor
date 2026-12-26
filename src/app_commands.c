@@ -3625,7 +3625,7 @@ static void copy_item_path_invoke(const df_view_state* s)
 	buf[0] = '\0';
 	for (size_t i = 0; i < s->selected.items.count; ++i)
 	{
-		const df_item* item = *(const df_item* const*)df_array_at(&s->selected.items, i);
+		const df_item* item = (const df_item*)df_array_at(&s->selected.items, i);
 		if (item == NULL)
 		{
 			continue;
@@ -3657,7 +3657,7 @@ static void cut_copy_invoke(const df_view_state* s, bool is_move)
 	df_array_init(&paths, sizeof(dd_string));
 	for (size_t i = 0; i < s->selected.items.count; ++i)
 	{
-		const df_item* item = *(const df_item* const*)df_array_at(&s->selected.items, i);
+		const df_item* item = (const df_item*)df_array_at(&s->selected.items, i);
 		if (item != NULL)
 		{
 			uint8_t pbuf[DF_PATH_CAP];
@@ -4206,7 +4206,7 @@ bool df_commands_run(df_command id, uint64_t item)
 		bool all_rejected = s->selected.items.count > 0;
 		for (size_t i = 0; i < s->selected.items.count; ++i)
 		{
-			const df_item* it = *(const df_item* const*)df_array_at(&s->selected.items, i);
+			const df_item* it = (const df_item*)df_array_at(&s->selected.items, i);
 			if (it == NULL || it->rating != -1)
 			{
 				all_rejected = false;
@@ -4393,7 +4393,7 @@ bool df_commands_run(df_command id, uint64_t item)
 			}
 			else if (s->selected.items.count == 1)
 			{
-				const df_item* it = *(const df_item* const*)df_array_at(&s->selected.items, 0);
+				const df_item* it = (const df_item*)df_array_at(&s->selected.items, 0);
 				if (it != NULL)
 				{
 					uint8_t pbuf[DF_PATH_CAP];

@@ -1,0 +1,48 @@
+// This file is part of the Diffractor photo and video organizer
+// Copyright 2026  Zac Walker
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Purpose: an item's tags beneath it, each in a rounded box of its own, painted on a canvas. A tag is what is selected:
+// a press takes one, a drag or Shift the ones between, a double click or Ctrl+A all, and Ctrl+C copies them as text the
+// Tags editor reads back, a tag that holds a space in quotes. UI thread.
+
+#ifndef DF_UI_TAG_CHIPS_H
+#define DF_UI_TAG_CHIPS_H
+
+#include "df_base.h"
+#include "libdesktop/ui/controls.h"
+#include "libdesktop/ui/event.h"
+#include "libdesktop/ui/window.h"
+
+typedef struct df_tag_chips
+{
+	df_array boxes; /* df_tag_chip */
+	float width;    /* dips it was laid out in */
+	float height;   /* dips it takes */
+	float scale;
+	size_t anchor; /* where a selection began, and where it is now */
+	size_t caret;
+	bool selected;
+	bool pressed;
+	bool stale; /* the canvas's height is to follow: df_tag_chips_settle */
+} df_tag_chips;
+
+void df_tag_chips_free(df_tag_chips* self);
+/* The tags shown; the strings are interned. Nothing is selected after. */
+dd_status df_tag_chips_set(df_tag_chips* self, ui_canvas_state* canvas, dd_view_string tags, float scale);
+/* Gives the canvas the height the last paint found it takes. Called from the view's tick, as a paint lays nothing out. */
+void df_tag_chips_settle(df_tag_chips* self, ui_view* view, uint32_t id, ui_canvas_state* canvas);
+void df_tag_chips_paint(df_tag_chips* self, const ui_paint_event* p);
+void df_tag_chips_pointer(df_tag_chips* self, ui_view* view, uint32_t id, const ui_input* in);
+/* The keyboard came to the canvas or left it: with nothing selected the first tag is, so that it can be seen. */
+void df_tag_chips_focus(df_tag_chips* self, ui_view* view, uint32_t id, bool has);
+/* Whether the key was the tags'. A plain arrow is not: it goes on to the next item. */
+bool df_tag_chips_key(df_tag_chips* self, ui_view* view, uint32_t id, const ui_input* in);
+void df_tag_chips_snapshot(const df_tag_chips* self, ui_reply* reply);
+/* Appends the selected tags as text to out, an array of uint8_t. */
+dd_status df_tag_chips_text(const df_tag_chips* self, df_array* out);
+
+#endif

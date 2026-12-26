@@ -62,6 +62,7 @@
 #include "ui_controllers.h"
 #include "ui_controls.h"
 #include "ui_dialog.h"
+#include "ui_tag_chips.h"
 #include "view_batch.h"
 #include "view_edit.h"
 #include "ui_document.h"
@@ -1800,6 +1801,15 @@ static void should_show_commands_in_the_items_context_menu(dd_test* t)
 				const ui_snapshot_node* refresh = sidebar_named_node(menu, UI_ROLE_MENU_ITEM,
 				                                                     df_tt(DF_T_COMMAND_REFRESH));
 				DD_EXPECT(t, open != NULL && refresh != NULL && open->y < refresh->y);
+				/* What 1.27 had as buttons over the list, and the rewrite in C gave to nothing that drew it. */
+				static const uint32_t row[4] = {DF_T_COMMAND_EDIT_CUT, DF_T_COMMAND_EDIT_COPY, DF_T_COMMAND_RENAME,
+				                                DF_T_COMMAND_DELETE};
+				for (size_t i = 0; i < 4; ++i)
+				{
+					const ui_snapshot_node* entry = sidebar_named_node(menu, UI_ROLE_MENU_ITEM, df_tt(row[i]));
+					df_expect_bool_eq(t, true, entry != NULL && open != NULL && entry->y < open->y,
+					                  "Cut, Copy, Rename and Delete come first", __FILE__, __LINE__);
+				}
 				dd_block_free(&menu->block, t->alloc);
 			}
 		}
@@ -6375,6 +6385,52 @@ static void should_release_command_status_after_its_mailbox_is_removed(dd_test* 
 	sys_event_destroy(&late.entered);
 }
 
+static void expect_chip_text(dd_test* t, const df_tag_chips* chips, const char* want, const char* what)
+{
+	df_array text;
+	df_array_init(&text, 1);
+	DD_EXPECT_OK(t, df_tag_chips_text(chips, &text));
+	df_expect_text_eq(t, df_cs(want), dd_string_make((const uint8_t*)text.p, text.count), what, __FILE__, __LINE__);
+	df_array_free(&text);
+}
+
+// The tags beneath an item ran together as one line of text. Each has a box of its own now, and is what a press, a
+// drag, Shift and a double click select; what is copied reads back in the tag window, several words in quotes.
+static void should_select_and_copy_whole_tags(dd_test* t)
+{
+	df_tag_chips chips = {0};
+	ui_canvas_state canvas = {0};
+	ui_view view = {0};
+	const dd_string tags[4] = {df_intern(df_cs("beach")), df_intern(df_cs("Christmas Tree")), df_intern(df_cs("dog")),
+	                           df_intern(df_cs("sunset"))};
+	DD_EXPECT_OK(t, df_tag_chips_set(&chips, &canvas, (dd_view_string){tags, 4}, 1.0f));
+	expect_chip_text(t, &chips, "", "nothing is selected at first");
+	DD_EXPECT(t, canvas.height_extra >= 16.0f);
+
+	/* No font is here to measure with: a box is its padding and eight for each letter, in rows 400 wide. */
+	ui_input in = {.kind = UI_IN_POINTER_DOWN, .button = UI_POINTER_LEFT, .clicks = 1, .at = {70.0f, 8.0f}};
+	df_tag_chips_pointer(&chips, &view, 0, &in);
+	expect_chip_text(t, &chips, "\"Christmas Tree\"", "a press takes the tag it is on");
+	in.kind = UI_IN_POINTER_MOVE;
+	in.at.x = 390.0f;
+	df_tag_chips_pointer(&chips, &view, 0, &in);
+	expect_chip_text(t, &chips, "\"Christmas Tree\" dog sunset", "a drag the ones it passes");
+	in.kind = UI_IN_POINTER_UP;
+	df_tag_chips_pointer(&chips, &view, 0, &in);
+	in = (ui_input){.kind = UI_IN_POINTER_DOWN, .button = UI_POINTER_LEFT, .clicks = 1, .at = {5.0f, 8.0f}};
+	in.mods = UI_MOD_SHIFT;
+	df_tag_chips_pointer(&chips, &view, 0, &in);
+	expect_chip_text(t, &chips, "beach \"Christmas Tree\"", "Shift the ones back to the first press");
+	in.mods = 0;
+	in.at.y = 300.0f;
+	df_tag_chips_pointer(&chips, &view, 0, &in);
+	expect_chip_text(t, &chips, "", "a press beside them none");
+	in.clicks = 2;
+	df_tag_chips_pointer(&chips, &view, 0, &in);
+	expect_chip_text(t, &chips, "beach \"Christmas Tree\" dog sunset", "and a double click all");
+	df_tag_chips_free(&chips);
+}
+
 static bool skip_every_item(void* ctx, dd_string path, df_item_edits* out)
 {
 	(void)path;
@@ -9104,6 +9160,21 @@ static void should_tag_a_video_while_it_plays(dd_test* t)
 	tag_window_test_end(t, &tt);
 }
 
+// Copy, Cut and Copy path read each selected item as a pointer to one, and the program ended there.
+static void should_copy_what_is_selected(dd_test* t)
+{
+	tag_window_test tt;
+	if (!tag_window_test_begin(t, &tt, "copy-selected"))
+	{
+		return;
+	}
+	df_expect_bool_eq(t, true, tt.fx->state.selected.items.count > 0, "an item is selected", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, df_commands_run(DF_CMD_EDIT_COPY, 0), "Copy is taken", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, df_commands_run(DF_CMD_EDIT_CUT, 0), "and Cut", __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, df_commands_run(DF_CMD_EDIT_COPY_ITEM_PATH, 0), "and Copy path", __FILE__, __LINE__);
+	tag_window_test_end(t, &tt);
+}
+
 // The tag window from Fullscreen leaves Fullscreen up, and closing it with Escape, or leaving its edit, tags nothing.
 static void should_leave_a_video_untagged_when_the_tag_window_is_cancelled(dd_test* t)
 {
@@ -10545,6 +10616,8 @@ static const dd_test_case view_2_cases[] = {
 	{"Should finish only the current run after a refused list post",
      should_finish_only_the_current_run_after_a_refused_list_post},
 	{"Should keep a batch's status after its caller lets go", should_keep_a_batch_s_status_after_its_caller_lets_go},
+	{"Should copy what is selected", should_copy_what_is_selected},
+	{"Should select and copy whole tags", should_select_and_copy_whole_tags},
 	{"Should keep a file's faces when a tag is written", should_keep_a_file_s_faces_when_a_tag_is_written},
 	{"Should preserve thumbnail texture slots after upload failure",
      should_preserve_thumbnail_texture_slots_after_upload_failure},

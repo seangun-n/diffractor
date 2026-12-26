@@ -300,6 +300,7 @@ set(DIFFRACTOR_SOURCES
         src/ui_panorama.c
         src/ui_plasma.c
         src/ui_sid.c
+        src/ui_tag_chips.c
         src/ui_tracker.c
         src/ui_view.c
         src/util_crash_files_db.c
