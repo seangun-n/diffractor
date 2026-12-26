@@ -1560,6 +1560,10 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("The face names could not be copied and checked there, so nothing was changed. They are kept where they were."),
 	DD_STR("Your face names will be copied back to this computer and kept here from now on. The file on the other drive stays there as a backup."),
 	DD_STR("The drive with your face names is not connected. The backup on this computer can be used instead, from now on. It was last made on {}, and names added or changed after that are not in it. If the drive only has to be plugged in, choose Cancel and do that."),
+	DD_STR("Undo the last change to faces"),
+	DD_STR("Takes back the last face you named, confirmed, hid or marked, here or in Faces. Press Ctrl+Z again for the one before."),
+	DD_STR("Undone: {0}"),
+	DD_STR("{0} changed since then and stayed as is."),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3111,6 +3115,10 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("faces_place_failed"),
 	DD_STR("faces_place_here_ask"),
 	DD_STR("faces_place_backup_ask_fmt"),
+	DD_STR("command_face_undo_last"),
+	DD_STR("faces_undo_last_hint"),
+	DD_STR("faces_undone_fmt"),
+	DD_STR("faces_undo_left_fmt"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

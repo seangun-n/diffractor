@@ -1771,6 +1771,67 @@ void df_view_faces_undo_placement(df_view_state* s)
 	df_view_faces_release_rows(s);
 }
 
+dd_string df_view_faces_undone_text(void)
+{
+	return state.has_placement_edit ? df_string_empty() : df_cs(state.last_placement);
+}
+
+bool df_can_undo_face_change(const df_view_state* s)
+{
+	return s != NULL && s->item_index != NULL && s->item_index->faces != NULL &&
+	       df_face_search_can_change_book(s->item_index->faces) && df_face_book_has_steps(&s->item_index->faces->book);
+}
+
+dd_string df_undo_face_change(df_view_state* s, dd_slice_u8 out)
+{
+	(void)df_text_copy(out, df_string_empty());
+	if (!df_can_undo_face_change(s))
+	{
+		return df_string_empty();
+	}
+	df_face_book* book = &s->item_index->faces->book;
+	const bool faces_page = df_frame_active_view() == DF_VIEW_TYPE_FACES;
+	df_book_undo_count count = {0, 0};
+	char number[128];
+	/* The change the page's Undo button is for goes back as the button does it, with its rows in place. */
+	if (faces_page && df_view_faces_can_undo_placement(s) &&
+	    df_face_book_last_step(book) == state.placement_edit.generation)
+	{
+		(void)df_format1(df_tt(DF_T_FACES_UNDONE_FMT), df_cs(state.undo_detail), out);
+		df_view_faces_undo_placement(s);
+	}
+	else
+	{
+		if (!df_face_book_undo_last(book, &count))
+		{
+			return df_string_empty();
+		}
+		(void)df_format1(df_tt(DF_T_FACES_UNDONE_FMT), count_faces(count.undone, dd_slice_of(number, sizeof number)),
+		                 out);
+		if (count.skipped > 0)
+		{
+			char skipped[DF_LINE_CAP];
+			(void)df_text_append(out, df_cs(" "));
+			(void)df_text_append(out, df_format1(df_tt(DF_T_FACES_UNDO_LEFT_FMT),
+			                                     count_faces(count.skipped, dd_slice_of(number, sizeof number)),
+			                                     dd_slice_of(skipped, sizeof skipped)));
+		}
+		free_placement_edit();
+		df_array_clear(&state.before_placement);
+		memset(&state.destination, 0, sizeof state.destination);
+		df_view_faces_clear_moved();
+		if (faces_page)
+		{
+			df_view_faces_build_rows(s);
+			df_view_faces_request_model(s);
+		}
+	}
+	(void)df_text_copy(dd_slice_of(state.last_placement, sizeof state.last_placement),
+	                   faces_page ? df_text_of(dd_view_of(out.p, out.len)) : df_string_empty());
+	df_frame_invalidate_view(DF_VIEW_INVALID_COMMAND_STATE | DF_VIEW_INVALID_STATUS);
+	return df_text_of(dd_view_of(out.p, out.len));
+}
+
 void df_view_faces_move_cells_to_name(df_view_state* s, dd_view_i32 cells, dd_string name)
 {
 	if (txt_str_trim(name).len > 0)

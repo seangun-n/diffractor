@@ -284,6 +284,7 @@ typedef struct df_face_book
 	void* persist_ctx;
 	df_array pending; /* df_book_write */
 	bool publishing;
+	df_array undone_by; /* df_book_step, the latest last: what df_face_book_undo_last takes back */
 } df_face_book;
 
 /* Initializes an empty face book with an empty roster. Writes book. */
@@ -359,6 +360,34 @@ bool df_face_book_name_file(df_face_book* book, dd_string path, dd_string name, 
 /* The people said to be in the file at path that way, by name. Fills out_names (initialized df_array of dd_string).
    Any thread. */
 dd_status df_face_book_file_names(df_face_book* book, dd_string path, df_array* out_names);
+
+/* One change the user made to faces, with what it left behind, so that it can be taken back face by face after others. */
+typedef struct df_book_step
+{
+	df_book_edit edit;
+	df_array pictures;   /* df_picture_marks: as the change left them */
+	df_array signatures; /* df_signature_mark_entry: likewise */
+} df_book_step;
+
+/* How many faces the last change was undone for, and how many something else has changed since, which stay as they are. */
+typedef struct df_book_undo_count
+{
+	size_t undone;
+	size_t skipped;
+} df_book_undo_count;
+
+enum
+{
+	DF_BOOK_STEPS_KEPT = 50
+};
+
+/* Takes back the last change to faces not taken back yet, of up to DF_BOOK_STEPS_KEPT kept since the program started:
+   a face named, confirmed, refused, hidden or shown again, a person added to a file or taken off it, or two people
+   combined. False with none left. Any thread. */
+bool df_face_book_undo_last(df_face_book* book, df_book_undo_count* out);
+bool df_face_book_has_steps(df_face_book* book);
+/* The generation the last change left the book at, or 0. Any thread. */
+uint64_t df_face_book_last_step(df_face_book* book);
 
 bool df_face_book_can_undo(df_face_book* book, const df_book_edit* edit);
 bool df_face_book_undo(df_face_book* book, const df_book_edit* edit);

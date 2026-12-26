@@ -691,12 +691,15 @@ window ([§6.4](#64-the-face-database)), no face found, or more than one. It cha
 
 Below the one photo or video shown in Items, **Faces** lists every face found in it that is not hidden: its picture, then
 who it is - **Confirmed**, or **Suggested** for an offer - or **Needs a name**. A video's are the faces of its whole
-length ([§3.3](#33-videos)), whatever frame is shown. A suggestion has **Confirm** and **Not this person**; every face
-has **Name face**, which opens the naming popup, **Hide** and **Not a face**. They do what they do in Faces, whose undo
-does not reach them: Hidden there takes a face back. Each button says what it does when pointed at. Where there is more
-than one face, each name has a box to tick, and the section's heading ends in **Confirm all**, for every suggestion, and
-**Name all**, which gives one name to every face with none confirmed; once any are ticked they are **Confirm ticked** and
-**Name ticked**, and act on those alone. The section says **No faces were found here** where the item was
+length ([§3.3](#33-videos)), whatever frame is shown. Pointing at a face, or coming to it with Tab, shows its buttons over the
+picture: **Name face**, which opens the naming popup, **Hide** and **Not a face** along the bottom, and on a suggestion
+**Not this person** and **Confirm** in the top corners. Each acts on that face alone and leaves the others selected. They
+do what they do in Faces, and each says what it does when pointed at. A click selects a face or lets it go, and Shift and
+a click select every face from the last one clicked. Where there is more than one face, the section's heading ends in
+**Confirm all**, for every suggestion, and **Name all**, which gives one name to every face with none confirmed; once any
+are selected they are **Confirm selected** and **Name selected**, and act on those alone. **Ctrl+Z** - **Undo the last
+change to faces** - takes back the last change made to faces, here or in Faces, and again the one before, up to 50 since
+the program started; a face something else has changed since then stays as it is, and what is said beside the heading, or in the status bar of Faces, counts them. The section says **No faces were found here** where the item was
 read and has none, and **Not scanned for faces yet** where the scan has still to read it; it does not show while face
 search is off, for several items, or in Fullscreen. **Add a person** asks who else is in it, whose face was not found, and keeps the name with
 the file: the people added so are named below the faces, each name leading to everything they are in, with a button that

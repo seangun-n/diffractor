@@ -298,6 +298,11 @@ static const ui_command cmd_table[DF_COMMAND_COUNT] = {
 		.id = DF_CMD_FACE_FOLLOW_PLACEMENT, .label = DF_T_FACES_PERSON_NAME, .name = DD_STR("face_follow_placement"),
 		.icon = DF_ICON_PERSON, .flags = UI_COMMAND_TEXT, .group = DF_CMD_GROUP_NONE, .tier = UI_AGENT_TIER_READ
 	},
+	[DF_CMD_FACE_UNDO_LAST] = {
+		.id = DF_CMD_FACE_UNDO_LAST, .label = DF_T_COMMAND_FACE_UNDO_LAST, .name = DD_STR("face_undo_last"),
+		.tip = DF_T_FACES_UNDO_LAST_HINT, .icon = DF_ICON_UNDO, .keys = {UI_MOD_CTRL | 'Z'},
+		.group = DF_CMD_GROUP_TOOLS, .tier = UI_AGENT_TIER_WRITE
+	},
 	[DF_CMD_FACE_UNDO_PLACEMENT] = {
 		.id = DF_CMD_FACE_UNDO_PLACEMENT, .label = DF_T_MENU_UNDO, .name = DD_STR("face_undo_placement"),
 		.tip = DF_T_FACES_UNDO_HINT, .icon = DF_ICON_UNDO, .flags = UI_COMMAND_HIGHLIGHT | UI_COMMAND_TEXT,
@@ -2177,6 +2182,9 @@ void df_commands_update_state(void)
 		set_cmd_enable(DF_CMD_FACE_FOLLOW_PLACEMENT, dest.len > 0);
 		const bool undo_placement = is_faces_view && df_view_faces_can_undo_placement(s);
 		set_cmd_enable(DF_CMD_FACE_UNDO_PLACEMENT, undo_placement);
+		set_cmd_enable(DF_CMD_FACE_UNDO_LAST, (is_faces_view || (is_idle && (view_mode == DF_VIEW_TYPE_ITEMS ||
+		                                                                     view_mode == DF_VIEW_TYPE_MEDIA))) &&
+		                                          df_can_undo_face_change(s));
 		set_cmd_enable(DF_CMD_FACE_HIDE, is_faces_view && df_view_faces_can_hide(s));
 		set_cmd_enable(DF_CMD_FACE_NOT_A_FACE, is_faces_view && df_view_faces_can_mark_not_a_face(s));
 		set_cmd_enable(DF_CMD_FACE_SHOW_AGAIN, is_faces_view && df_view_faces_can_show_again(s));
@@ -3920,6 +3928,13 @@ bool df_commands_run(df_command id, uint64_t item)
 	case DF_CMD_FACE_CONFIRM: df_view_faces_confirm(s); return true;
 	case DF_CMD_FACE_DELETE: df_view_faces_delete_pictures(s); return true;
 	case DF_CMD_FACE_FOLLOW_PLACEMENT: df_view_faces_follow_placement(s); return true;
+	case DF_CMD_FACE_UNDO_LAST:
+	{
+		char said[DF_LINE_CAP];
+		df_view_items_say_faces_undone(df_undo_face_change(s, dd_slice_of(said, sizeof said)));
+		df_view_items_faces_changed(s);
+		return true;
+	}
 	case DF_CMD_FACE_UNDO_PLACEMENT: df_view_faces_undo_placement(s); return true;
 	case DF_CMD_FACE_EXPORT: df_view_faces_export_data(s); return true;
 	case DF_CMD_FACE_OPEN_IN_FOLDER: df_view_faces_open_in_folder(s); return true;

@@ -5373,6 +5373,10 @@ static dd_string faces_ops_title(df_view_state* s)
 
 static dd_string faces_ops_status(df_view_state* s)
 {
+	if (df_view_faces_undone_text().len != 0)
+	{
+		return df_view_faces_undone_text();
+	}
 	if (df_view_faces_can_undo_placement(s))
 	{
 		return df_text_of(dd_view_of((const uint8_t*)g_faces.status_buf, sizeof g_faces.status_buf));

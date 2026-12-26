@@ -234,7 +234,22 @@ enum
 {
 	DF_MAX_ITEM_FACES = 64, /* what a video keeps at most: docs/faces.md#33-videos */
 	DF_MAX_ITEM_NAMES = 24, /* people named in one with no face to show for it */
-	DF_ITEM_FACE_EDGE = 224 /* pixels of a face's tile, drawn at 112 dips */
+	DF_ITEM_FACE_EDGE = 224, /* pixels of a face's tile */
+	DF_ITEM_FACE_SIZE = 144, /* dips it is drawn at */
+	DF_ITEM_FACE_PAD = 3,
+	DF_ITEM_FACE_BUTTON = 24,
+	DF_ITEM_FACE_INSET = 2 /* of a button in the picture's corner */
+};
+
+/* In the order of their ids. */
+enum
+{
+	DF_FACE_BUTTON_CONFIRM,
+	DF_FACE_BUTTON_REJECT,
+	DF_FACE_BUTTON_NAME,
+	DF_FACE_BUTTON_HIDE,
+	DF_FACE_BUTTON_NOT_A_FACE,
+	DF_FACE_BUTTONS
 };
 
 /* One face found in the shown item, with what can be done to it. */
@@ -245,7 +260,7 @@ typedef struct df_item_face_cell
 	ui_label_state name; /* who it is */
 	ui_label_state detail;
 	ui_button_state pick; /* over the picture and the name, and draws nothing: a click selects the face */
-	ui_box_state actions;
+	ui_box_state ground[DF_FACE_BUTTONS]; /* what each button lies on, since a picture is under it */
 	ui_button_state confirm;
 	ui_button_state reject;
 	ui_button_state rename;
@@ -257,6 +272,7 @@ typedef struct df_item_face_cell
 	df_face_spot spot;
 	bool named;
 	bool offered;
+	bool over; /* its buttons show: the pointer or the keyboard is on it */
 } df_item_face_cell;
 
 /* Someone said to be in the item with no face to show for it. */
@@ -447,7 +463,7 @@ typedef struct df_items_view_block
 	char faces_name_all_buf[64];
 	ui_label_state faces_note;
 	char faces_note_buf[128];
-	char faces_title_buf[128];
+	char faces_title_buf[256];
 	ui_canvas_state faces_marks;
 	ui_repeat_state faces;
 	df_item_face_cell face_cells[DF_MAX_ITEM_FACES];
@@ -551,6 +567,11 @@ typedef struct df_items_view_state
 	uint64_t faces_book_generation;
 	bool faces_editable;
 	bool faces_ticked; /* the section's buttons act on the ticked faces, not on all of them */
+	char faces_said[DF_LINE_CAP]; /* what Ctrl+Z took back, in the heading until faces change again */
+	bool faces_say_new;           /* not yet shown once: the change it tells of is not the next one */
+	bool faces_spent;     /* the selection was used by one of the section's buttons: the change that makes ends it */
+	bool faces_by_key;    /* the keyboard was brought to a face by a key, not by a press */
+	df_face_spot faces_anchor; /* the face last selected on its own, where Shift's range starts */
 	uint32_t faces_turn;
 	df_array tags;          /* dd_string, interned: the shown item's */
 	df_tag_chips tag_chips; /* the tags as they show */
@@ -613,6 +634,21 @@ typedef struct df_items_view_state
 } df_items_view_state;
 
 /* ---- View definition ----------------------------------------------------------------------------------------- */
+
+/* A button over a face, on a ground of its own: two rows. */
+#define FACE_BUTTON_DEF(at, member, button_id, glyph, text_id)                                                         \
+	{.kind = UI_ROW,                                                                                                   \
+	 .children = 1,                                                                                                    \
+	 .width = DF_ITEM_FACE_BUTTON,                                                                                     \
+	 .height = DF_ITEM_FACE_BUTTON,                                                                                    \
+	 .flags = UI_PANEL | UI_BORDER,                                                                                    \
+	 .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, ground) +                        \
+	          (at) * sizeof(ui_box_state)},                                                                            \
+	{                                                                                                                  \
+		.kind = UI_BUTTON, .id = (button_id), .label = (text_id), .icon = (glyph), .width = DF_ITEM_FACE_BUTTON,       \
+		.height = DF_ITEM_FACE_BUTTON, .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,                                      \
+		.state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, member)                       \
+	}
 
 #define DESCRIPTION_ROW(n)                                                                                             \
 	{.kind = UI_COLUMN,                                                                                                \
@@ -954,7 +990,7 @@ static const ui_def items_def[] =
       .gap = 6,
       .flags = UI_PANEL | UI_HIDDEN | UI_SCROLL_DETAIL,
       .state = offsetof(df_items_view_block, faces_section)},
-     {.kind = UI_ROW, .children = 4, .gap = 8},
+     {.kind = UI_ROW, .children = 4, .gap = 8, .flags = UI_WRAP},
      {.kind = UI_LABEL,
       .id = ID_FACES_TITLE,
       .style = UI_TEXT_STRONG,
@@ -994,22 +1030,21 @@ static const ui_def items_def[] =
       .dock = UI_FILL,
       .id = ID_FACES_CELLS,
       .style = UI_REPEAT_ROW,
-      .gap = 12,
+      .gap = 4,
       .flags = UI_WRAP,
       .state = offsetof(df_items_view_block, faces),
       .extra = offsetof(df_items_view_block, face_cells),
       .extra_capacity = sizeof(((df_items_view_block*)0)->face_cells),
       .stride = sizeof(df_item_face_cell)},
      {.kind = UI_COLUMN,
-      .children = 2,
-      .width = 136,
-      .gap = 2,
+      .children = 1,
+      .width = DF_ITEM_FACE_SIZE + 2 * DF_ITEM_FACE_PAD,
       .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, box)},
-     {.kind = UI_DOCK, .children = 2},
-     {.kind = UI_COLUMN, .children = 3, .dock = UI_FILL, .pad = 4, .gap = 2},
+     {.kind = UI_DOCK, .children = 3},
+     {.kind = UI_COLUMN, .children = 3, .dock = UI_FILL, .pad = DF_ITEM_FACE_PAD, .gap = 2},
      {.kind = UI_PICTURE,
-      .width = 112,
-      .height = 112,
+      .width = DF_ITEM_FACE_SIZE,
+      .height = DF_ITEM_FACE_SIZE,
       .align = UI_ALIGN_CENTRE,
       .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, picture)},
      {.kind = UI_LABEL,
@@ -1032,50 +1067,20 @@ static const ui_def items_def[] =
       .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, pick),
       .buffer = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, name_text),
       .capacity = sizeof(((df_item_face_cell*)0)->name_text)},
-     {.kind = UI_ROW,
-      .children = 5,
-      .align = UI_JUSTIFY_CENTRE,
-      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, actions)},
-     {.kind = UI_BUTTON,
-      .id = ID_FACE_CONFIRM,
-      .label = DF_T_BUTTON_CONFIRM,
-      .width = 24,
-      .style = UI_BUTTON_ICON,
-      .icon = DF_ICON_CHECK,
-      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
-      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, confirm)},
-     {.kind = UI_BUTTON,
-      .id = ID_FACE_REJECT,
-      .label = DF_T_FACES_REJECT,
-      .width = 24,
-      .style = UI_BUTTON_ICON,
-      .icon = DF_ICON_REMOVE2,
-      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
-      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, reject)},
-     {.kind = UI_BUTTON,
-      .id = ID_FACE_NAME,
-      .label = DF_T_FACES_NAME_FACE,
-      .width = 24,
-      .style = UI_BUTTON_ICON,
-      .icon = DF_ICON_RENAME,
-      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
-      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, rename)},
-     {.kind = UI_BUTTON,
-      .id = ID_FACE_HIDE,
-      .label = DF_T_COMMAND_FACE_HIDE,
-      .width = 24,
-      .style = UI_BUTTON_ICON,
-      .icon = DF_ICON_CANCEL,
-      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
-      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, hide)},
-     {.kind = UI_BUTTON,
-      .id = ID_FACE_NOT_A_FACE,
-      .label = DF_T_COMMAND_FACE_NOT_A_FACE,
-      .width = 24,
-      .style = UI_BUTTON_ICON,
-      .icon = DF_ICON_BLOCK,
-      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
-      .state = offsetof(df_items_view_block, face_cells) + offsetof(df_item_face_cell, not_a_face)},
+     /* The buttons over the picture, as in Faces: two rows of them, and what is between is the face's to be clicked. */
+     {.kind = UI_COLUMN, .children = 3, .dock = UI_OVER, .pad = DF_ITEM_FACE_PAD + DF_ITEM_FACE_INSET},
+     {.kind = UI_ROW, .children = 3, .height = DF_ITEM_FACE_BUTTON},
+     FACE_BUTTON_DEF(DF_FACE_BUTTON_REJECT, reject, ID_FACE_REJECT, DF_ICON_REMOVE2, DF_T_FACES_REJECT),
+     {.kind = UI_SPACER, .grow = 1},
+     FACE_BUTTON_DEF(DF_FACE_BUTTON_CONFIRM, confirm, ID_FACE_CONFIRM, DF_ICON_CHECK, DF_T_BUTTON_CONFIRM),
+     {.kind = UI_SPACER, .height = DF_ITEM_FACE_SIZE - 2 * (DF_ITEM_FACE_BUTTON + DF_ITEM_FACE_INSET)},
+     {.kind = UI_ROW, .children = 5, .height = DF_ITEM_FACE_BUTTON},
+     FACE_BUTTON_DEF(DF_FACE_BUTTON_NAME, rename, ID_FACE_NAME, DF_ICON_RENAME, DF_T_FACES_NAME_FACE),
+     {.kind = UI_SPACER, .grow = 1},
+     FACE_BUTTON_DEF(DF_FACE_BUTTON_HIDE, hide, ID_FACE_HIDE, DF_ICON_CANCEL, DF_T_COMMAND_FACE_HIDE),
+     {.kind = UI_SPACER, .grow = 1},
+     FACE_BUTTON_DEF(DF_FACE_BUTTON_NOT_A_FACE, not_a_face, ID_FACE_NOT_A_FACE, DF_ICON_BLOCK,
+                     DF_T_COMMAND_FACE_NOT_A_FACE),
      {.kind = UI_CANVAS,
       .id = ID_FACES_MARKS,
       .dock = UI_OVER,
@@ -6110,7 +6115,7 @@ static uint32_t take_face_tiles(df_kept_face_tile* kept)
 	for (uint32_t i = 0; i < state.block.faces.count; ++i)
 	{
 		df_item_face_cell* cell = &state.block.face_cells[i];
-		if (cell->picture.texture.generation != 0)
+		if (cell->picture.texture.generation != 0 || cell->pick.checked != 0)
 		{
 			kept[count++] = (df_kept_face_tile){cell->spot, cell->picture.texture, cell->picture.size,
 			                                    cell->pick.checked != 0};
@@ -6125,13 +6130,14 @@ static bool give_face_tile(df_item_face_cell* cell, df_kept_face_tile* kept, uin
 {
 	for (uint32_t i = 0; i < count; ++i)
 	{
-		if (kept[i].texture.generation != 0 && same_face_spot(&kept[i].spot, &cell->spot))
+		if (same_face_spot(&kept[i].spot, &cell->spot))
 		{
+			const bool has = kept[i].texture.generation != 0;
 			cell->picture.texture = kept[i].texture;
 			cell->picture.size = kept[i].size;
 			cell->pick.checked = kept[i].ticked;
 			kept[i].texture = (draw_texture_ref){0};
-			return true;
+			return has;
 		}
 	}
 	return false;
@@ -6144,6 +6150,54 @@ static void set_face_button(ui_button_state* button, bool shown)
 {
 	button->control.flags &= ~(uint32_t)(UI_HIDDEN | UI_DISABLED);
 	button->control.flags |= (shown ? 0u : UI_HIDDEN) | (state.faces_editable ? 0u : UI_DISABLED);
+}
+
+static void show_face_buttons(df_item_face_cell* cell, bool over)
+{
+	cell->over = over;
+	for (uint32_t i = 0; i < DF_FACE_BUTTONS; ++i)
+	{
+		const bool shown = over && (cell->offered || (i != DF_FACE_BUTTON_CONFIRM && i != DF_FACE_BUTTON_REJECT));
+		cell->ground[i].control.flags &= ~(uint32_t)UI_HIDDEN;
+		cell->ground[i].control.flags |= shown ? 0u : UI_HIDDEN;
+	}
+}
+
+void df_view_items_sync_face_hover(void)
+{
+	bool changed = false;
+	for (uint32_t i = 0; i < state.block.faces.count; ++i)
+	{
+		df_item_face_cell* cell = &state.block.face_cells[i];
+		const uint32_t live = (uint32_t)cell->pick.control.live | cell->confirm.control.live |
+		                      cell->reject.control.live | cell->rename.control.live | cell->hide.control.live |
+		                      cell->not_a_face.control.live;
+		const bool over = (live & (UI_HOT | UI_PRESSED)) != 0 || (state.faces_by_key && (live & UI_FOCUSED) != 0);
+		if (over != cell->over)
+		{
+			show_face_buttons(cell, over);
+			changed = true;
+		}
+	}
+	if (changed)
+	{
+		ui_update(&state.block.view, ID_FACES_CELLS);
+		ui_update(&state.block.view, ID_FACES_MARKS);
+	}
+}
+
+/* Purpose: notes whether a key or a press brought the keyboard to a face: a press leaves its buttons to the pointer. */
+static void note_face_focus(uint32_t id)
+{
+	state.faces_by_key = id == ID_FACE_TICK || (id >= ID_FACE_CONFIRM && id <= ID_FACE_NOT_A_FACE);
+	for (uint32_t i = 0; i < state.block.faces.count; ++i)
+	{
+		const df_item_face_cell* cell = &state.block.face_cells[i];
+		const uint32_t live = (uint32_t)cell->pick.control.live | cell->confirm.control.live |
+		                      cell->reject.control.live | cell->rename.control.live | cell->hide.control.live |
+		                      cell->not_a_face.control.live;
+		state.faces_by_key = state.faces_by_key && (live & UI_PRESSED) == 0;
+	}
 }
 
 static void fill_face_cell(df_item_face_cell* cell, const df_face_on_picture* face)
@@ -6160,8 +6214,9 @@ static void fill_face_cell(df_item_face_cell* cell, const df_face_on_picture* fa
 	                                 : df_tt(cell->offered ? DF_T_FACES_SUGGESTED : DF_T_FACES_CONFIRMED));
 	cell->detail.control.flags &= ~(uint32_t)UI_HIDDEN;
 	cell->detail.control.flags |= face->name.len == 0 ? UI_HIDDEN : 0u;
-	set_face_button(&cell->confirm, cell->offered);
-	set_face_button(&cell->reject, cell->offered);
+	show_face_buttons(cell, cell->over);
+	set_face_button(&cell->confirm, true);
+	set_face_button(&cell->reject, true);
 	set_face_button(&cell->rename, true);
 	set_face_button(&cell->hide, true);
 	set_face_button(&cell->not_a_face, true);
@@ -6219,7 +6274,7 @@ static void paint_face_marks(const ui_paint_event* p, ld_rectf origin)
 		                      (int32_t)lroundf(left + b.width * p->scale) + line,
 		                      (int32_t)lroundf(top + b.height * p->scale) + line};
 		draw_list_stroke_rect(p->rec, edge, line, ui_color_draw(picked ? theme.accent : needs_name_color));
-		if (picked)
+		if (picked && !cell->over) /* a button is in that corner then */
 		{
 			const float mark = 22.0f * p->scale;
 			const float x = (float)edge.right - mark;
@@ -6255,16 +6310,48 @@ static void sync_faces_buttons(void)
 	                  face_targets(false, faces), several);
 }
 
-static void pick_face(uint64_t index)
+static bool shift_for_test;
+
+void df_view_items_hold_shift_for_test(bool held)
 {
-	if (index < state.block.faces.count)
+	shift_for_test = held;
+}
+
+/* Purpose: selects or lets go of the face pressed, or with Shift selects every one from the last pressed to it. */
+static void pick_face(uint64_t index, bool shift)
+{
+	const uint32_t count = state.block.faces.count;
+	if (index >= count)
 	{
-		df_item_face_cell* cell = &state.block.face_cells[index];
-		cell->pick.checked = cell->pick.checked == 0;
-		ui_update(&state.block.view, ID_FACES_CELLS);
-		ui_update(&state.block.view, ID_FACES_MARKS);
-		sync_faces_buttons();
+		return;
 	}
+	uint32_t from = count;
+	for (uint32_t i = 0; shift && i < count; ++i)
+	{
+		if (same_face_spot(&state.faces_anchor, &state.block.face_cells[i].spot))
+		{
+			from = i;
+			break;
+		}
+	}
+	df_item_face_cell* cell = &state.block.face_cells[index];
+	if (from < count)
+	{
+		const uint32_t to = (uint32_t)index;
+		for (uint32_t i = from < to ? from : to; i <= (from < to ? to : from); ++i)
+		{
+			state.block.face_cells[i].pick.checked = 1;
+		}
+	}
+	else
+	{
+		cell->pick.checked = cell->pick.checked == 0;
+		state.faces_anchor = cell->spot;
+	}
+	state.faces_spent = false;
+	ui_update(&state.block.view, ID_FACES_CELLS);
+	ui_update(&state.block.view, ID_FACES_MARKS);
+	sync_faces_buttons();
 }
 
 /* Purpose: puts the faces that need a name before the others, each kind in the order it had. Answers how many need one. */
@@ -6298,7 +6385,18 @@ static void sync_faces_title(uint32_t unnamed)
 	{
 		(void)df_text_copy(out, df_tt(unnamed == 1 ? DF_T_FACES_ONE_NEEDS_NAME : DF_T_COMMAND_FACES));
 	}
+	if (state.faces_said[0] != '\0')
+	{
+		(void)df_text_append(out, df_cs(" \xC2\xB7 "));
+		(void)df_text_append(out, df_cs(state.faces_said));
+	}
 	ui_update(&state.block.view, ID_FACES_TITLE);
+}
+
+void df_view_items_say_faces_undone(dd_string text)
+{
+	(void)df_text_copy(dd_slice_of(state.faces_said, sizeof state.faces_said), text);
+	state.faces_say_new = text.len != 0;
 }
 
 /* Purpose: lists the people named in the item with no face, whose names are kept with the file. */
@@ -6356,12 +6454,18 @@ static void sync_item_faces(df_view_state* s)
 	{
 		df_kept_face_tile kept[DF_MAX_ITEM_FACES];
 		const uint32_t kept_count = state.faces_item == item->key ? take_face_tiles(kept) : 0;
-		if (state.faces_book_generation != generation)
+		if (state.faces_book_generation != generation && state.faces_spent)
 		{
+			state.faces_spent = false;
 			for (uint32_t i = 0; i < kept_count; ++i)
 			{
 				kept[i].ticked = false; /* what they were ticked for is done */
 			}
+		}
+		if (state.faces_book_generation != generation || state.faces_item != item->key)
+		{
+			state.faces_said[0] = state.faces_say_new ? state.faces_said[0] : '\0';
+			state.faces_say_new = false;
 		}
 		clear_face_cells(s);
 		state.faces_item = item->key;
@@ -6448,7 +6552,12 @@ static void press_face_button(df_view_state* s, uint32_t id, uint64_t index)
 	{
 		return;
 	}
-	const df_item_face_cell* cell = &state.block.face_cells[index];
+	df_item_face_cell* cell = &state.block.face_cells[index];
+	state.faces_spent = false; /* it is this face's alone: the others selected stay so */
+	if (id != ID_FACE_NAME)
+	{
+		cell->pick.checked = 0;
+	}
 	switch (id)
 	{
 	case ID_FACE_CONFIRM: (void)df_place_picture_face(s, cell->face, DF_FACE_ACTION_ASSIGN); break;
@@ -6474,6 +6583,7 @@ static void press_faces_button(df_view_state* s, bool confirming)
 	{
 		return;
 	}
+	state.faces_spent = true;
 	if (confirming)
 	{
 		(void)df_confirm_picture_faces(s, (dd_view_u32){faces, count});
@@ -7278,6 +7388,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == DF_TIMER_PLAYBACK_TICK)
 		{
 			df_tag_chips_settle(&state.tag_chips, view, ID_SELECTION_TAG_TEXT, &state.block.selection_tag_text);
+			df_view_items_sync_face_hover();
 			if (s != NULL && state.block.root_switch.shown == 1u)
 			{
 				df_zoom_nav_tick(&state.zoom_nav, &state.block.view, ID_ZOOM_VIEWER, &state.block.zoom_viewer, s);
@@ -7821,7 +7932,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		if (e->id == ID_FACE_TICK)
 		{
-			pick_face(e->item);
+			pick_face(e->item, shift_for_test || df_platform_shift_down());
 			return UI_DONE;
 		}
 		if (e->id >= ID_FACE_CONFIRM && e->id <= ID_FACE_NOT_A_FACE)
@@ -7998,6 +8109,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		return UI_DEFAULT;
 
 	case UI_EV_FOCUS:
+		note_face_focus(e->in.value != 0 ? e->id : 0);
 		/* The id is the control that has it, so another's is these losing it. */
 		df_tag_chips_focus(&state.tag_chips, view, ID_SELECTION_TAG_TEXT,
 		                   e->id == ID_SELECTION_TAG_TEXT && e->in.value != 0);

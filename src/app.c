@@ -6772,7 +6772,7 @@ static uint32_t frame_test_kbd_fn(void* app, ui_view* view, const ui_event* e, u
 	if (e->type == UI_EV_KEY && e->id == 1 && e->in.input.kind == UI_IN_KEY_DOWN)
 	{
 		++kv->canvas_keys;
-		if (e->in.input.key == 'Z' && (e->in.input.mods & UI_MOD_CTRL) != 0)
+		if ((e->in.input.key == 'Z' || e->in.input.key == 'Y') && (e->in.input.mods & UI_MOD_CTRL) != 0)
 		{
 			return UI_DONE;
 		}
@@ -6823,9 +6823,10 @@ df_focused_key_result df_frame_test_focused_key_routing(void)
 	res.unhandled_reached_global = kv.select_alls == 1;
 	res.view_keys_after_unhandled = kv.canvas_keys;
 
-	/* Non-canvas control (button) focused: Ctrl+Z does not dispatch to canvas. */
+	/* Non-canvas control (button) focused: a key no command has does not dispatch to canvas. */
+	const ui_input ctrl_y = {.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .key = 'Y', .mods = UI_MOD_CTRL};
 	(void)ui_focus(&kv.base, 3);
-	res.unfocused_consumed = ui_window_input(w, &ctrl_z) == UI_DONE;
+	res.unfocused_consumed = ui_window_input(w, &ctrl_y) == UI_DONE;
 	res.view_keys_after_unfocused = kv.canvas_keys;
 
 	/* Edit focused: Ctrl+A is handled by text edit and does not reach DF_CMD_SELECT_ALL. */

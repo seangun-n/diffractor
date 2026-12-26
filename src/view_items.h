@@ -200,6 +200,13 @@ uint32_t df_view_items_tiles_id_for_tests(void);
 
 /* The faces found, or whom they are taken for, may have changed: the shown item's are listed again. UI thread. */
 void df_view_items_faces_changed(df_view_state* s);
+/* What the section's heading says beside its count until faces change again. */
+void df_view_items_say_faces_undone(dd_string text);
+/* For tests: presses on a face count as made with Shift held. */
+void df_view_items_hold_shift_for_test(bool held);
+/* Shows the buttons of the face the pointer is on, or a key brought the keyboard to, and hides the others'. The playback
+   tick calls it, since nothing tells the view what is pointed at. UI thread. */
+void df_view_items_sync_face_hover(void);
 /* Paints where the clip shown matches the starting clip over the timeline it plays on (docs/looks.md#playing). */
 void df_media_timeline_paint_look(const df_view_state* s, const ui_paint_event* p);
 

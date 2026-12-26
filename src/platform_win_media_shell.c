@@ -1464,6 +1464,11 @@ static IDataObject* create_data_object_for_paths(dd_view_string paths, dd_arena*
 	return data_obj;
 }
 
+bool df_platform_shift_down(void)
+{
+	return (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+}
+
 static BOOL CALLBACK find_dialog_of(HWND window, LPARAM found)
 {
 	HWND* const pair = (HWND*)found; /* the owner, and what was found */

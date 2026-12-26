@@ -985,6 +985,8 @@ static void count_unsigned(df_face_book* book, dd_string path, const df_array* m
 
 /* ---- Book lifecycle & publish -------------------------------------------------------------------------------- */
 
+static void book_steps_clear(df_face_book* book);
+
 void df_face_book_init(df_face_book* book)
 {
 	memset(book, 0, sizeof *book);
@@ -997,6 +999,7 @@ void df_face_book_init(df_face_book* book)
 	book->next_id = 1;
 	book->generation = 1;
 	df_array_init(&book->pending, sizeof(df_book_write));
+	df_array_init(&book->undone_by, sizeof(df_book_step));
 }
 
 void df_face_book_free(df_face_book* book)
@@ -1012,6 +1015,8 @@ void df_face_book_free(df_face_book* book)
 		df_book_write_free((df_book_write*)df_array_at(&book->pending, i));
 	}
 	df_array_free(&book->pending);
+	book_steps_clear(book);
+	df_array_free(&book->undone_by);
 	memset(book, 0, sizeof *book);
 }
 
@@ -1151,6 +1156,7 @@ dd_status df_face_book_load(df_face_book* book, df_array* people, df_array* alia
 	}
 
 	sys_mutex_lock_exclusive(&book->rw);
+	book_steps_clear(book);
 	book->generation++;
 	new_roster->loaded_at = book->generation;
 	df_roster_release(book->roster);
@@ -1805,6 +1811,8 @@ static void remap_mark_person(df_face_mark* mark, uint32_t source_id, uint32_t t
 	}
 }
 
+static void keep_step(df_face_book* book, const df_book_edit* edit);
+
 bool df_face_book_combine(df_face_book* book, dd_string from, dd_string into, uint64_t expected_generation,
                           df_book_edit* out_edit)
 {
@@ -1966,6 +1974,7 @@ bool df_face_book_combine(df_face_book* book, dd_string from, dd_string into, ui
 	book->roster = changed;
 	edit.after = df_roster_retain(book->roster);
 	edit.generation = expected_generation + 1u;
+	keep_step(book, &edit);
 	book_publish_locked(book, &write);
 	sys_mutex_unlock_exclusive(&book->rw);
 
@@ -2456,6 +2465,7 @@ bool df_face_book_place(df_face_book* book, df_placement_batch_view batches, df_
 	}
 	placed.edit.after = df_roster_retain(book->roster);
 	placed.edit.generation = expected_generation + 1u;
+	keep_step(book, &placed.edit);
 	book_publish_locked(book, &write);
 	sys_mutex_unlock_exclusive(&book->rw);
 
@@ -2487,6 +2497,273 @@ static bool push_picture_marks(df_array* pictures, dd_string path, const df_arra
 	pm->path = path;
 	df_array_init(&pm->marks, sizeof(df_face_mark));
 	return face_marks_array_copy(&pm->marks, marks) == DD_OK;
+}
+
+/* ---- Steps back ----------------------------------------------------------------------------------------------- */
+
+static void book_step_free(df_book_step* step)
+{
+	df_book_edit_free(&step->edit);
+	df_book_write after;
+	df_book_write_init(&after);
+	after.pictures = step->pictures;
+	after.signatures = step->signatures;
+	df_book_write_free(&after);
+	memset(step, 0, sizeof *step);
+}
+
+static void book_steps_clear(df_face_book* book)
+{
+	for (size_t i = 0; i < book->undone_by.count; ++i)
+	{
+		book_step_free((df_book_step*)df_array_at(&book->undone_by, i));
+	}
+	df_array_clear(&book->undone_by);
+}
+
+/* Whether two marks say the same of the same face. A picture's mark is given its signature later, which is no change. */
+static bool same_mark(const df_face_mark* a, const df_face_mark* b)
+{
+	return a->box.x == b->box.x && a->box.y == b->box.y && a->box.width == b->box.width &&
+	       a->box.height == b->box.height && a->position == b->position && a->person == b->person &&
+	       a->visibility == b->visibility && a->rejected.count == b->rejected.count &&
+	       (a->rejected.count == 0 || memcmp(a->rejected.p, b->rejected.p, a->rejected.count * sizeof(uint32_t)) == 0);
+}
+
+static size_t find_same_mark(const df_array* marks, const df_face_mark* mark)
+{
+	for (size_t i = 0; i < marks->count; ++i)
+	{
+		if (same_mark((const df_face_mark*)df_array_at(marks, i), mark))
+		{
+			return i;
+		}
+	}
+	return SIZE_MAX;
+}
+
+static bool signature_as_left(const df_face_book* book, const df_signature_mark_entry* left)
+{
+	const df_signature_mark_entry* now = sig_find(&book->signatures, &left->key);
+	return now == NULL ? !left->has_mark : left->has_mark && same_mark(&now->mark, &left->mark);
+}
+
+/* Keeps a change, made and not yet published, for df_face_book_undo_last. Holds the lock. */
+static void keep_step(df_face_book* book, const df_book_edit* edit)
+{
+	df_book_step step;
+	memset(&step, 0, sizeof step);
+	df_book_edit_init(&step.edit);
+	df_array_init(&step.pictures, sizeof(df_picture_marks));
+	df_array_init(&step.signatures, sizeof(df_signature_mark_entry));
+	step.edit.generation = book->generation + 1u;
+	step.edit.before = df_roster_retain(edit->before);
+	step.edit.after = df_roster_retain(edit->after);
+	bool ok = df_book_write_copy(&step.edit.reverse, &edit->reverse) == DD_OK;
+	bool changed = edit->before != edit->after;
+	df_array none;
+	df_array_init(&none, sizeof(df_face_mark));
+	for (size_t i = 0; ok && i < edit->reverse.pictures.count; ++i)
+	{
+		const df_picture_marks* was = (const df_picture_marks*)df_array_at(&edit->reverse.pictures, i);
+		const df_picture_marks* now = marks_find(book, was->path);
+		ok = push_picture_marks(&step.pictures, was->path, now != NULL ? &now->marks : &none);
+		changed = changed || !face_marks_array_eq(&was->marks, now != NULL ? &now->marks : &none);
+	}
+	for (size_t i = 0; ok && i < edit->reverse.signatures.count; ++i)
+	{
+		const df_signature_mark_entry* was = (const df_signature_mark_entry*)df_array_at(&edit->reverse.signatures, i);
+		const df_signature_mark_entry* now = sig_find(&book->signatures, &was->key);
+		ok = sig_set(&step.signatures, &was->key, now != NULL, now != NULL ? &now->mark : NULL) == DD_OK;
+		changed = changed || !signature_as_left(book, was);
+	}
+	if (ok && changed && book->undone_by.count >= DF_BOOK_STEPS_KEPT)
+	{
+		book_step_free((df_book_step*)df_array_at(&book->undone_by, 0));
+		df_array_remove(&book->undone_by, 0);
+	}
+	df_book_step* slot = ok && changed ? (df_book_step*)df_array_push(&book->undone_by) : NULL;
+	if (slot != NULL)
+	{
+		*slot = step;
+	}
+	else
+	{
+		book_step_free(&step);
+	}
+}
+
+/* What a change did to one picture is undone where its faces are still as the change left them. */
+static bool undo_picture(df_face_book* book, const df_picture_marks* before, const df_picture_marks* after,
+                         const df_array* left, df_book_write* write, df_book_undo_count* count)
+{
+	df_array marks;
+	df_array_init(&marks, sizeof(df_face_mark));
+	const df_picture_marks* now = marks_find(book, before->path);
+	bool ok = now == NULL || face_marks_array_copy(&marks, &now->marks) == DD_OK;
+	size_t taken = 0;
+	size_t given = 0;
+	for (size_t i = 0; i < after->marks.count; ++i)
+	{
+		const df_face_mark* m = (const df_face_mark*)df_array_at(&after->marks, i);
+		if (find_same_mark(&before->marks, m) != SIZE_MAX)
+		{
+			continue;
+		}
+		++taken;
+		const size_t at = find_same_mark(&marks, m);
+		const df_signature_mark_entry* sign = m->has_signature ? sig_find(left, &m->signature) : NULL;
+		ok = ok && at != SIZE_MAX && (sign == NULL || signature_as_left(book, sign));
+		if (ok)
+		{
+			df_face_mark_free((df_face_mark*)df_array_at(&marks, at));
+			df_array_remove(&marks, at);
+		}
+	}
+	for (size_t i = 0; i < before->marks.count; ++i)
+	{
+		const df_face_mark* m = (const df_face_mark*)df_array_at(&before->marks, i);
+		if (find_same_mark(&after->marks, m) != SIZE_MAX)
+		{
+			continue;
+		}
+		++given;
+		ok = ok && (m->person == 0 || df_roster_person(book->roster, m->person) != NULL);
+		df_face_mark* slot = ok ? (df_face_mark*)df_array_push(&marks) : NULL;
+		if (slot != NULL)
+		{
+			df_face_mark_init(slot);
+		}
+		ok = slot != NULL && df_face_mark_copy(slot, m) == DD_OK;
+	}
+	ok = ok && push_picture_marks(&write->pictures, before->path, &marks);
+	if (ok)
+	{
+		if (marks.count == 0)
+		{
+			marks_erase_picture(book, before->path);
+		}
+		else
+		{
+			ok = marks_set_picture(book, before->path, &marks) == DD_OK;
+		}
+	}
+	face_marks_array_free(&marks);
+	*(ok ? &count->undone : &count->skipped) += df_max_size(taken, given);
+	return ok;
+}
+
+bool df_face_book_has_steps(df_face_book* book)
+{
+	sys_mutex_lock_shared(&book->rw);
+	const bool has = book->undone_by.count != 0;
+	sys_mutex_unlock_shared(&book->rw);
+	return has && !df_face_book_is_read_only(book);
+}
+
+uint64_t df_face_book_last_step(df_face_book* book)
+{
+	sys_mutex_lock_shared(&book->rw);
+	const size_t count = book->undone_by.count;
+	const uint64_t last = count != 0 ? ((const df_book_step*)df_array_at(&book->undone_by, count - 1))->edit.generation
+	                                 : 0;
+	sys_mutex_unlock_shared(&book->rw);
+	return last;
+}
+
+bool df_face_book_undo_last(df_face_book* book, df_book_undo_count* out)
+{
+	*out = (df_book_undo_count){0, 0};
+	sys_mutex_lock_exclusive(&book->rw);
+	if (book->undone_by.count == 0 || df_face_book_is_read_only(book))
+	{
+		sys_mutex_unlock_exclusive(&book->rw);
+		return false;
+	}
+	df_book_step step = *(df_book_step*)df_array_at(&book->undone_by, book->undone_by.count - 1);
+	df_array_remove(&book->undone_by, book->undone_by.count - 1);
+
+	/* Whom the change added is taken off again, and two people combined are parted, only where nobody has been added,
+	   renamed or combined since. */
+	const df_book_write* reverse = &step.edit.reverse;
+	const bool same_people = book->roster == step.edit.after;
+	bool combined = false; /* two people combined: the faces of one cannot be given back without them */
+	for (size_t i = 0; i < step.edit.before->people.count && !combined; ++i)
+	{
+		const df_kept_person* person = (const df_kept_person*)df_array_at(&step.edit.before->people, i);
+		combined = df_roster_person(step.edit.after, person->id) == NULL;
+	}
+	df_book_write write;
+	df_book_write_init(&write);
+	if (same_people && df_book_write_copy(&write, reverse) == DD_OK)
+	{
+		for (size_t i = 0; i < write.pictures.count; ++i)
+		{
+			face_marks_array_free(&((df_picture_marks*)df_array_at(&write.pictures, i))->marks);
+		}
+		df_array_clear(&write.pictures);
+		for (size_t i = 0; i < write.signatures.count; ++i)
+		{
+			df_face_mark_free(&((df_signature_mark_entry*)df_array_at(&write.signatures, i))->mark);
+		}
+		df_array_clear(&write.signatures);
+		df_roster_release(book->roster);
+		book->roster = df_roster_retain(step.edit.before);
+	}
+
+	df_array held; /* df_face_signature: of faces left as they are */
+	df_array_init(&held, sizeof(df_face_signature));
+	for (size_t i = 0; i < reverse->pictures.count; ++i)
+	{
+		const df_picture_marks* before = (const df_picture_marks*)df_array_at(&reverse->pictures, i);
+		const df_picture_marks* after = (const df_picture_marks*)df_array_at(&step.pictures, i);
+		if (combined && !same_people)
+		{
+			++out->skipped;
+			continue;
+		}
+		if (!undo_picture(book, before, after, &step.signatures, &write, out))
+		{
+			for (size_t m = 0; m < after->marks.count; ++m)
+			{
+				const df_face_mark* mark = (const df_face_mark*)df_array_at(&after->marks, m);
+				if (mark->has_signature)
+				{
+					(void)df_array_append(&held, dd_view_of(&mark->signature, sizeof mark->signature));
+				}
+			}
+		}
+	}
+	for (size_t i = 0; i < reverse->signatures.count; ++i)
+	{
+		const df_signature_mark_entry* was = (const df_signature_mark_entry*)df_array_at(&reverse->signatures, i);
+		const df_signature_mark_entry* left = sig_find(&step.signatures, &was->key);
+		bool ok = left != NULL && signature_as_left(book, left) && (!combined || same_people) &&
+		          (!was->has_mark || was->mark.person == 0 || df_roster_person(book->roster, was->mark.person) != NULL);
+		for (size_t h = 0; ok && h < held.count; ++h)
+		{
+			ok = !df_face_signature_eq((const df_face_signature*)df_array_at(&held, h), &was->key);
+		}
+		if (!ok)
+		{
+			continue;
+		}
+		if (was->has_mark)
+		{
+			(void)sig_set(&book->signatures, &was->key, true, &was->mark);
+			(void)sig_set(&write.signatures, &was->key, true, &was->mark);
+		}
+		else
+		{
+			sig_erase(&book->signatures, &was->key);
+			(void)sig_set(&write.signatures, &was->key, false, NULL);
+		}
+	}
+	df_array_free(&held);
+	book_publish_locked(book, &write);
+	sys_mutex_unlock_exclusive(&book->rw);
+	book_step_free(&step);
+	return true;
 }
 
 bool df_face_book_name_file(df_face_book* book, dd_string path, dd_string name, bool named, df_book_edit* out_edit)
@@ -2563,6 +2840,7 @@ bool df_face_book_name_file(df_face_book* book, dd_string path, dd_string name, 
 		}
 		edit.after = df_roster_retain(book->roster);
 		edit.generation = book->generation + 1u;
+		keep_step(book, &edit);
 		book_publish_locked(book, &write);
 	}
 	else
@@ -2652,6 +2930,15 @@ bool df_face_book_undo(df_face_book* book, const df_book_edit* edit)
 	}
 	df_roster_release(book->roster);
 	book->roster = df_roster_retain(edit->before);
+	if (book->undone_by.count != 0)
+	{
+		df_book_step* last = (df_book_step*)df_array_at(&book->undone_by, book->undone_by.count - 1);
+		if (last->edit.generation == edit->generation)
+		{
+			book_step_free(last);
+			df_array_remove(&book->undone_by, book->undone_by.count - 1);
+		}
+	}
 
 	df_book_write write_copy;
 	df_book_write_init(&write_copy);
@@ -2667,8 +2954,31 @@ bool df_face_book_undo(df_face_book* book, const df_book_edit* edit)
 	return true;
 }
 
+static void move_step_pictures(df_array* pictures, dd_string from, dd_string to)
+{
+	for (size_t i = 0; i < pictures->count; ++i)
+	{
+		df_picture_marks* pm = (df_picture_marks*)df_array_at(pictures, i);
+		if (txt_icmp(pm->path, from) == 0)
+		{
+			pm->path = df_intern(to);
+		}
+	}
+}
+
 static void move_marks_locked(df_face_book* book, df_file_move_view files, df_book_write* write)
 {
+	/* A change can be taken back wherever its file is now. */
+	for (size_t i = 0; i < book->undone_by.count; ++i)
+	{
+		df_book_step* step = (df_book_step*)df_array_at(&book->undone_by, i);
+		for (size_t f = 0; f < files.len; ++f)
+		{
+			move_step_pictures(&step->edit.reverse.pictures, files.p[f].from, files.p[f].to);
+			move_step_pictures(&step->pictures, files.p[f].from, files.p[f].to);
+		}
+	}
+
 	df_array taken;
 	df_array_init(&taken, sizeof(df_picture_marks));
 	df_array after;
@@ -3141,6 +3451,7 @@ void df_face_book_clear(df_face_book* book)
 		return;
 	}
 	sys_mutex_lock_exclusive(&book->rw);
+	book_steps_clear(book);
 	df_roster* empty = roster_alloc();
 	if (empty != NULL)
 	{

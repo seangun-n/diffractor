@@ -252,11 +252,12 @@ typedef enum df_command
 	DF_CMD_SORT_TAG_COUNT = 235,
 	DF_CMD_SEARCH_LOOKS = 236,
 	DF_CMD_SEARCH_LOOKS_MOMENT = 237,
+	DF_CMD_FACE_UNDO_LAST = 238,
 } df_command;
 
 enum
 {
-	DF_COMMAND_COUNT = 238 /* ids 0 to DF_COMMAND_COUNT - 1 */
+	DF_COMMAND_COUNT = 239 /* ids 0 to DF_COMMAND_COUNT - 1 */
 };
 
 #endif

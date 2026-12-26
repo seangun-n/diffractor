@@ -3843,6 +3843,117 @@ static void should_combine_face_people_and_undo_as_one_database_edit(dd_test* t)
 	dd_free(t->alloc, storage, sizeof *storage);
 }
 
+static bool undo_place(df_face_book* book, const df_face_ref* faces, size_t count, dd_string name,
+                       df_face_action action)
+{
+	df_placement_batch batch = {0};
+	batch.name = name;
+	df_array_init(&batch.faces, sizeof(df_face_ref));
+	for (size_t i = 0; i < count; ++i)
+	{
+		(void)df_array_append(&batch.faces, dd_view_of(&faces[i], sizeof faces[i]));
+	}
+	df_placed_faces placed;
+	df_placed_faces_init(&placed);
+	const bool ok = df_face_book_place(book, (df_placement_batch_view){&batch, 1}, action,
+	                                   df_face_book_generation(book), &placed);
+	df_placed_faces_free(&placed);
+	df_array_free(&batch.faces);
+	return ok;
+}
+
+static void undo_expect(dd_test* t, df_face_book* book, const df_array* csv, size_t undone, size_t skipped,
+                        const char* what)
+{
+	df_book_undo_count count;
+	df_expect_bool_eq(t, true, df_face_book_undo_last(book, &count), what, __FILE__, __LINE__);
+	df_expect_u64_eq(t, undone, count.undone, what, __FILE__, __LINE__);
+	df_expect_u64_eq(t, skipped, count.skipped, what, __FILE__, __LINE__);
+	if (csv != NULL)
+	{
+		df_array now;
+		df_array_init(&now, sizeof(uint8_t));
+		(void)df_face_book_to_csv(book, &now, NULL);
+		df_expect_bool_eq(t, true, dd_view_u8_eq(df_array_bytes(&now), df_array_bytes(csv)), what, __FILE__, __LINE__);
+		df_array_free(&now);
+	}
+}
+
+// Changes to faces are taken back one at a time, the latest first, and a face changed by other means since stays.
+static void should_take_back_face_changes_one_by_one(dd_test* t)
+{
+	df_face_book book;
+	df_face_book_init(&book);
+	df_book_undo_count count;
+	DD_EXPECT(t, !df_face_book_has_steps(&book) && !df_face_book_undo_last(&book, &count));
+
+	df_face_ref faces[3];
+	memset(faces, 0, sizeof faces);
+	for (size_t i = 0; i < 3; ++i)
+	{
+		faces[i].path = df_intern(i < 2 ? df_cs("c:\\undo\\one.mp4") : df_cs("c:\\undo\\two.mp4"));
+		faces[i].box = (df_rectd){0.1 + 0.3 * (double)i, 0.1, 0.2, 0.2};
+	}
+	df_array csv[4];
+	for (size_t i = 0; i < 4; ++i)
+	{
+		df_array_init(&csv[i], sizeof(uint8_t));
+	}
+	(void)df_face_book_to_csv(&book, &csv[0], NULL);
+	DD_EXPECT(t, undo_place(&book, &faces[0], 1, df_cs("Ann"), DF_FACE_ACTION_ASSIGN));
+	(void)df_face_book_to_csv(&book, &csv[1], NULL);
+	DD_EXPECT(t, undo_place(&book, &faces[1], 2, df_cs("Bob"), DF_FACE_ACTION_ASSIGN));
+	(void)df_face_book_to_csv(&book, &csv[2], NULL);
+	DD_EXPECT(t, undo_place(&book, &faces[0], 1, df_string_empty(), DF_FACE_ACTION_HIDE));
+
+	undo_expect(t, &book, &csv[2], 1, 0, "the hidden face is back, still named");
+	undo_expect(t, &book, &csv[1], 2, 0, "Bob is gone from both files, and from the people");
+	undo_expect(t, &book, &csv[0], 1, 0, "and Ann, which leaves nothing");
+	DD_EXPECT(t, !df_face_book_has_steps(&book));
+
+	/* The page's own Undo takes the change with it. */
+	DD_EXPECT(t, undo_place(&book, &faces[0], 1, df_cs("Ann"), DF_FACE_ACTION_ASSIGN));
+	df_book_edit combined;
+	df_book_edit_init(&combined);
+	DD_EXPECT(t, undo_place(&book, &faces[1], 1, df_cs("Bob"), DF_FACE_ACTION_ASSIGN));
+	(void)df_face_book_to_csv(&book, &csv[3], NULL);
+	DD_EXPECT(t, df_face_book_combine(&book, df_cs("Bob"), df_cs("Ann"), df_face_book_generation(&book), &combined));
+	DD_EXPECT(t, df_face_book_undo(&book, &combined));
+	df_book_edit_free(&combined);
+	undo_expect(t, &book, NULL, 1, 0, "the change before the combining");
+
+	/* A renamed person is no reason to keep a face, and the file it is in may have moved. */
+	DD_EXPECT(t, undo_place(&book, &faces[2], 1, df_cs("Cat"), DF_FACE_ACTION_ASSIGN));
+	const df_file_move move = {df_cs("c:\\undo\\two.mp4"), df_cs("c:\\undo\\three.mp4")};
+	df_face_book_moved_files(&book, (df_file_move_view){&move, 1});
+	undo_expect(t, &book, NULL, 1, 0, "a file that moved");
+	df_array marks;
+	df_array_init(&marks, sizeof(df_face_mark));
+	(void)df_face_book_marks(&book, df_intern(df_cs("c:\\undo\\three.mp4")), &marks);
+	df_expect_u64_eq(t, 0, marks.count, "its face has no name now", __FILE__, __LINE__);
+	free_face_marks_array(&marks);
+
+	/* Only the last DF_BOOK_STEPS_KEPT are kept. */
+	df_face_book_clear(&book);
+	DD_EXPECT(t, !df_face_book_has_steps(&book));
+	for (size_t i = 0; i < DF_BOOK_STEPS_KEPT + 10u; ++i)
+	{
+		DD_EXPECT(t,
+		          undo_place(&book, &faces[0], 1, (i & 1u) != 0 ? df_cs("Ann") : df_cs("Bob"), DF_FACE_ACTION_ASSIGN));
+	}
+	size_t steps = 0;
+	while (df_face_book_undo_last(&book, &count))
+	{
+		++steps;
+	}
+	df_expect_u64_eq(t, DF_BOOK_STEPS_KEPT, steps, "the oldest are let go", __FILE__, __LINE__);
+	for (size_t i = 0; i < 4; ++i)
+	{
+		df_array_free(&csv[i]);
+	}
+	df_face_book_free(&book);
+}
+
 static void should_combine_file_only_face_names(dd_test* t)
 {
 	df_face_book book;
@@ -5036,6 +5147,7 @@ static const dd_test_case faces_cases[] = {
 	{"Should undo a face placement as one book edit", should_undo_a_face_placement_as_one_book_edit},
 	{"Should combine face people and undo as one database edit",
      should_combine_face_people_and_undo_as_one_database_edit},
+	{"Should take back face changes one by one", should_take_back_face_changes_one_by_one},
 	{"Should combine file-only face names", should_combine_file_only_face_names},
 	{"Should restore combined face names from CSV", should_restore_combined_face_names_from_csv},
 	{"Should migrate an older face database without losing evidence",

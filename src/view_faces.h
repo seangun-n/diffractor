@@ -509,6 +509,13 @@ dd_string df_view_faces_search_tooltip(df_command id, dd_slice_u8 out);
 bool df_view_faces_can_rename(const df_view_state* s);
 dd_string df_view_faces_placement_destination(const df_view_state* s, dd_slice_u8 out);
 void df_view_faces_follow_placement(df_view_state* s);
+/* Ctrl+Z: takes back the last change to faces, wherever it was made, then the one before. What it says of it, as "Undone:
+   2 faces" with how many changed since and stay, is put in out, and on the page where it is open; empty where there was
+   nothing to undo. UI thread. */
+bool df_can_undo_face_change(const df_view_state* s);
+dd_string df_undo_face_change(df_view_state* s, dd_slice_u8 out);
+/* What Ctrl+Z said on the page, until the next change there. */
+dd_string df_view_faces_undone_text(void);
 bool df_view_faces_can_undo_placement(const df_view_state* s);
 dd_string df_view_faces_undo_detail(void);
 void df_view_faces_undo_placement(df_view_state* s);

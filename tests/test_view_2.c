@@ -8673,6 +8673,69 @@ static size_t count_named_nodes(const ui_snapshot* shown, uint32_t role, dd_stri
 	return count;
 }
 
+/* The faces below the shown item, each a link over its picture and name. */
+static size_t item_face_links(const ui_snapshot* shown, const ui_snapshot_node** out, size_t cap)
+{
+	const ui_snapshot_node_list nodes = ui_snapshot_nodes(shown);
+	size_t count = 0;
+	for (size_t i = 0; i < nodes.len; ++i)
+	{
+		if (nodes.p[i].role == UI_ROLE_LINK && nodes.p[i].height > 100)
+		{
+			if (count < cap)
+			{
+				out[count] = &nodes.p[i];
+			}
+			++count;
+		}
+	}
+	return count;
+}
+
+/* Presses a button that shows over a face while the pointer is on it, of the first face that has it. */
+static bool press_face_button(dd_test* t, tile_paint_fixture* p, dd_string name)
+{
+	ui_frame frame = {0};
+	dd_pack pack = {.alloc = t->alloc};
+	bool found = false;
+	size_t count = 1;
+	for (size_t face = 0; face < count && !found; ++face)
+	{
+		const ui_snapshot* shown = NULL;
+		if (!DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+		{
+			return false;
+		}
+		const ui_snapshot_node* links[8];
+		count = item_face_links(shown, links, 8);
+		ui_input move = {.kind = UI_IN_POINTER_MOVE};
+		if (face < count)
+		{
+			move.surface = links[face]->surface;
+			move.at = (ld_pointf){(float)links[face]->x + 70.0f, (float)links[face]->y + 70.0f};
+		}
+		dd_block_free(&shown->block, t->alloc);
+		if (face >= count)
+		{
+			break;
+		}
+		(void)ui_window_input(p->w, &move);
+		df_view_items_sync_face_hover();
+		(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+		if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+		{
+			const ui_snapshot_node* button = sidebar_named_node(shown, UI_ROLE_BUTTON, name);
+			found = button != NULL;
+			if (found)
+			{
+				left_click(p->w, button, 1);
+			}
+			dd_block_free(&shown->block, t->alloc);
+		}
+	}
+	return found;
+}
+
 /* Purpose: checks what the faces below the shown item say, then presses one of their buttons where press is not
    empty. */
 static void check_item_faces(dd_test* t, tile_paint_fixture* p, dd_string text, size_t cells, dd_string press,
@@ -8690,15 +8753,12 @@ static void check_item_faces(dd_test* t, tile_paint_fixture* p, dd_string text, 
 	                  sidebar_named_node(shown, UI_ROLE_TEXT, text) != NULL ||
 	                      sidebar_named_node(shown, UI_ROLE_LINK, text) != NULL,
 	                  what, __FILE__, __LINE__);
-	df_expect_u32_eq(t, (uint32_t)cells,
-	                 (uint32_t)count_named_nodes(shown, UI_ROLE_BUTTON, df_tt(DF_T_FACES_NAME_FACE)), what, __FILE__,
-	                 __LINE__);
-	const ui_snapshot_node* button = press.len != 0 ? sidebar_named_node(shown, UI_ROLE_BUTTON, press) : NULL;
-	if (press.len != 0 && DD_EXPECT(t, button != NULL))
-	{
-		left_click(p->w, button, 1);
-	}
+	df_expect_u32_eq(t, (uint32_t)cells, (uint32_t)item_face_links(shown, NULL, 0), what, __FILE__, __LINE__);
 	dd_block_free(&shown->block, t->alloc);
+	if (press.len != 0)
+	{
+		df_expect_bool_eq(t, true, press_face_button(t, p, press), what, __FILE__, __LINE__);
+	}
 }
 
 static void show_tile_item(tile_paint_fixture* p, size_t order)
@@ -8803,8 +8863,8 @@ static void should_list_the_faces_of_the_shown_item(dd_test* t)
 	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
 	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &off)))
 	{
-		df_expect_u32_eq(t, 0, (uint32_t)count_named_nodes(off, UI_ROLE_BUTTON, df_tt(DF_T_FACES_NAME_FACE)),
-		                 "no faces show while face search is off", __FILE__, __LINE__);
+		df_expect_u32_eq(t, 0, (uint32_t)item_face_links(off, NULL, 0), "no faces show while face search is off",
+		                 __FILE__, __LINE__);
 		dd_block_free(&off->block, t->alloc);
 	}
 
@@ -8826,6 +8886,19 @@ static void should_list_the_faces_of_the_shown_item(dd_test* t)
 	check_item_faces(t, p, df_tt(DF_T_FACES_NONE_IN_ITEM), 0, none, "one read with none says so");
 
 	item_faces_end(t, &f);
+}
+
+static bool shows_named(dd_test* t, tile_paint_fixture* p, uint32_t role, dd_string name)
+{
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	bool found = false;
+	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		found = sidebar_named_node(shown, role, name) != NULL;
+		dd_block_free(&shown->block, t->alloc);
+	}
+	return found;
 }
 
 static bool press_item_faces(dd_test* t, tile_paint_fixture* p, uint32_t role, dd_string name)
@@ -8878,7 +8951,7 @@ static void should_name_several_faces_of_the_shown_item_at_once(dd_test* t)
 	const dd_string presses[] = {df_tt(DF_T_FACES_NEEDS_NAME), df_tt(DF_T_FACES_NEEDS_NAME), df_tt(DF_T_FACES_REJECT)};
 	for (size_t i = 0; i < 3; ++i)
 	{
-		DD_EXPECT(t, press_item_faces(t, p, i < 2 ? UI_ROLE_LINK : UI_ROLE_BUTTON, presses[i]));
+		DD_EXPECT(t, i < 2 ? press_item_faces(t, p, UI_ROLE_LINK, presses[i]) : press_face_button(t, p, presses[i]));
 		probed_command = (df_command)0;
 		(void)ui_window_input(p->w, &space);
 		df_expect_bool_eq(t, true, probed_command == DF_CMD_PLAY, "space plays after a click on a face", __FILE__,
@@ -9080,6 +9153,44 @@ static void should_choose_a_name_with_the_arrow_keys(dd_test* t)
 	item_faces_end(t, &f);
 }
 
+// A face's buttons show while the pointer is on it. Shift and a click select every face from the last one, and hiding one
+// leaves the others selected.
+static void should_select_faces_with_shift_and_show_buttons_under_the_pointer(dd_test* t)
+{
+	item_faces_test f;
+	if (!item_faces_begin(t, &f))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	show_tile_item(p, 0);
+	df_face_search_configure(p->fx->index.faces, true, true, true);
+	df_view_items_faces_changed(&p->fx->state);
+	ui_frame frame = {0};
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	df_view_items_sync_face_hover();
+	DD_EXPECT(t, !press_item_faces(t, p, UI_ROLE_BUTTON, df_tt(DF_T_FACES_NAME_FACE)));
+
+	DD_EXPECT(t, press_item_faces(t, p, UI_ROLE_LINK, df_tt(DF_T_FACES_NEEDS_NAME)));
+	df_view_items_hold_shift_for_test(true);
+	DD_EXPECT(t, press_item_faces(t, p, UI_ROLE_LINK, df_cs("Robin")));
+	df_view_items_hold_shift_for_test(false);
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	DD_EXPECT(t, shows_named(t, p, UI_ROLE_BUTTON, df_cs("Name selected (2)")));
+	DD_EXPECT(t, press_face_button(t, p, df_tt(DF_T_COMMAND_FACE_HIDE)));
+
+	/* Ctrl+Z brings the hidden face back. */
+	df_view_state* s = &p->fx->state;
+	DD_EXPECT(t, df_can_undo_face_change(s));
+	char said[DF_LINE_CAP];
+	df_view_items_say_faces_undone(df_undo_face_change(s, dd_slice_of(said, sizeof said)));
+	df_view_items_faces_changed(s);
+	check_item_faces(t, p, df_tt(DF_T_FACES_NEEDS_NAME), 2, df_string_empty(), "the hidden face is back");
+	DD_EXPECT(t, shows_named(t, p, UI_ROLE_BUTTON, df_cs("Name selected (1)")));
+	df_expect_text_eq(t, df_cs("Undone: 1 face"), df_cs(said), "which it says", __FILE__, __LINE__);
+	item_faces_end(t, &f);
+}
+
 // One press confirms every suggestion below an item.
 static void should_confirm_every_suggestion_below_an_item(dd_test* t)
 {
@@ -9091,7 +9202,8 @@ static void should_confirm_every_suggestion_below_an_item(dd_test* t)
 	show_tile_item(f.p, 0);
 	df_face_search_configure(f.p->fx->index.faces, true, true, true);
 	df_view_items_faces_changed(&f.p->fx->state);
-	check_item_faces(t, f.p, df_tt(DF_T_FACES_SUGGESTED), 2, df_cs("Confirm all (1)"), "a suggestion waits");
+	check_item_faces(t, f.p, df_tt(DF_T_FACES_SUGGESTED), 2, df_string_empty(), "a suggestion waits");
+	DD_EXPECT(t, press_item_faces(t, f.p, UI_ROLE_BUTTON, df_cs("Confirm all (1)")));
 	check_item_faces(t, f.p, df_tt(DF_T_FACES_CONFIRMED), 2, df_string_empty(), "and is confirmed");
 	df_expect_bool_eq(t, false, press_item_faces(t, f.p, UI_ROLE_BUTTON, df_cs("Confirm all (0)")),
 	                  "with nothing left the button goes", __FILE__, __LINE__);
@@ -10729,6 +10841,8 @@ static const dd_test_case view_2_cases[] = {
 	{"Should show every tag as text to copy", should_show_every_tag_as_text_to_copy},
 	{"Should find similar looks by the strip's controls", should_find_similar_looks_by_the_strips_controls},
 	{"Should list the faces of the shown item", should_list_the_faces_of_the_shown_item},
+	{"Should select faces with Shift and show buttons under the pointer",
+     should_select_faces_with_shift_and_show_buttons_under_the_pointer},
 	{"Should name several faces of the shown item at once", should_name_several_faces_of_the_shown_item_at_once},
 	{"Should show buttons on the suggested face pointed at", should_show_buttons_on_the_suggested_face_pointed_at},
 	{"Should confirm every suggestion below an item", should_confirm_every_suggestion_below_an_item},

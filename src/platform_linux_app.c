@@ -16,6 +16,7 @@
 #include "av_movie_writer.h"
 #include "libdesktop/platform/window.h"
 #include "platform_media_shell.h"
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_video.h>
 
 /* ---- Media --------------------------------------------------------------------------------------------------- */
@@ -120,6 +121,11 @@ df_screen_recording* df_start_screen_recording(const df_screen_recording_request
 }
 
 /* ---- Windows ------------------------------------------------------------------------------------------------- */
+
+bool df_platform_shift_down(void)
+{
+	return (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+}
 
 void df_platform_dialog_to_corner(uint64_t window, int32_t margin)
 {
