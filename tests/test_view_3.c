@@ -2131,6 +2131,45 @@ static void should_complete_a_tag_typed_in_the_tags_editor(dd_test* t)
 	(void)df_complete_tag_at(df_cs("beach "), 6, known, &start, &offers);
 	df_expect_size_eq(t, 0, offers.count, "as is a word not yet begun", __FILE__, __LINE__);
 
+	/* The tag window looks at the words before the caret together too, back to the last whole tag. */
+	const df_tag_vocab_entry tree_entries[] = {{df_cs("travel"), 50},
+	                                           {df_cs("Christmas Tree"), 3},
+	                                           {df_cs("Christmas"), 9},
+	                                           {df_cs("todo"), 40}};
+	const df_tag_vocab_view trees = {tree_entries, sizeof tree_entries / sizeof tree_entries[0]};
+	static const struct
+	{
+		const char* text;
+		size_t finished;
+		const char* first;
+		size_t start;
+		size_t count;
+		const char* what;
+	} typed[] = {
+		{"Christmas T", 0, "\"Christmas Tree\"", 0, 3, "all of what was typed comes first"},
+		{"sea christmas  t", 0, "\"Christmas Tree\"", 4, 3, "from the word it begins with, however it is spaced"},
+		{"-christmas t", 0, "\"Christmas Tree\"", 1, 3, "a minus stays"},
+		{"Christmas T", 10, "travel", 10, 3, "a tag already chosen is left alone"},
+		{"Christmas, T", 0, "travel", 11, 3, "as is one ended with a comma"},
+		{"christmas tree", 0, "\"Christmas Tree\"", 0, 1, "typed whole, it is offered as one tag"},
+		{"\"Christmas T", 0, "\"Christmas Tree\"", 0, 1, "an open quote is as before"},
+	};
+	for (size_t i = 0; i < sizeof typed / sizeof typed[0]; ++i)
+	{
+		df_array whole;
+		df_array_init(&whole, sizeof(df_typed_tag));
+		const dd_string text = df_cs(typed[i].text);
+		(void)df_complete_typed_tags(text, text.len, typed[i].finished, trees, &whole);
+		df_expect_size_eq(t, typed[i].count, whole.count, typed[i].what, __FILE__, __LINE__);
+		if (whole.count > 0)
+		{
+			const df_typed_tag* const first = (const df_typed_tag*)df_array_at(&whole, 0);
+			df_expect_text_eq(t, df_cs(typed[i].first), first->text, typed[i].what, __FILE__, __LINE__);
+			df_expect_size_eq(t, typed[i].start, first->start, typed[i].what, __FILE__, __LINE__);
+		}
+		df_array_free(&whole);
+	}
+
 	const dd_string root = df_test_temps_next_folder(df_cs("tag-completion"),
 	                                                 dd_slice_of(fixture_scratch->root_buf,
 	                                                             sizeof fixture_scratch->root_buf));

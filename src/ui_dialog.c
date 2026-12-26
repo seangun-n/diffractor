@@ -12,6 +12,7 @@
 #include "app.h"
 #include "app_commands.h"
 #include "app_text.h"
+#include "platform_media_shell.h"
 #include "libdesktop/draw/list.h"
 #include "libdesktop/draw/paint.h"
 #include "libdesktop/draw/text.h"
@@ -1096,4 +1097,14 @@ draw_simple_transform df_before_after_preview_destination_transform(draw_simple_
 		return DRAW_SIMPLE_ROT_90;
 	}
 	return source_transform;
+}
+
+ld_point df_dialog_corner(ld_rect window, ld_rect screen, ld_size dialog, int32_t margin)
+{
+	const int32_t left = window.left > screen.left ? window.left : screen.left;
+	const int32_t top = window.top > screen.top ? window.top : screen.top;
+	const int32_t right = window.right < screen.right ? window.right : screen.right;
+	const int32_t bottom = window.bottom < screen.bottom ? window.bottom : screen.bottom;
+	const ld_point at = {right - margin - dialog.width, bottom - margin - dialog.height};
+	return (ld_point){at.x > left ? at.x : left, at.y > top ? at.y : top};
 }

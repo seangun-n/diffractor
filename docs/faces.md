@@ -726,7 +726,7 @@ keyboard from the start, over a list of people, each with a portrait and how man
 is typed it lists the people the faces most likely are, then the name a folder offers ([§9.6](#96-a-folders-faces)),
 then the names given faces this session (kept nowhere else), then the people in the most pictures; typing narrows it to
 the names that match, in that order, adding **New person** where nobody is called what was typed. Up and Down choose a
-row; Enter or a double-click names the faces as it and closes the popup, and a name typed with no row chosen is used as
+row, and so does Tab, going from one to the next; the name chosen is written in the box. Enter or a double-click names the faces as it and closes the popup, and a name typed with no row chosen is used as
 typed. The likeliest person starts chosen, so Enter alone names the faces as them - unless every face is named already,
 a rename, which starts with nobody chosen. Naming a picture's only face offers **Go to the next picture afterwards**,
 which is remembered.

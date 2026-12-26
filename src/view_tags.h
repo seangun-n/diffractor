@@ -74,6 +74,19 @@ dd_status df_complete_tag_at(dd_string text, size_t caret, df_tag_vocab_view kno
 
 /* Opens the small Add or remove tags window over the view showing, for the selected items. The view stays, so a video
    playing plays on. The tags go to what was selected as it opened. UI thread. */
+/* A tag offered for what is typed: as the field reads it, quoted where it has to be, and where in the text it goes. */
+typedef struct df_typed_tag
+{
+	dd_string text; /* interned */
+	size_t start;
+} df_typed_tag;
+
+/* As df_complete_tag_at, and of the words before the caret too: "christmas t" may be the tag "Christmas Tree", which then
+   takes the place of both. Tags of the most words typed come first. The text before finished is whole tags, whose words
+   are none of the next one's. Offers are df_typed_tag. UI thread. */
+dd_status df_complete_typed_tags(dd_string text, size_t caret, size_t finished, df_tag_vocab_view known,
+                                 df_array* out_offers);
+
 void df_tag_window_invoke(struct df_view_state* s);
 
 /* Whether Tags has a valid selection and at least one add/remove action ready to run. UI thread. */

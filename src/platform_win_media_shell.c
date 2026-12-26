@@ -1464,6 +1464,46 @@ static IDataObject* create_data_object_for_paths(dd_view_string paths, dd_arena*
 	return data_obj;
 }
 
+static BOOL CALLBACK find_dialog_of(HWND window, LPARAM found)
+{
+	HWND* const pair = (HWND*)found; /* the owner, and what was found */
+	/* Menus and tips are windows of the main one too: only a dialog has a title. */
+	if (GetWindow(window, GW_OWNER) == pair[0] && GetWindowTextLengthW(window) > 0)
+	{
+		pair[1] = window;
+		return FALSE;
+	}
+	return TRUE;
+}
+
+void df_platform_dialog_to_corner(uint64_t window, int32_t margin)
+{
+	HWND pair[2] = {(HWND)pf_window_native(window), NULL};
+	if (pair[0] == NULL)
+	{
+		return;
+	}
+	(void)EnumThreadWindows(GetCurrentThreadId(), find_dialog_of, (LPARAM)pair);
+	RECT client;
+	RECT dialog;
+	POINT origin = {0, 0};
+	MONITORINFO monitor;
+	memset(&monitor, 0, sizeof monitor);
+	monitor.cbSize = sizeof monitor;
+	if (pair[1] == NULL || !GetClientRect(pair[0], &client) || !ClientToScreen(pair[0], &origin) ||
+	    !GetWindowRect(pair[1], &dialog) ||
+	    !GetMonitorInfoW(MonitorFromWindow(pair[0], MONITOR_DEFAULTTONEAREST), &monitor))
+	{
+		return;
+	}
+	const ld_rect bounds = {origin.x, origin.y, origin.x + client.right, origin.y + client.bottom};
+	const ld_rect screen = {monitor.rcMonitor.left, monitor.rcMonitor.top, monitor.rcMonitor.right,
+	                        monitor.rcMonitor.bottom};
+	const ld_point at = df_dialog_corner(bounds, screen,
+	                                     (ld_size){dialog.right - dialog.left, dialog.bottom - dialog.top}, margin);
+	(void)SetWindowPos(pair[1], NULL, at.x, at.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 void df_show_file_properties(ui_window* window, dd_view_string paths)
 {
 	if (paths.len == 0)

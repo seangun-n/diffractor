@@ -1523,7 +1523,7 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Finds the one moment of each clip that looks most like any moment of the starting clip."),
 	DD_STR("Faces: {0} need a name"),
 	DD_STR("Faces: 1 needs a name"),
-	DD_STR("Tab takes the first one. Down and Up choose another, and Enter takes it."),
+	DD_STR("Press Tab, or Down and Up, to go through these. Each one is filled in for you."),
 	DD_STR("By first name"),
 	DD_STR("By last name"),
 	DD_STR("Most confirmed clips"),

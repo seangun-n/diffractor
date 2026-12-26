@@ -231,6 +231,12 @@ bool df_platform_can_eject(void);
 bool df_platform_eject(dd_string path);
 bool df_platform_can_show_file_properties(void);
 void df_show_file_properties(struct ui_window* window, dd_view_string paths);
+/* Moves the dialog just opened over the main window to the window's lower right corner, margin pixels from its edges.
+   The toolkit centres dialogs and has no call to move one. Nothing where no dialog of it shows. UI thread. */
+void df_platform_dialog_to_corner(uint64_t window, int32_t margin);
+/* Where a dialog of the size goes for that: inside the part of the window its screen shows, its top left kept there
+   where it is too large. */
+ld_point df_dialog_corner(ld_rect window, ld_rect screen, ld_size dialog, int32_t margin);
 dd_status df_platform_install(dd_string installer_path, dd_string target_folder, dd_string expected_signer,
                               dd_error* error);
 void df_platform_assoc_handlers(dd_string extension, df_array* out);

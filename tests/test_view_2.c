@@ -8414,8 +8414,8 @@ static void should_leave_the_view_to_full_screen_when_a_video_is_opened(dd_test*
 	tag_window_test_end(t, &tt);
 }
 
-// Every tag of the selected item shows below its other facts, however many, as one text: a double-click and Ctrl+C take
-// it, quoted as the Tags editor reads it, and what is selected stays so as the facts are made again, as they are while
+// Every tag of the selected item shows below its other facts, however many, each in its box: a double-click selects
+// them all, and what is selected stays so as the facts are made again, as they are while
 // a video plays. The icon before it lists the tags, each a way to the items that hold it.
 static void should_show_every_tag_as_text_to_copy(dd_test* t)
 {
@@ -8434,22 +8434,27 @@ static void should_show_every_tag_as_text_to_copy(dd_test* t)
 	df_view_state_update_selection(s);
 	df_view_items_ops.display_changed(s);
 
-	const dd_string all = df_cs("abs beach bikini gym neon outside pink ponytail r&b \"slow motion\"");
 	ui_frame frame = {0};
 	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
 	dd_pack pack = {.alloc = t->alloc};
 	const ui_snapshot* shown = NULL;
 	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
 	{
-		const ui_snapshot_node* text = sidebar_named_node(shown, UI_ROLE_TEXT, all);
+		const ui_snapshot_node* text = sidebar_named_node(shown, UI_ROLE_TEXT, df_cs("slow motion"));
 		const ui_snapshot_node* icon = sidebar_named_node(shown, UI_ROLE_BUTTON, df_tt(DF_T_TAGS_TITLE));
 		if (DD_EXPECT(t, text != NULL) && DD_EXPECT(t, icon != NULL))
 		{
 			left_click(p->w, text, 2);
 			df_view_items_ops.display_changed(s);
-			(void)ui_window_input(p->w, &(ui_input){.kind = UI_IN_KEY_DOWN, .key = 'C', .mods = UI_MOD_CTRL});
-			df_expect_text_eq(t, all, dd_string_make((const uint8_t*)p->hc.clipboard, p->hc.clipboard_len),
-			                  "the tags are copied", __FILE__, __LINE__);
+			const ui_snapshot* chosen = NULL;
+			if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &chosen)))
+			{
+				const ui_snapshot_node* first = sidebar_named_node(chosen, UI_ROLE_TEXT, df_cs("abs"));
+				const ui_snapshot_node* last = sidebar_named_node(chosen, UI_ROLE_TEXT, df_cs("slow motion"));
+				DD_EXPECT(t, first != NULL && (first->state & UI_STATE_SELECTED) != 0);
+				DD_EXPECT(t, last != NULL && (last->state & UI_STATE_SELECTED) != 0);
+				dd_block_free(&chosen->block, t->alloc);
+			}
 
 			left_click(p->w, icon, 1);
 			(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
@@ -9204,6 +9209,109 @@ static void should_leave_a_video_untagged_when_the_tag_window_is_cancelled(dd_te
 	tag_window_test_end(t, &tt);
 }
 
+static ld_rect dialog_node_named_last(dd_test* t, ui_window* w, dd_string name);
+
+/* Presses the open dialog's node of the name and lets go, the keyboard's work in between done as it is on screen. */
+static void press_dialog_node(dd_test* t, ui_window* w, dd_string name)
+{
+	const ld_rect r = dialog_node_named_last(t, w, name);
+	df_expect_bool_eq(t, true, r.bottom > r.top, (const char*)name.p, __FILE__, __LINE__);
+	if (r.bottom <= r.top)
+	{
+		return;
+	}
+	ui_input in = {.kind = UI_IN_POINTER_MOVE,
+	               .surface = df_dialog_current()->surface,
+	               .at = {(float)(r.left + r.right) / 2.0f, (float)(r.top + r.bottom) / 2.0f}};
+	(void)ui_window_input(w, &in);
+	in.kind = UI_IN_POINTER_DOWN;
+	in.button = UI_POINTER_LEFT;
+	in.clicks = 1;
+	(void)ui_window_input(w, &in);
+	(void)df_async_drain(1024);
+	in.kind = UI_IN_POINTER_UP;
+	(void)ui_window_input(w, &in);
+	(void)df_async_drain(1024);
+}
+
+// docs/faces.md#95-naming-a-face: a name chosen with the arrows or with Tab is written in the box, and Tab goes from one
+// to the next.
+static void should_write_the_name_chosen_in_the_box(dd_test* t)
+{
+	tag_window_test tt;
+	if (!tag_window_test_begin(t, &tt, "name-chosen"))
+	{
+		return;
+	}
+	df_view_state* s = &tt.fx->state;
+	df_face_book* book = &s->item_index->faces->book;
+	sys_atomic_store_u32(&s->item_index->faces->enabled, 1u);
+	uint8_t path_buf[DF_PATH_CAP];
+	const dd_slice_u8 path_out = dd_slice_of(path_buf, sizeof path_buf);
+	const dd_string first = df_intern(df_path_combine(tt.root, df_cs("first.mp4"), path_out));
+	const dd_string second = df_intern(df_path_combine(tt.root, df_cs("second.mp4"), path_out));
+	df_book_edit edit;
+	df_book_edit_init(&edit);
+	(void)DD_EXPECT(t, df_face_book_name_file(book, first, df_cs("Zoe Long"), true, &edit) &&
+	                       df_face_book_name_file(book, first, df_cs("Zoe Short"), true, &edit));
+	df_book_edit_free(&edit);
+
+	static const struct
+	{
+		uint16_t keys[3];
+		size_t row;
+		const char* what;
+	} steps[] = {
+		{{UI_KEY_TAB, 0, 0}, 0, "Tab writes the first name"},
+		{{UI_KEY_TAB, UI_KEY_TAB, 0}, 1, "and then the next"},
+		{{UI_KEY_TAB, UI_KEY_DOWN, 0}, 1, "Down goes on from it"},
+		{{UI_KEY_TAB, UI_KEY_TAB, UI_KEY_UP}, 0, "and Up back"},
+	};
+	const dd_string names[] = {DD_STR("Zoe Long"), DD_STR("Zoe Short")};
+	for (size_t i = 0; i < sizeof steps / sizeof steps[0]; ++i)
+	{
+		df_add_person_to_file(s, second);
+		dlg_type(tt.dw.w, "Zoe");
+		for (size_t k = 0; k < 3 && steps[i].keys[k] != 0; ++k)
+		{
+			dlg_key(tt.dw.w, steps[i].keys[k]);
+			(void)df_async_drain(1024);
+		}
+		const ui_view* const dialog = df_dialog_current();
+		dd_pack pack = {.alloc = t->alloc};
+		const ui_snapshot* snap = NULL;
+		if (DD_EXPECT(t, dialog != NULL) && DD_EXPECT_OK(t, ui_window_snapshot(tt.dw.w, &pack, &snap)))
+		{
+			const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
+			for (size_t n = 0; n < nodes.len; ++n)
+			{
+				if (nodes.p[n].view == dialog->index && nodes.p[n].role == UI_ROLE_EDIT)
+				{
+					df_expect_text_eq(t, names[steps[i].row], ui_snapshot_string(snap, nodes.p[n].text), steps[i].what,
+					                  __FILE__, __LINE__);
+				}
+			}
+			dd_block_free(&snap->block, t->alloc);
+		}
+		dlg_key(tt.dw.w, UI_KEY_ESCAPE);
+	}
+	sys_atomic_store_u32(&s->item_index->faces->enabled, 0u);
+	tag_window_test_end(t, &tt);
+}
+
+// The tag window opens in the lower right, over as little of what plays as it can.
+static void should_place_a_dialog_in_the_lower_right_corner(dd_test* t)
+{
+	const ld_rect screen = {0, 0, 1920, 1080};
+	const ld_size size = {600, 500};
+	ld_point at = df_dialog_corner((ld_rect){100, 100, 1500, 900}, screen, size, 12);
+	(void)DD_EXPECT(t, at.x == 888 && at.y == 388);
+	at = df_dialog_corner((ld_rect){1000, 500, 2400, 1300}, screen, size, 12);
+	(void)DD_EXPECT(t, at.x == 1308 && at.y == 568); /* what of the window is on screen */
+	at = df_dialog_corner((ld_rect){100, 100, 600, 500}, screen, size, 12);
+	(void)DD_EXPECT(t, at.x == 100 && at.y == 100); /* too large: from its top left */
+}
+
 // Choosing a completion fills the tag in and leaves the window open for the next one; Enter again accepts. The tags
 // last used are offered the next time, and one on the clip is taken off with a minus.
 static void should_complete_and_remember_tags_in_the_tag_window(dd_test* t)
@@ -9256,6 +9364,49 @@ static void should_complete_and_remember_tags_in_the_tag_window(dd_test* t)
 	df_expect_bool_eq(t, true, !df_dialog_is_open() && file_has_tag(tt.root, "second.mp4", "late") &&
 	                      !file_has_tag(tt.root, "second.mp4", "suns"),
 	                  "Tab completes, and typing goes on after it", __FILE__, __LINE__);
+
+	/* Two are offered: Tab again puts the next in place of the first, and Enter takes what the box shows. */
+	df_recent_state_add(&s->recent_tags, df_cs("zeta1"));
+	df_recent_state_add(&s->recent_tags, df_cs("zeta2"));
+	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	dlg_type(tt.dw.w, "zet");
+	dlg_key(tt.dw.w, UI_KEY_TAB);
+	(void)df_async_drain(1024);
+	dlg_key(tt.dw.w, UI_KEY_TAB);
+	(void)df_async_drain(1024);
+	dlg_key(tt.dw.w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
+	df_expect_bool_eq(t, true,
+	                  !df_dialog_is_open() && file_has_tag(tt.root, "second.mp4", "zeta2") &&
+	                      !file_has_tag(tt.root, "second.mp4", "zeta1"),
+	                  "Tab goes through them", __FILE__, __LINE__);
+
+	/* A press takes the one pressed, however the keyboard got there. */
+	df_view_state_select_by_name(s, df_cs("first.mp4"), false);
+	df_view_state_update_selection(s);
+	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	dlg_type(tt.dw.w, "zet");
+	press_dialog_node(t, tt.dw.w, df_cs("zeta2"));
+	dlg_type(tt.dw.w, "more");
+	dlg_key(tt.dw.w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
+	df_expect_bool_eq(t, true,
+	                  file_has_tag(tt.root, "first.mp4", "more") && file_has_tag(tt.root, "first.mp4", "zeta2") &&
+	                      !file_has_tag(tt.root, "first.mp4", "zeta1"),
+	                  "the one pressed", __FILE__, __LINE__);
+
+	/* The last tags stand selected: the first tag pressed takes their place, the next joins it. */
+	df_view_state_select_by_name(s, df_cs("second.mp4"), false);
+	df_view_state_update_selection(s);
+	(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+	press_dialog_node(t, tt.dw.w, df_cs("holiday"));
+	press_dialog_node(t, tt.dw.w, df_cs("late"));
+	dlg_key(tt.dw.w, UI_KEY_ENTER);
+	(void)df_async_drain(1024);
+	df_expect_bool_eq(t, true,
+	                  !file_has_tag(tt.root, "second.mp4", "holiday") && !file_has_tag(tt.root, "second.mp4", "late") &&
+	                      !file_has_tag(tt.root, "second.mp4", "more"),
+	                  "pressed tags replace the last ones", __FILE__, __LINE__);
 	tag_window_test_end(t, &tt);
 }
 
@@ -10587,6 +10738,8 @@ static const dd_test_case view_2_cases[] = {
      should_leave_a_video_untagged_when_the_tag_window_is_cancelled},
 	{"Should grow the tag box and list removable tags first", should_grow_the_tag_box_and_list_removable_tags_first},
 	{"Should stop at the end of a clip while it is tagged", should_stop_at_the_end_of_a_clip_while_it_is_tagged},
+	{"Should write the name chosen in the box", should_write_the_name_chosen_in_the_box},
+	{"Should place a dialog in the lower right corner", should_place_a_dialog_in_the_lower_right_corner},
 	{"Should complete and remember tags in the tag window", should_complete_and_remember_tags_in_the_tag_window},
 	{"Should answer Escape as a dialog's Cancel", should_answer_escape_as_a_dialog_s_cancel},
 	{"Should close Photo Edit only after a confirmed copy", should_close_photo_edit_only_after_a_confirmed_copy},

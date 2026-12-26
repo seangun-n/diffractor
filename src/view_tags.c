@@ -21,6 +21,7 @@
 #include "model.h"
 #include "model_index.h"
 #include "model_tokenizer.h"
+#include "platform_media_shell.h"
 #include "ui_dialog.h"
 #include "util_top.h"
 #include "view_tag_review.h"
@@ -731,6 +732,136 @@ dd_status df_complete_tag_at(dd_string text, size_t caret, df_tag_vocab_view kno
 	}
 
 	return DD_OK;
+}
+
+/* Where the words typed before the one at `start` begin, back to where the typing began: the nearest first. A comma, a
+   quote or a mark ends the walk, as those end a tag. */
+static size_t words_before(dd_string text, size_t start, size_t finished, size_t* out, size_t cap)
+{
+	size_t count = 0;
+	size_t at = start;
+	if (at > 0 && !is_tag_sep(text.p[at - 1]))
+	{
+		return 0; /* the word has a mark of its own */
+	}
+	while (count < cap)
+	{
+		size_t end = at;
+		while (end > finished && (text.p[end - 1] == ' ' || text.p[end - 1] == '\t'))
+		{
+			--end;
+		}
+		size_t begin = end;
+		while (begin > finished && !is_tag_sep(text.p[begin - 1]) && text.p[begin - 1] != '"' &&
+		       text.p[begin - 1] != '\'')
+		{
+			--begin;
+		}
+		if (begin == end || (begin > 0 && !is_tag_sep(text.p[begin - 1])))
+		{
+			break;
+		}
+		const size_t word = begin;
+		while (begin < end && (text.p[begin] == '-' || text.p[begin] == '!' || text.p[begin] == '#'))
+		{
+			++begin;
+		}
+		if (begin == end)
+		{
+			break;
+		}
+		out[count++] = begin;
+		at = begin;
+		if (begin != word)
+		{
+			break;
+		}
+	}
+	return count;
+}
+
+static void offer_typed_tag(df_array* out, dd_string tag, size_t start)
+{
+	char qbuf[DF_NAME_CAP];
+	const dd_string literal = quote_tag_action_literal(tag, dd_slice_of(qbuf, sizeof qbuf));
+	for (size_t i = 0; i < out->count; ++i)
+	{
+		if (dd_string_eq(((const df_typed_tag*)df_array_at(out, i))->text, literal))
+		{
+			return;
+		}
+	}
+	df_typed_tag* slot = out->count < DF_TAGS_MAX_COMPLETIONS ? (df_typed_tag*)df_array_push(out) : NULL;
+	if (slot != NULL)
+	{
+		*slot = (df_typed_tag){df_intern(literal), start};
+	}
+}
+
+dd_status df_complete_typed_tags(dd_string text, size_t caret, size_t finished, df_tag_vocab_view known,
+                                 df_array* out_offers)
+{
+	enum
+	{
+		WORDS_MAX = 8
+	};
+	size_t start = 0;
+	df_array found;
+	df_array_init(&found, sizeof(dd_string));
+	const dd_status st = df_complete_tag_at(text, caret, known, &start, &found);
+	const bool word = caret <= text.len && start < caret && text.p[start] != '"' && text.p[start] != '\'' &&
+	                  !is_tag_sep(text.p[caret - 1]) && (caret == text.len || is_tag_sep(text.p[caret]));
+	size_t starts[WORDS_MAX];
+	size_t count = word ? words_before(text, start, finished <= start ? finished : 0, starts, WORDS_MAX) : 0;
+	while (count > 0)
+	{
+		/* The most words first, with one space between them, as a tag has. */
+		char phrase[DF_NAME_CAP];
+		size_t len = 0;
+		const size_t from = starts[--count];
+		for (size_t i = from; i < caret && len + 1 < sizeof phrase; ++i)
+		{
+			const char c = text.p[i] == '\t' ? ' ' : (char)text.p[i];
+			if (c != ' ' || (len > 0 && phrase[len - 1] != ' '))
+			{
+				phrase[len++] = c;
+			}
+		}
+		phrase[len] = 0;
+		for (size_t i = 0; i < known.len; ++i)
+		{
+			if (txt_icmp(known.p[i].tag, df_cs(phrase)) == 0)
+			{
+				offer_typed_tag(out_offers, known.p[i].tag, from); /* as typed it would be several */
+			}
+		}
+		df_array whole;
+		df_array_init(&whole, sizeof(dd_string));
+		(void)df_tags_completing(df_cs(phrase), known, &whole);
+		for (size_t i = 0; i < whole.count; ++i)
+		{
+			offer_typed_tag(out_offers, *(const dd_string*)df_array_at(&whole, i), from);
+		}
+		df_array_free(&whole);
+	}
+	for (size_t i = 0; start < caret && i < found.count; ++i)
+	{
+		const dd_string literal = *(const dd_string*)df_array_at(&found, i);
+		bool offered = false;
+		for (size_t j = 0; j < out_offers->count && !offered; ++j)
+		{
+			offered = dd_string_eq(((const df_typed_tag*)df_array_at(out_offers, j))->text, literal);
+		}
+		df_typed_tag* slot = !offered && out_offers->count < DF_TAGS_MAX_COMPLETIONS
+		                         ? (df_typed_tag*)df_array_push(out_offers)
+		                         : NULL;
+		if (slot != NULL)
+		{
+			*slot = (df_typed_tag){literal, start};
+		}
+	}
+	df_array_free(&found);
+	return st;
 }
 
 /* ---- Tags View Logic ----------------------------------------------------------------------------------------- */
@@ -1458,6 +1589,7 @@ enum
 	TW_AREA_MAX_HEIGHT = 150, /* a box of about seven lines; past that it scrolls */
 	TW_EDIT_PADDING = 24,
 	TW_FONT = 14,
+	TW_CORNER_MARGIN = 12,
 	TW_MATCHES_MAX = 6
 };
 
@@ -1627,7 +1759,14 @@ static struct
 	df_array vocab;                   /* df_tag_vocab_entry */
 	char last_tags[DF_TAGS_TEXT_CAP]; /* as last accepted, offered again the next time */
 	char before[DF_TAGS_TEXT_CAP];    /* the box's text before the change being heard: Enter in it adds nothing */
-	int32_t match_at;                 /* the offered tag Up and Down chose, or -1 */
+	char typed[DF_TAGS_TEXT_CAP];     /* the box's text as typed, while an offered tag stands in it */
+	size_t typed_caret;
+	size_t typed_finished;
+	size_t finished; /* what the box holds before this is whole tags: no more words of the next one */
+	size_t match_start[TW_MATCHES_MAX]; /* where in the typed text each offered tag goes */
+	int32_t match_at;                   /* the offered tag that stands in the box, or -1 */
+	bool tabbed;                        /* Tab put it there: Enter then accepts, and after an arrow only keeps it */
+	bool offered_last;                  /* the box holds the last tags, all selected and untouched */
 	uint32_t keyboard;                /* the control that has the keyboard */
 	bool tall;                        /* the text is too long for one line: the box is the text area */
 	float width;                      /* the dialog's, in dips */
@@ -1718,17 +1857,17 @@ static void tw_show_matches(void)
 	const size_t caret = tw_line()->caret;
 	if (caret <= text.len)
 	{
-		size_t start = 0;
 		df_array offers;
-		df_array_init(&offers, sizeof(dd_string));
-		(void)df_complete_tag_at(text, caret,
-		                         (df_tag_vocab_view){(const df_tag_vocab_entry*)tw.vocab.p, tw.vocab.count}, &start,
-		                         &offers);
-		for (size_t i = 0; start < caret && i < offers.count && count < TW_MATCHES_MAX; ++i)
+		df_array_init(&offers, sizeof(df_typed_tag));
+		(void)df_complete_typed_tags(text, caret, tw.finished,
+		                             (df_tag_vocab_view){(const df_tag_vocab_entry*)tw.vocab.p, tw.vocab.count},
+		                             &offers);
+		for (size_t i = 0; i < offers.count && count < TW_MATCHES_MAX; ++i)
 		{
-			df_tag_word_chip* chip = &tw.block.match_chips[count++];
-			(void)df_text_copy(dd_slice_of(chip->label, sizeof chip->label),
-			                   *(const dd_string*)df_array_at(&offers, i));
+			const df_typed_tag* offer = (const df_typed_tag*)df_array_at(&offers, i);
+			df_tag_word_chip* chip = &tw.block.match_chips[count];
+			tw.match_start[count++] = offer->start;
+			(void)df_text_copy(dd_slice_of(chip->label, sizeof chip->label), offer->text);
 		}
 		df_array_free(&offers);
 	}
@@ -1760,12 +1899,12 @@ static void tw_fit_box(void)
 		line->caret = was.caret <= line->len ? was.caret : line->len;
 		line->anchor = was.anchor <= line->len ? was.anchor : line->len;
 	}
-	tw_show_matches();
 }
 
 /* Puts text in the box with the caret at caret. */
-static void tw_set_text(dd_string text, size_t caret)
+static void tw_put_text(dd_string text, size_t caret)
 {
+	tw.offered_last = false;
 	(void)ui_set_text(&tw.block.view, tw_box(), text);
 	ui_line* line = tw_line();
 	line->caret = (uint32_t)(caret < text.len ? caret : text.len);
@@ -1773,6 +1912,13 @@ static void tw_set_text(dd_string text, size_t caret)
 	(void)df_text_copy(dd_slice_of(tw.before, sizeof tw.before), df_cs(tw.block.edit_buf));
 	tw_fit_box();
 	tw_sync_chips();
+}
+
+/* The same, offering the tags the one at the caret may be. */
+static void tw_set_text(dd_string text, size_t caret)
+{
+	tw_put_text(text, caret);
+	tw_show_matches();
 }
 
 /* A box of several lines puts Enter in its text. Whether that is what was typed: the tags are then taken as they were
@@ -1806,53 +1952,68 @@ static bool tw_typed_enter(void)
 	return false;
 }
 
-/* A tag offered under the box, pressed: it takes the place of the one being typed. */
-static void tw_take_match(dd_string tag)
+/* Puts the offered tag at `at` in the box, in place of what was typed for it; -1 gives back what was typed. The offers
+   stay, for the next one. */
+static void tw_fill_match(int32_t at)
 {
+	if (tw.match_at < 0)
+	{
+		(void)df_text_copy(dd_slice_of(tw.typed, sizeof tw.typed), df_cs(tw.block.edit_buf));
+		tw.typed_caret = tw_line()->caret;
+		tw.typed_finished = tw.finished;
+	}
+	const dd_string typed = df_cs(tw.typed);
+	const size_t caret = tw.typed_caret < typed.len ? tw.typed_caret : typed.len;
+	if (at < 0 || (uint32_t)at >= tw.block.matches.count || tw.match_start[at] > caret)
+	{
+		tw.finished = tw.typed_finished;
+		tw_put_text(typed, caret);
+		tw_mark_match(-1);
+		return;
+	}
 	char whole[DF_TAGS_TEXT_CAP];
 	const dd_slice_u8 out = dd_slice_of(whole, sizeof whole);
-	const dd_string text = df_cs(tw.block.edit_buf);
-	const size_t caret = tw_line()->caret < text.len ? tw_line()->caret : text.len;
-	size_t start = 0;
-	df_array offers;
-	df_array_init(&offers, sizeof(dd_string));
-	(void)df_complete_tag_at(text, caret, (df_tag_vocab_view){(const df_tag_vocab_entry*)tw.vocab.p, tw.vocab.count},
-	                         &start, &offers);
-	for (size_t i = 0; i < offers.count; ++i)
-	{
-		/* As offered, quoted where the tag needs it. */
-		const dd_string offer = *(const dd_string*)df_array_at(&offers, i);
-		if (dd_string_eq(offer, tag))
-		{
-			(void)df_text_copy(out, (dd_string){text.p, start});
-			(void)df_text_append(out, offer);
-			(void)df_text_append(out, df_cs(" "));
-			const size_t at = df_cs(whole).len;
-			(void)df_text_append(out, (dd_string){text.p + caret, text.len - caret});
-			(void)ui_focus(&tw.block.view, tw_box()); /* first, as the box selects all it holds when a key brings it */
-			tw_set_text(df_cs(whole), at);
-			break;
-		}
-	}
-	df_array_free(&offers);
+	(void)df_text_copy(out, (dd_string){typed.p, tw.match_start[at]});
+	(void)df_text_append(out, df_cs(tw.block.match_chips[at].label));
+	(void)df_text_append(out, df_cs(" "));
+	tw.finished = df_cs(whole).len;
+	(void)df_text_append(out, (dd_string){typed.p + caret, typed.len - caret});
+	tw_put_text(df_cs(whole), tw.finished);
+	tw_mark_match(at);
+}
+
+/* The offered tag in the box is the one meant: the next is typed after it. */
+static void tw_keep_match(void)
+{
+	tw_show_matches();
 	(void)ui_focus(&tw.block.view, tw_box());
 }
 
-/* A chip pressed: its tag goes into the edit or out of it, and the keyboard returns there for the next one. */
+/* A tag offered under the box, pressed. */
+static void tw_take_match(uint32_t at)
+{
+	(void)ui_focus(&tw.block.view, tw_box()); /* first, as the box selects all it holds when a key brings it */
+	tw_fill_match((int32_t)at);
+	tw_keep_match();
+}
+
+/* A chip pressed: its tag goes into the edit or out of it, and the keyboard returns there for the next one. The first
+   replaces the last tags where they stand untouched, as typing does. */
 static void tw_toggle(dd_string tag, bool positive)
 {
 	char text[DF_TAGS_TEXT_CAP];
-	(void)df_text_copy(dd_slice_of(text, sizeof text), df_cs(tw.block.edit_buf));
+	(void)df_text_copy(dd_slice_of(text, sizeof text), tw.offered_last ? df_string_empty() : df_cs(tw.block.edit_buf));
 	toggle_action_text(dd_slice_of(text, sizeof text), tag, positive);
 	if (text[0] != 0)
 	{
 		(void)df_text_append(dd_slice_of(text, sizeof text), df_cs(" ")); /* the next tag typed is one of its own */
 	}
+	tw.finished = df_cs(text).len;
 	tw_set_text(df_cs(text), df_cs(text).len);
 	(void)ui_focus(&tw.block.view, tw_box());
 }
 
-/* Up and Down choose among the offered tags, and Up from the first gives them up. */
+/* Up and Down put the offered tags in the box one after another, and Up from the first gives back what was typed. */
 static bool tw_step_match(const ui_event* e)
 {
 	const ui_input* in = &e->in.input;
@@ -1863,7 +2024,11 @@ static bool tw_step_match(const ui_event* e)
 	}
 	const int32_t last = (int32_t)tw.block.matches.count - 1;
 	const int32_t to = tw.match_at + (in->key == UI_KEY_DOWN ? 1 : -1);
-	tw_mark_match(to > last ? last : (to < -1 ? -1 : to));
+	if (to >= -1 && to <= last && to != tw.match_at)
+	{
+		tw_fill_match(to);
+	}
+	tw.tabbed = false;
 	return true;
 }
 
@@ -1939,14 +2104,31 @@ static void tw_accept(void)
 	df_array_free(&actions);
 }
 
+/* Tab from the box: the next tag offered, as in a command line. Past the last the keyboard has the box again with none
+   offered, and Tab moves on as ever. */
 static void tw_take_tabbed(dd_view_u8 payload)
 {
 	(void)payload;
-	if (tw.open && tw.keyboard == TW_ID_MATCH_BTN && tw.match_at >= 0 &&
-	    (uint32_t)tw.match_at < tw.block.matches.count)
+	if (!tw.open || tw.keyboard != TW_ID_MATCH_BTN)
 	{
-		tw_take_match(df_cs(tw.block.match_chips[tw.match_at].label));
+		return;
 	}
+	for (uint32_t i = 0; i < tw.block.matches.count; ++i)
+	{
+		if ((tw.block.match_chips[i].btn.control.live & UI_PRESSED) != 0)
+		{
+			return; /* the pointer brought the keyboard: the one it presses is taken as it lets go */
+		}
+	}
+	(void)ui_focus(&tw.block.view, tw_box());
+	if (tw.match_at + 1 >= (int32_t)tw.block.matches.count)
+	{
+		tw_line()->anchor = tw_line()->caret = (uint32_t)tw.finished;
+		tw_keep_match();
+		return;
+	}
+	tw_fill_match(tw.match_at + 1);
+	tw.tabbed = true;
 }
 
 static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
@@ -1958,19 +2140,28 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 	case UI_EV_CHANGE:
 		if (e->id == tw_box())
 		{
-			const int32_t chosen = tw.match_at;
 			if (tw.tall && tw_typed_enter())
 			{
-				if (chosen >= 0 && (uint32_t)chosen < tw.block.matches.count)
+				if (tw.match_at >= 0 && !tw.tabbed)
 				{
-					tw_take_match(df_cs(tw.block.match_chips[chosen].label));
+					const size_t at = tw.finished;
+					char kept[DF_TAGS_TEXT_CAP];
+					(void)df_text_copy(dd_slice_of(kept, sizeof kept), df_cs(tw.block.edit_buf));
+					tw_set_text(df_cs(kept), at);
 					return UI_DONE;
 				}
 				tw_accept();
 				return UI_DONE;
 			}
+			/* Whole tags stay so while what is typed comes after them. */
+			tw.offered_last = false;
+			if (df_cs(tw.block.edit_buf).len < tw.finished || memcmp(tw.block.edit_buf, tw.before, tw.finished) != 0)
+			{
+				tw.finished = 0;
+			}
 			(void)df_text_copy(dd_slice_of(tw.before, sizeof tw.before), df_cs(tw.block.edit_buf));
 			tw_fit_box();
+			tw_show_matches();
 			tw_sync_chips();
 			return UI_DONE;
 		}
@@ -1980,9 +2171,9 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 		/* Not the edit's commit as the keyboard leaves it (via none): only Enter accepts. */
 		if (e->id == tw_box() && e->via != UI_VIA_NONE)
 		{
-			if (tw.match_at >= 0 && (uint32_t)tw.match_at < tw.block.matches.count)
+			if (tw.match_at >= 0 && !tw.tabbed)
 			{
-				tw_take_match(df_cs(tw.block.match_chips[tw.match_at].label));
+				tw_keep_match();
 				return UI_DONE;
 			}
 			tw_accept();
@@ -1994,12 +2185,11 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 
 	case UI_EV_FOCUS:
 	{
-		/* Tab from the box goes to the first tag offered, which is then taken: Tab completes, as in a command line. */
+		/* Tab from the box goes to the first tag offered. */
 		const uint32_t from = tw.keyboard;
 		tw.keyboard = e->in.value != 0 ? e->id : 0;
 		if (tw.keyboard == TW_ID_MATCH_BTN && from == tw_box() && tw.block.matches.count > 0)
 		{
-			tw_mark_match(tw.match_at >= 0 ? tw.match_at : 0);
 			(void)df_ui_post(tw_take_tabbed, df_bytes_empty()); /* the keyboard is still on its way there */
 		}
 		return UI_DEFAULT;
@@ -2008,7 +2198,7 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 	case UI_EV_TOGGLE:
 		if (e->id == TW_ID_MATCH_BTN && e->item < tw.block.matches.count)
 		{
-			tw_take_match(df_cs(tw.block.match_chips[e->item].label));
+			tw_take_match((uint32_t)e->item);
 			return UI_DONE;
 		}
 		if (e->id == TW_ID_FAV_BTN && e->item < tw.block.fav_repeat.count)
@@ -2145,6 +2335,9 @@ void df_tag_window_invoke(df_view_state* s)
 	tw.s = s;
 	tw.open = true;
 	tw.match_at = -1;
+	tw.tabbed = false;
+	tw.finished = df_cs(tw.last_tags).len;
+	tw.offered_last = tw.last_tags[0] != 0;
 	tw.keyboard = 0;
 	s->stop_at_end = true;
 	(void)df_format_plural_named(DF_P_TAG_INFO_FMT, df_item_set_first_name(&tw.items),
@@ -2169,6 +2362,12 @@ void df_tag_window_invoke(df_view_state* s)
 		return;
 	}
 	df_dialog_track(&tw.block.view, false);
+	/* Over as little of what plays as it can be. */
+	pf_window_info info;
+	if (pf_window_get(DF_WINDOW_MAIN, &info) == DD_OK)
+	{
+		df_platform_dialog_to_corner(DF_WINDOW_MAIN, (int32_t)((double)TW_CORNER_MARGIN * info.scale));
+	}
 	ui_view* view = &tw.block.view;
 	tw_sync_chips();
 	(void)ui_focus(view, TW_ID_EDIT);

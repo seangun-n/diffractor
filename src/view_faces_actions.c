@@ -159,6 +159,7 @@ typedef struct df_faces_actions_state
 	/* Active "Name face" dialog state (at most one modal dialog at a time). */
 	df_name_face_dialog_block nf_block;
 	bool nf_open;
+	uint32_t nf_keyboard; /* the control that has the keyboard */
 	df_view_state* nf_view_state;
 	const df_overview* nf_overview; /* retained */
 	df_picker_row nf_rows[DF_PICKER_MAX_ROWS];
@@ -979,6 +980,60 @@ static void nf_update_rows(dd_string query)
 }
 
 /* Up, Down and the page keys in the search box move along the names beneath it, leaving what is typed. */
+/* Marks the row, whose name the box then shows, all selected so that typing starts another. */
+static void nf_choose(ui_view* view, size_t at)
+{
+	for (size_t i = 0; i < state.nf_row_count; ++i)
+	{
+		state.nf_rows[i].ui_state = i == at ? UI_ITEM_SELECTED | UI_ITEM_FOCUSED : 0;
+	}
+	const df_picker_row* row = &state.nf_rows[at];
+	state.nf_has_selected_name = true;
+	(void)df_text_copy(dd_slice_of(state.nf_selected_name, sizeof state.nf_selected_name), df_cs(row->edit_text));
+	(void)ui_set_text(view, DF_NF_ID_EDIT, df_cs(row->edit_text));
+	state.nf_block.search_edit.line.anchor = 0;
+	state.nf_block.search_edit.line.caret = (uint32_t)df_cs(row->edit_text).len;
+	nf_bind_rows();
+	ui_reveal(view, DF_NF_ID_LIST, row->key);
+}
+
+/* The marked row, or -1. */
+static int64_t nf_marked(void)
+{
+	for (size_t i = 0; i < state.nf_row_count; ++i)
+	{
+		if (state.nf_rows[i].ui_state != 0)
+		{
+			return (int64_t)i;
+		}
+	}
+	return -1;
+}
+
+/* Tab from the box goes to the list, which hands the keyboard back with the next name in the box; the marked one first,
+   where the box does not show it yet. Past the last the keyboard stays there, and Tab moves on as ever. */
+static void nf_take_tabbed(dd_view_u8 payload)
+{
+	(void)payload;
+	if (!state.nf_open || state.nf_keyboard != DF_NF_ID_LIST || state.nf_row_count == 0 ||
+	    (state.nf_block.list.control.live & UI_PRESSED) != 0)
+	{
+		return;
+	}
+	int64_t at = nf_marked();
+	if (at < 0 || df_text_ieq(df_cs(state.nf_rows[at].edit_text), txt_str_trim(df_cs(state.nf_block.search_buf))))
+	{
+		++at;
+	}
+	if (at >= (int64_t)state.nf_row_count)
+	{
+		return;
+	}
+	ui_view* view = &state.nf_block.view;
+	(void)ui_focus(view, DF_NF_ID_EDIT);
+	nf_choose(view, (size_t)at);
+}
+
 static bool nf_step(ui_view* view, const ui_event* e)
 {
 	const ui_input* in = &e->in.input;
@@ -996,24 +1051,11 @@ static bool nf_step(ui_view* view, const ui_event* e)
 	case UI_KEY_PAGE_DOWN: delta = 8; break;
 	default: return false;
 	}
-	int64_t at = -1;
-	for (size_t i = 0; i < state.nf_row_count; ++i)
-	{
-		if (state.nf_rows[i].ui_state != 0)
-		{
-			at = (int64_t)i;
-		}
-		state.nf_rows[i].ui_state = 0;
-	}
+	int64_t at = nf_marked();
 	const int64_t last = (int64_t)state.nf_row_count - 1;
 	at = at < 0 ? 0 : at + delta;
 	at = at < 0 ? 0 : (at > last ? last : at);
-	df_picker_row* row = &state.nf_rows[at];
-	row->ui_state = UI_ITEM_SELECTED | UI_ITEM_FOCUSED;
-	state.nf_has_selected_name = true;
-	(void)df_text_copy(dd_slice_of(state.nf_selected_name, sizeof state.nf_selected_name), df_cs(row->edit_text));
-	nf_bind_rows();
-	ui_reveal(view, DF_NF_ID_LIST, row->key);
+	nf_choose(view, (size_t)at);
 	return true;
 }
 
@@ -1072,6 +1114,17 @@ static uint32_t nf_dialog_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 		return UI_DEFAULT;
 
 	case UI_EV_KEY: return nf_step(view, e) ? UI_DONE : UI_DEFAULT;
+
+	case UI_EV_FOCUS:
+	{
+		const uint32_t from = state.nf_keyboard;
+		state.nf_keyboard = e->in.value != 0 ? e->id : 0;
+		if (state.nf_keyboard == DF_NF_ID_LIST && from == DF_NF_ID_EDIT)
+		{
+			(void)df_ui_post(nf_take_tabbed, df_bytes_empty()); /* the keyboard is still on its way there */
+		}
+		return UI_DEFAULT;
+	}
 
 	case UI_EV_COMMIT:
 		/* Not the edit's commit as the keyboard leaves it (via none): only Enter names the face. */
@@ -1234,6 +1287,7 @@ static void ask_face_name(df_view_state* s, const df_face_naming_spec* spec, df_
 	}
 
 	state.nf_open = true;
+	state.nf_keyboard = 0;
 	state.nf_view_state = s;
 	state.nf_overview = df_face_search_current_overview(s->item_index->faces);
 	state.nf_total_count = spec->total_count;

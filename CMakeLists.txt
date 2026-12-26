@@ -478,6 +478,8 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     foreach (_target IN LISTS _diffractor_targets)
         target_link_libraries(${_target} PRIVATE PkgConfig::LIBMTP)
     endforeach ()
+    # Its header only, to place a dialog: libdesktop links SDL itself.
+    set_property(SOURCE src/platform_linux_app.c APPEND PROPERTY INCLUDE_DIRECTORIES ${SDL3_SOURCE_DIR}/include)
     include(DiffractorLinuxInstall)
 endif ()
 

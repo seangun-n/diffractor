@@ -15,6 +15,8 @@
 #include "av_format.h"
 #include "av_movie_writer.h"
 #include "libdesktop/platform/window.h"
+#include "platform_media_shell.h"
+#include <SDL3/SDL_video.h>
 
 /* ---- Media --------------------------------------------------------------------------------------------------- */
 
@@ -115,4 +117,37 @@ df_screen_recording* df_start_screen_recording(const df_screen_recording_request
 	}
 
 	return df_start_window_recording(request, capture_linux_window, (void*)(uintptr_t)request->window);
+}
+
+/* ---- Windows ------------------------------------------------------------------------------------------------- */
+
+void df_platform_dialog_to_corner(uint64_t window, int32_t margin)
+{
+	SDL_Window* const owner = (SDL_Window*)pf_window_native(window);
+	int count = 0;
+	SDL_Window** const windows = owner != NULL ? SDL_GetWindows(&count) : NULL;
+	SDL_Window* dialog = NULL;
+	for (int i = 0; i < count && windows != NULL; ++i)
+	{
+		/* Menus and tips are windows of the main one too: only a dialog has a title. */
+		const char* const title = SDL_GetWindowTitle(windows[i]);
+		if (SDL_GetWindowParent(windows[i]) == owner && title != NULL && title[0] != 0)
+		{
+			dialog = windows[i];
+		}
+	}
+	SDL_free(windows);
+	SDL_Rect at = {0, 0, 0, 0};
+	SDL_Rect screen = {0, 0, 0, 0};
+	ld_size size = {0, 0};
+	if (dialog == NULL || !SDL_GetWindowPosition(owner, &at.x, &at.y) || !SDL_GetWindowSize(owner, &at.w, &at.h) ||
+	    !SDL_GetWindowSize(dialog, &size.width, &size.height) ||
+	    !SDL_GetDisplayBounds(SDL_GetDisplayForWindow(owner), &screen))
+	{
+		return;
+	}
+	const ld_rect bounds = {at.x, at.y, at.x + at.w, at.y + at.h};
+	const ld_rect shown = {screen.x, screen.y, screen.x + screen.w, screen.y + screen.h};
+	const ld_point to = df_dialog_corner(bounds, shown, size, margin);
+	(void)SDL_SetWindowPosition(dialog, to.x, to.y);
 }
