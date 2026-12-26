@@ -672,9 +672,8 @@ up.
 Selecting one face shows its whole picture, or its video's frame, at the foot of the panel on the right, with a box
 round the face.
 
-Pointing at a face shows its whole photo upright, within a third of the window's width and height, the face outlined,
-with the name - and **Suggested** for an offer - above, and the filename, date and place below. A video's face is shown
-in its frame, with its time beside the filename; until that frame is read, the video's thumbnail stands in, unmarked.
+Selecting one face shows its whole photo upright in the panel at the right, the face outlined; a video's face is shown in
+its frame. Pointing at the file name under a face shows the whole name, however little of it fits there.
 Double-clicking a face, or Enter, opens its picture in its folder, or its video paused at the face's frame
 ([§9.3](#93-faces-on-a-picture)) in Fullscreen, and Escape from there comes back to the same page, as far down it as it
 was. **Find similar faces** searches for one face without naming it. **Leave Faces, show in the clips**, on Fullscreen's panel, goes to Items instead, with that file selected.

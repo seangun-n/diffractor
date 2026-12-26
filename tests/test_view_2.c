@@ -9070,6 +9070,15 @@ static void should_show_buttons_on_the_suggested_face_pointed_at(dd_test* t)
 			settle_faces_page(t, p);
 			df_expect_bool_eq(t, false, press_item_faces(t, p, UI_ROLE_BUTTON, confirm),
 			                  "nothing to say of one settled", __FILE__, __LINE__);
+			/* On the file name under it, the bubble says the whole name. */
+			const ld_rectf view = ops->view()->bounds;
+			const ui_input to_name = {.kind = UI_IN_POINTER_MOVE,
+			                          .at = {view.x + tile.x + tile.width * 0.5f,
+			                                 view.y + tile.y + tile.height - 8.0f}};
+			(void)ui_window_input(p->w, &to_name);
+			settle_faces_page(t, p);
+			gallery_tip_time(p->w, &p->hc, 0.7);
+			(void)expect_gallery_tip(t, p->w, &p->hc, df_cs("itemfaces1.jpg"), NULL, (ld_size){0}, (ld_size){0});
 			point_at_face_cell(p, offered);
 			settle_faces_page(t, p);
 			DD_EXPECT(t, press_item_faces(t, p, UI_ROLE_BUTTON, confirm));

@@ -281,6 +281,7 @@ typedef struct df_view_faces_state
 	ld_pointf pointer_at;
 	uint64_t review_key;    /* the face whose buttons show; 0: none */
 	ld_rectf review_bounds; /* its tile, in the view's dips */
+	uint64_t caption_key;   /* the face whose file name the pointer is on: its bubble says the whole name */
 	float review_scroll;    /* how far the faces were scrolled then */
 	float left_scroll;      /* how far they were scrolled when the page was left */
 	dd_string left_row;     /* interned: whose page it was */
@@ -4323,6 +4324,27 @@ static void place_review_buttons(uint64_t key, ld_rectf bounds)
 	}
 }
 
+static ld_rectf caption_bounds(ld_rectf tile)
+{
+	const float height = fminf((float)(FACE_TILE_CAPTION + FACE_TILE_PAD), tile.height);
+	return (ld_rectf){tile.x, tile.y + tile.height - height, tile.width, height};
+}
+
+/* Purpose: starts the wait for a bubble again as the pointer comes to another file name, since to the toolkit the tiles
+   are one control. */
+static void follow_caption(void)
+{
+	const uint64_t key = g_faces.pointer_over && g_faces.review_key != 0 &&
+	                             ld_rectf_contains(caption_bounds(g_faces.review_bounds), g_faces.pointer_at)
+	                         ? g_faces.review_key
+	                         : 0;
+	if (key != g_faces.caption_key)
+	{
+		g_faces.caption_key = key;
+		ui_tooltip_retarget(&g_faces.block.view, DF_FACES_ID_FACES_TILES, 0);
+	}
+}
+
 /* The pointer moved over the page, or left it. */
 static void point_at_faces(const ui_event* e)
 {
@@ -4333,6 +4355,7 @@ static void point_at_faces(const ui_event* e)
 		{
 			g_faces.pointer_over = false;
 			g_faces.review_unplaced = true;
+			follow_caption();
 		}
 		return;
 	}
@@ -4343,6 +4366,7 @@ static void point_at_faces(const ui_event* e)
 	{
 		g_faces.review_unplaced = true;
 	}
+	follow_caption();
 }
 
 /* Keeps what covers the bar between the panes over it as it is dragged. */
@@ -4495,6 +4519,7 @@ void df_view_faces_tick(ui_window* w)
 	const bool busy = g_faces.block.faces_tiles.items.drag != 0;
 	const uint64_t key = g_faces.pointer_over && !busy ? face_under(w, g_faces.pointer_at, &bounds) : 0;
 	place_review_buttons(key, bounds);
+	follow_caption();
 }
 
 static void update_bars_and_links(df_view_state* s)
@@ -5117,6 +5142,14 @@ static uint32_t faces_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		else if (e->id == DF_FACES_ID_FACES_TILES)
 		{
+			const int32_t named = e->item == 0 ? cell_of_key(g_faces.caption_key) : -1;
+			if (named >= 0)
+			{
+				const dd_string path = ((const df_face_cell*)g_faces.cells.p)[named].shown.path;
+				(void)ui_reply_text(reply, sys_path_file_name(path));
+				ui_reply_tooltip_anchor(reply, caption_bounds(g_faces.review_bounds));
+				return UI_ANSWERED;
+			}
 			const ui_section* secs = (const ui_section*)g_faces.sections.p;
 			for (size_t i = 0; i < g_faces.sections.count; ++i)
 			{

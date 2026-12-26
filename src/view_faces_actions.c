@@ -5576,7 +5576,7 @@ void df_turn_on_face_search(df_view_state* s, bool photos, bool videos, df_face_
 	char pic_buf[128];
 	char vid_buf[128];
 	char eta_buf[128];
-	const dd_string pictures = df_format_plural(DF_P_FACES_PICTURES_FMT, (int64_t)picture_count, 0,
+	const dd_string pictures = df_format_plural(DF_P_FACES_PHOTOS_FMT, (int64_t)picture_count, 0,
 	                                            dd_slice_of(pic_buf, sizeof pic_buf));
 	const dd_string videos_counted = df_format_plural(DF_P_FACES_VIDEOS_FMT, (int64_t)video_count, 0,
 	                                                  dd_slice_of(vid_buf, sizeof vid_buf));

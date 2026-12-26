@@ -88,6 +88,7 @@ typedef struct df_title_view
 	ui_button_state refresh;
 	ui_label_state view_title;
 	char view_title_text[DF_LINE_CAP];
+	char close_view_text[128];
 	ui_edit_state address;
 	char address_text[DF_PATH_CAP];
 	char address_undo[DF_TOOLBAR_UNDO_CAP];
@@ -234,7 +235,8 @@ static const ui_def title_def[] = {
 	 .style = UI_BUTTON_FLAT, .flags = UI_NO_FOCUS},
 	{.kind = UI_BUTTON, .id = DF_TITLE_CLOSE_VIEW, .height = DF_TITLE_BUTTON_HEIGHT,
 	 .state = offsetof(df_title_view, close_view), .icon = DF_ICON_BACK,
-	 .label = DF_T_COMMAND_BROWSE_BACK, .command = DF_CMD_VIEW_CLOSE, .style = UI_BUTTON_FLAT,
+	 .buffer = offsetof(df_title_view, close_view_text), .capacity = sizeof(((df_title_view*)0)->close_view_text),
+	 .command = DF_CMD_VIEW_CLOSE, .style = UI_BUTTON_FLAT,
 	 .flags = UI_NO_FOCUS | UI_HIDDEN},
 	{.kind = UI_BUTTON, .id = DF_TITLE_MINIMISE, .width = DF_TITLE_CAPTION_BUTTON, .height = DF_TITLE_BUTTON_HEIGHT,
 	 .state = offsetof(df_title_view, minimise),
@@ -671,6 +673,12 @@ void df_toolbar_sync(df_view_state* s)
 	{
 		title_state.view_title_text[0] = '\0';
 	}
+
+	/* A page is left as Back does it. Faces, which is come back to with everything as it was, is closed. */
+	const bool faces = s->view_mode == DF_VIEW_TYPE_FACES;
+	title_state.close_view.icon = faces ? DF_ICON_CLOSE : DF_ICON_BACK;
+	df_text_copy(dd_slice_of((uint8_t*)title_state.close_view_text, sizeof title_state.close_view_text),
+	             df_tt(faces ? DF_T_FACES_CLOSE : DF_T_COMMAND_BROWSE_BACK));
 
 	if (!title_state.address_focused)
 	{

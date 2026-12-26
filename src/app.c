@@ -5746,8 +5746,12 @@ bool df_frame_test_top_chrome(void)
 			              quit->x + quit->width <= narrow.width &&
 			              ui_window_hit(w, frame_test_chrome_centre(quit)) == UI_HIT_CLOSE &&
 			              ui_window_hit(w, frame_test_chrome_centre(close)) == UI_HIT_CLIENT &&
-			              frame_test_chrome_icon_label(&frame, title, close, DF_ICON_BACK,
-			                                           df_tt(DF_T_COMMAND_BROWSE_BACK));
+			              frame_test_chrome_icon_label(&frame, title, close,
+			                                           history_views[i] == DF_VIEW_TYPE_FACES ? DF_ICON_CLOSE
+			                                                                                  : DF_ICON_BACK,
+			                                           df_tt(history_views[i] == DF_VIEW_TYPE_FACES
+			                                                     ? DF_T_FACES_CLOSE
+			                                                     : DF_T_COMMAND_BROWSE_BACK));
 			dd_block_free(&snap->block, alloc);
 			history_ok &= ui_window_may_close(w) && vs->view_mode == DF_VIEW_TYPE_ITEMS;
 		}

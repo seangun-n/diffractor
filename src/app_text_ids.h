@@ -1569,11 +1569,13 @@ typedef enum df_text_id
 	DF_T_FACES_UNDO_LAST_HINT = 1549,
 	DF_T_FACES_UNDONE_FMT = 1550,
 	DF_T_FACES_UNDO_LEFT_FMT = 1551,
+	DF_T_FACES_CLOSE = 1552,
+	DF_T_FACES_CLOSE_HINT = 1553,
 } df_text_id;
 
 enum
 {
-	DF_TEXT_COUNT = 1552 /* ids 0 to DF_TEXT_COUNT - 1 */
+	DF_TEXT_COUNT = 1554 /* ids 0 to DF_TEXT_COUNT - 1 */
 };
 
 typedef enum df_plural_id
@@ -1651,11 +1653,12 @@ typedef enum df_plural_id
 	DF_P_FACE_SEARCH_WAITING_FILES_FMT = 70,
 	DF_P_IMPORT_DEVICE_UNREADABLE_FMT = 71,
 	DF_P_LOOKS_MATCHES_FMT = 72,
+	DF_P_FACES_PHOTOS_FMT = 73,
 } df_plural_id;
 
 enum
 {
-	DF_PLURAL_COUNT = 73 /* ids 0 to DF_PLURAL_COUNT - 1 */
+	DF_PLURAL_COUNT = 74 /* ids 0 to DF_PLURAL_COUNT - 1 */
 };
 
 /* A plural text's English: the form for one, and for every other count. A translation adds forms (app_text.h). */
