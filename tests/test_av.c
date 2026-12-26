@@ -3048,6 +3048,53 @@ static void should_seek_to_the_same_position_after_playback_has_advanced(dd_test
 	df_av_session_release(ses);
 }
 
+// A drag along the scrubber sent a seek with every move, and each threw away what the one before it had read, so nothing
+// was shown until the pointer stopped. Moves come here with one round of work between them, too little for a picture.
+static void should_show_pictures_while_a_scrub_moves(dd_test* t)
+{
+	uint8_t path_buf[DF_PATH_CAP];
+	const dd_string load_path = test_file_path(df_cs("gizmo.mp4"), dd_slice_of(path_buf, sizeof path_buf));
+	df_av_session* ses = df_make_test_session(NULL, NULL, NULL, NULL);
+	if (!DD_EXPECT(t, ses != NULL))
+	{
+		return;
+	}
+	DD_EXPECT(t, df_av_session_open(ses, load_path, df_files_file_type_from_name(load_path), 0.0, false, -1, -1, false,
+	                                false, false, false, NULL, NULL, NULL));
+	double now = df_av_now();
+	double target = 0.5;
+	uint32_t shown = 0;
+	for (int32_t i = 0; i < 40; ++i)
+	{
+		target += 0.12;
+		df_av_session_seek(ses, target, true, false);
+		(void)df_av_session_process_pending_forced_seek(ses);
+		(void)df_av_session_process_video(ses, no_wake, NULL, 1);
+		df_av_session_process_io(ses, no_wake, NULL, no_wake, NULL);
+		(void)df_av_session_process_video(ses, no_wake, NULL, 1);
+		now += 0.02;
+		shown += df_av_session_update_for_present(ses, now, NULL) ? 1u : 0u;
+	}
+	char msg[160];
+	(void)snprintf(msg, sizeof msg, "pictures show while the pointer moves (%" PRIu32 ")", shown);
+	df_expect_bool_eq(t, true, shown >= 3, msg, __FILE__, __LINE__);
+
+	/* At rest, the exact frame. */
+	for (int32_t i = 0; i < 300 && fabs(df_av_session_time(ses) - target) > 0.05; ++i)
+	{
+		(void)df_av_session_process_pending_forced_seek(ses);
+		df_av_session_process_io(ses, no_wake, NULL, no_wake, NULL);
+		(void)df_av_session_process_video(ses, no_wake, NULL, INT32_MAX);
+		now += 0.02;
+		(void)df_av_session_update_for_present(ses, now, NULL);
+	}
+	(void)snprintf(msg, sizeof msg, "and it rests at %.2f (got %.2f)", target, df_av_session_time(ses));
+	df_expect_bool_eq(t, true, fabs(df_av_session_time(ses) - target) <= 0.05, msg, __FILE__, __LINE__);
+
+	df_av_session_close(ses, false);
+	df_av_session_release(ses);
+}
+
 // FFmpeg offers hardware surfaces only for 4:2:0, and for H.264, MPEG-2 and VC-1 only at 8 bits. A
 // stream outside that has to decode in software from the start: handed a hardware decoder, it had no
 // surface to receive and playback showed no picture at all.
@@ -5547,6 +5594,7 @@ static const dd_test_case av_cases[] = {
 	{"Should bring an open back though the UI mailbox refuses it",
      should_bring_an_open_back_though_the_ui_mailbox_refuses_it},
 	{"Should answer every open and capture once", should_answer_every_open_and_capture_once},
+	{"Should show pictures while a scrub moves", should_show_pictures_while_a_scrub_moves},
 	{"Should coalesce repeated scrub seeks", should_coalesce_repeated_scrub_seeks},
 	{"Should decide which streams can decode in hardware", should_decide_which_streams_can_decode_in_hardware},
 	{"Should bound video decode threads", should_bound_video_decode_threads},

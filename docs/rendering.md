@@ -229,7 +229,10 @@ libdav1d. Read-ahead holds 24 MiB of frames, from 3 to 16, and the queue never p
 **Presenting.** Frames are timed by the audio clock when there is one. Without one, a stall of more than a second
 between presents, or time running backwards, is taken out of the clock, so the video resumes rather than skipping
 ahead. A seek within 0.1 s of the last, while that one settles or during a scrub, is merged with it
-(`df_should_coalesce_seek_request`), and a settled frame more than half a frame past its target asks for one real
+(`df_should_coalesce_seek_request`), and so is a scrub's seek that reads from the same key frame to a place not passed yet,
+which going on reaches sooner. A scrub's seek that has shown no picture yet is let show one, for a second at most,
+before the next begins, which goes to where the pointer is by then; so a drag shows the key frames it passes, and the
+exact frame where it rests. A settled frame more than half a frame past its target asks for one real
 seek. Each new frame replaces the video's texture (`df_av_session_update_texture`); a frame that has not changed is
 skipped, and a hardware frame is copied to memory first.
 

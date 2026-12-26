@@ -3354,6 +3354,26 @@ bool df_av_format_decoder_seek(df_av_format_decoder* self, double wanted)
 	return ret >= 0;
 }
 
+double df_av_format_decoder_key_time(const df_av_format_decoder* self, double wanted)
+{
+	const int32_t id = self != NULL ? df_av_format_decoder_video_stream_id(self) : -1;
+	if (id < 0 || self->format_context == NULL || (uint32_t)id >= self->format_context->nb_streams)
+	{
+		return -1.0;
+	}
+	AVStream* stream = self->format_context->streams[id];
+	const int64_t target = (int64_t)(wanted * (double)AV_TIME_BASE) + self->time_origin;
+	const int32_t entry = av_index_search_timestamp(stream, av_rescale_q(target, AV_TIME_BASE_Q, stream->time_base),
+	                                                AVSEEK_FLAG_BACKWARD);
+	const AVIndexEntry* key = entry >= 0 ? avformat_index_get_entry(stream, entry) : NULL;
+	if (key == NULL || key->timestamp == AV_NOPTS_VALUE)
+	{
+		return -1.0;
+	}
+	const int64_t at = av_rescale_q(key->timestamp, stream->time_base, AV_TIME_BASE_Q) - self->time_origin;
+	return fmax(0.0, (double)at / (double)AV_TIME_BASE);
+}
+
 static int32_t read_frame_status(AVFormatContext* fc, AVPacket* pkt)
 {
 	const int32_t status = av_read_frame(fc, pkt);

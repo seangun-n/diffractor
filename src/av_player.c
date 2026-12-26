@@ -27,6 +27,7 @@ enum
 {
 	DF_AV_MAX_LOOP_ITERATION = 256,
 	DF_AV_SESSION_POLL_MS = 50,
+	DF_AV_SCRUB_HOLD_MS = 1000, /* the longest a drag waits for a seek to show a picture */
 	DF_AV_FAULT_BACKOFF_MS = 100,
 	DF_AV_DEVICE_RETRY_MS = 1000
 };
@@ -131,6 +132,9 @@ struct df_av_session
 	double audio_clock;
 	double last_frame_time;
 	uint64_t queued_seeks;
+	double held_seek;   /* where a drag has moved to since the seek under way began; < 0 for nowhere */
+	uint64_t sought_ms; /* when that seek began */
+	int32_t shown_gen;  /* the seek generation a frame was last shown from */
 
 	/* Forced seek */
 	sys_mutex forced_seek_mutex;
@@ -232,6 +236,8 @@ df_av_session* df_av_session_create(df_av_host host, df_save_media_position_fn s
 	ses->last_frame_time = -1.0;
 	ses->last_texture.time = -1.0;
 	ses->correction_target = -1.0;
+	ses->held_seek = -1.0;
+	ses->shown_gen = -1;
 	ses->forced_seek = -1.0;
 
 	ses->host = host;
@@ -863,6 +869,29 @@ void df_av_session_close(df_av_session* ses, bool save_position)
 	sys_mutex_unlock_exclusive(&ses->decoder_rw);
 }
 
+/* Whether what is being decoded for last_seek comes to pos by going on: both start at one key frame, and pos is not behind
+   the frame shown. */
+static bool session_is_on_the_way(df_av_session* ses, double last_seek, double pos)
+{
+	if (!df_av_session_has_video(ses) || pos < 0.1)
+	{
+		return false;
+	}
+	sys_mutex_lock_shared(&ses->timing_mutex);
+	const bool shown = ses->shown_gen == df_av_session_seek_generation(ses);
+	const double at = ses->last_frame_decoded;
+	sys_mutex_unlock_shared(&ses->timing_mutex);
+	if (shown && pos < at)
+	{
+		return false;
+	}
+	sys_mutex_lock_shared(&ses->decoder_rw);
+	const double key = df_av_format_decoder_key_time(ses->decoder, pos);
+	const bool same = key >= 0.0 && df_av_equiv(key, df_av_format_decoder_key_time(ses->decoder, last_seek));
+	sys_mutex_unlock_shared(&ses->decoder_rw);
+	return same;
+}
+
 void df_av_session_seek(df_av_session* ses, double pos, bool scrubbing, bool force)
 {
 	const bool was_scrubbing = sys_atomic_exchange_u32(&ses->scrubbing, scrubbing ? 1u : 0u) != 0;
@@ -872,11 +901,28 @@ void df_av_session_seek(df_av_session* ses, double pos, bool scrubbing, bool for
 	const double last_seek = ses->last_seek;
 	sys_mutex_unlock_shared(&ses->timing_mutex);
 
-	if (df_should_coalesce_seek_request(last_seek, pos, pending, was_scrubbing, scrubbing, force))
+	if (df_should_coalesce_seek_request(last_seek, pos, pending, was_scrubbing, scrubbing, force) ||
+	    (scrubbing && was_scrubbing && !force && session_is_on_the_way(ses, last_seek, pos)))
 	{
 		sys_mutex_lock_exclusive(&ses->timing_mutex);
 		ses->last_seek = pos;
+		ses->held_seek = -1.0;
 		sys_mutex_unlock_exclusive(&ses->timing_mutex);
+		return;
+	}
+
+	/* A drag moves faster than a seek finds its first picture, and each new seek throws away what the one before it had
+	   read: a picture showed only once the pointer stopped. A seek under way now shows one before the next begins, and
+	   the next goes to where the pointer is by then. */
+	sys_mutex_lock_exclusive(&ses->timing_mutex);
+	const bool holds = scrubbing && !force && was_scrubbing && df_av_session_has_video(ses) &&
+	                   ses->shown_gen != df_av_session_seek_generation(ses) &&
+	                   sys_atomic_load_u32(&ses->video_eof_handled) == 0 &&
+	                   df_now_ms() - ses->sought_ms < DF_AV_SCRUB_HOLD_MS;
+	ses->held_seek = holds ? pos : -1.0;
+	sys_mutex_unlock_exclusive(&ses->timing_mutex);
+	if (holds)
+	{
 		return;
 	}
 
@@ -917,6 +963,7 @@ void df_av_session_seek(df_av_session* ses, double pos, bool scrubbing, bool for
 
 		sys_mutex_lock_exclusive(&ses->timing_mutex);
 		ses->last_seek = pos;
+		ses->sought_ms = df_now_ms();
 		sys_mutex_unlock_exclusive(&ses->timing_mutex);
 
 		sys_atomic_store_u32(&ses->pending_time_sync, 1u);
@@ -1574,6 +1621,7 @@ bool df_av_session_update_for_present(df_av_session* ses, double time_now, df_av
 		const double frame_time = df_av_frame_time(ses->frame);
 		sys_mutex_lock_exclusive(&ses->timing_mutex);
 		ses->last_frame_decoded = frame_time;
+		ses->shown_gen = df_av_frame_seek_gen(ses->frame);
 		if (ses->end_time < frame_time)
 		{
 			ses->end_time = frame_time;
@@ -1583,6 +1631,26 @@ bool df_av_session_update_for_present(df_av_session* ses, double time_now, df_av
 	else if (f != NULL)
 	{
 		df_av_frame_release(f);
+	}
+
+	/* The picture a drag waited for has come, or is not coming: on to where the pointer is now. */
+	double held = -1.0;
+	sys_mutex_lock_exclusive(&ses->timing_mutex);
+	if (ses->held_seek >= 0.0 && (ses->shown_gen == seek_gen || sys_atomic_load_u32(&ses->video_eof_handled) != 0 ||
+	                              df_now_ms() - ses->sought_ms >= DF_AV_SCRUB_HOLD_MS))
+	{
+		held = ses->held_seek;
+		ses->held_seek = -1.0;
+	}
+	sys_mutex_unlock_exclusive(&ses->timing_mutex);
+	if (held >= 0.0)
+	{
+		sys_mutex_lock_exclusive(&ses->forced_seek_mutex);
+		ses->forced_seek_gen = seek_gen;
+		ses->forced_seek = held;
+		ses->forced_seek_is_correction = false;
+		sys_mutex_unlock_exclusive(&ses->forced_seek_mutex);
+		taken = true; /* wakes the threads that seek */
 	}
 
 	if (sys_atomic_load_u32(&ses->reset_time_offset) != 0 && ses->frame != NULL &&
@@ -1991,6 +2059,13 @@ static void wake_video(void* ctx)
 	}
 }
 
+/* What a session that took a frame or wants a seek wakes: the queues have room, or the reader has somewhere to go. */
+static void wake_decode(void* ctx)
+{
+	wake_reader(ctx);
+	wake_video(ctx);
+}
+
 static void wake_audio(void* ctx)
 {
 	df_av_player* p = (df_av_player*)ctx;
@@ -2034,7 +2109,7 @@ static df_av_session* player_open_impl(df_av_player* p, dd_string path, df_file_
                                        const df_subtitle_request* subtitles)
 {
 	df_av_session* result = NULL;
-	df_av_session* ses = df_av_session_create(p->host, p->save_media_position, p->save_media_position_ctx, wake_video,
+	df_av_session* ses = df_av_session_create(p->host, p->save_media_position, p->save_media_position_ctx, wake_decode,
 	                                          p);
 
 	if (ses != NULL)
@@ -2101,7 +2176,7 @@ static df_av_session* player_open_frames_impl(df_av_player* p, size_t slot, dd_s
 		df_av_session_release(prev);
 	}
 
-	df_av_session* ses = df_av_session_create(p->host, p->save_media_position, p->save_media_position_ctx, wake_video,
+	df_av_session* ses = df_av_session_create(p->host, p->save_media_position, p->save_media_position_ctx, wake_decode,
 	                                          p);
 	if (ses == NULL)
 	{

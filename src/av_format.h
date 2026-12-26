@@ -564,6 +564,8 @@ df_av_packet* df_av_format_decoder_read_packet(df_av_format_decoder* self);
 /* True when the last audio extraction stopped because a read failed, rather than at the end of the stream. */
 bool df_av_format_decoder_read_failed(const df_av_format_decoder* self);
 bool df_av_format_decoder_seek(df_av_format_decoder* self, double wanted);
+/* The time of the key frame a seek to wanted reads from, or a negative one where the file's index does not say. */
+double df_av_format_decoder_key_time(const df_av_format_decoder* self, double wanted);
 void df_av_format_decoder_extract_metadata(const df_av_format_decoder* self, struct df_file_scan_result* sr,
                                            bool with_tags);
 int64_t df_av_format_decoder_bitrate(const df_av_format_decoder* self);
