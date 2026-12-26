@@ -2429,8 +2429,10 @@ static void updates_run_worker(void* block)
 		t->edits.has_date_original = req->has_date_original || has_date_original;
 		t->edits.date_original = req->has_date_original ? req->date_original : date_original;
 
+		df_index_state_begin_metadata_write(t->item_index, req->path, &t->edits);
 		df_file_update_result res = df_files_update(&ff, req->path, (dd_string){NULL, 0}, &t->edits, NULL, &params,
 		                                            false, req->xmp, (dd_string){NULL, 0}, NULL, NULL);
+		df_index_state_end_metadata_write(t->item_index, req->path);
 		df_item_status st = df_file_op_result_success(&res.op) ? DF_ITEM_SUCCESS : DF_ITEM_FAIL;
 
 		if (df_update_result_revalidates_folder(&res))

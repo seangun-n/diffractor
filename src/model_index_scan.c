@@ -655,9 +655,54 @@ static void restamp_face_record(df_index_state* self, dd_string path, const df_p
 	df_looks_restamp(self->looks, path, pending->from, to);
 }
 
-static void spend_face_restamps(df_index_state* self, const df_index_folder* folder, dd_view_string paths)
+/* Under face_restamps_rw: the entry for key, or NULL. */
+static df_pending_face_restamp* find_face_restamp(df_index_state* self, uint64_t key)
 {
-	if (sys_atomic_load_u32(&self->has_face_restamps) == 0)
+	uint64_t idx = 0;
+	return df_hash_get(&self->face_restamps_by_key, key, &idx)
+	           ? (df_pending_face_restamp*)df_array_at(&self->face_restamps, (size_t)idx)
+	           : NULL;
+}
+
+/* Under face_restamps_rw. */
+static void put_face_restamp(df_index_state* self, const df_pending_face_restamp* pending)
+{
+	df_pending_face_restamp* slot = find_face_restamp(self, pending->key);
+	if (slot == NULL)
+	{
+		slot = (df_pending_face_restamp*)df_array_push(&self->face_restamps);
+		if (slot == NULL)
+		{
+			return;
+		}
+		(void)df_hash_put(&self->face_restamps_by_key, pending->key, (uint64_t)(self->face_restamps.count - 1));
+	}
+	*slot = *pending;
+	sys_atomic_store_u32(&self->has_face_restamps, 1u);
+}
+
+/* Under face_restamps_rw: drops the entries whose key is 0. */
+static void compact_face_restamps(df_index_state* self)
+{
+	size_t kept = 0;
+	df_hash_clear(&self->face_restamps_by_key);
+	for (size_t i = 0; i < self->face_restamps.count; ++i)
+	{
+		const df_pending_face_restamp entry = *(const df_pending_face_restamp*)df_array_at(&self->face_restamps, i);
+		if (entry.key != 0)
+		{
+			*(df_pending_face_restamp*)df_array_at(&self->face_restamps, kept) = entry;
+			(void)df_hash_put(&self->face_restamps_by_key, entry.key, (uint64_t)kept);
+			++kept;
+		}
+	}
+	self->face_restamps.count = kept;
+	sys_atomic_store_u32(&self->has_face_restamps, kept > 0 ? 1u : 0u);
+}
+
+void df_index_state_spend_face_restamps(df_index_state* self, const df_index_folder* folder)
+{
+	if (folder == NULL || sys_atomic_load_u32(&self->has_face_restamps) == 0)
 	{
 		return;
 	}
@@ -665,65 +710,141 @@ static void spend_face_restamps(df_index_state* self, const df_index_folder* fol
 	const int64_t lapse_ms = INT64_C(30) * 60 * 1000;
 	const int64_t cutoff_ms = (int64_t)df_now_ms() - lapse_ms;
 
+	typedef struct df_spent_restamp
+	{
+		df_pending_face_restamp pending;
+		int64_t to;
+	} df_spent_restamp;
 	df_array spent;
-	df_array_init(&spent, sizeof(df_pending_face_restamp));
+	df_array_init(&spent, sizeof(df_spent_restamp));
 
 	sys_mutex_lock_exclusive(&self->face_restamps_rw);
-
-	/* Prune expired entries and remove requested paths, then rebuild index hash. */
-	size_t write_i = 0;
 	for (size_t i = 0; i < self->face_restamps.count; ++i)
 	{
-		const df_pending_face_restamp* entry = (const df_pending_face_restamp*)df_array_at(&self->face_restamps, i);
+		df_pending_face_restamp* entry = (df_pending_face_restamp*)df_array_at(&self->face_restamps, i);
 		if (entry->written_ms < cutoff_ms)
+		{
+			entry->key = 0;
+			continue;
+		}
+		if (entry->writing || !df_text_ieq(sys_path_folder(entry->path), folder->path))
 		{
 			continue;
 		}
-		bool matched = false;
-		for (size_t pi = 0; pi < paths.len; ++pi)
+		const df_index_file* file = df_index_folder_find_file(folder, sys_path_file_name(entry->path));
+		if (file == NULL || !df_date_is_valid(file->file_modified) || file->file_modified == entry->from)
 		{
-			if (df_item_key(paths.p[pi]) == entry->key)
+			continue;
+		}
+		/* Another program's write after this one is not this one's: its faces are read again. */
+		if (entry->to == 0 || entry->to == file->file_modified)
+		{
+			df_spent_restamp* dst = (df_spent_restamp*)df_array_push(&spent);
+			if (dst != NULL)
 			{
-				df_pending_face_restamp* dst = (df_pending_face_restamp*)df_array_push(&spent);
-				if (dst != NULL)
-				{
-					*dst = *entry;
-				}
-				matched = true;
-				break;
+				*dst = (df_spent_restamp){*entry, file->file_modified};
 			}
 		}
-		if (!matched)
-		{
-			if (write_i != i)
-			{
-				df_pending_face_restamp* dst = (df_pending_face_restamp*)df_array_at(&self->face_restamps, write_i);
-				*dst = *entry;
-			}
-			write_i++;
-		}
+		entry->key = 0;
 	}
-	self->face_restamps.count = write_i;
-	df_hash_clear(&self->face_restamps_by_key);
-	for (size_t i = 0; i < self->face_restamps.count; ++i)
-	{
-		const df_pending_face_restamp* entry = (const df_pending_face_restamp*)df_array_at(&self->face_restamps, i);
-		(void)df_hash_put(&self->face_restamps_by_key, entry->key, (uint64_t)i);
-	}
-	sys_atomic_store_u32(&self->has_face_restamps, self->face_restamps.count > 0 ? 1u : 0u);
+	compact_face_restamps(self);
 	sys_mutex_unlock_exclusive(&self->face_restamps_rw);
 
 	for (size_t i = 0; i < spent.count; ++i)
 	{
-		const df_pending_face_restamp* pending = (const df_pending_face_restamp*)df_array_at(&spent, i);
-		const df_index_file* file = df_index_folder_find_file(folder, sys_path_file_name(pending->path));
-		if (file != NULL && df_date_is_valid(file->file_modified) && file->file_modified != pending->from)
+		const df_spent_restamp* done = (const df_spent_restamp*)df_array_at(&spent, i);
+		restamp_face_record(self, done->pending.path, &done->pending, done->to);
+	}
+	df_array_free(&spent);
+}
+
+static int64_t modified_on_disk(dd_string path)
+{
+	sys_file_info info;
+	memset(&info, 0, sizeof info);
+	return sys_path_info(path, &info, NULL) == DD_OK ? info.modified : 0;
+}
+
+void df_index_state_begin_metadata_write(df_index_state* self, dd_string path, const df_metadata_edits* edits)
+{
+	if (self == NULL || edits == NULL)
+	{
+		return;
+	}
+	const int64_t now_at = modified_on_disk(path);
+	df_index_file file;
+	if (!df_date_is_valid(now_at) || !df_index_state_find_item(self, path, &file))
+	{
+		return;
+	}
+	const dd_orientation stated = file.has_metadata ? file.metadata.orientation : DD_ORIENTATION_TOP_LEFT;
+	df_pending_face_restamp pending;
+	memset(&pending, 0, sizeof pending);
+	pending.key = df_item_key(path);
+	pending.path = df_intern(path);
+	pending.from = file.file_modified;
+	pending.orientation_from = stated;
+	pending.orientation_to = edits->has_orientation ? edits->orientation : stated;
+	pending.written_ms = (int64_t)df_now_ms();
+	pending.writing = true;
+
+	sys_mutex_lock_exclusive(&self->face_restamps_rw);
+	const df_pending_face_restamp* earlier = find_face_restamp(self, pending.key);
+	if (earlier != NULL && !earlier->writing && earlier->to == now_at)
+	{
+		/* A second write before the index learnt of the first: both are one, from what was read. */
+		pending.from = earlier->from;
+		pending.orientation_from = earlier->orientation_from;
+		pending.orientation_to = edits->has_orientation ? edits->orientation : earlier->orientation_to;
+	}
+	/* A file changed since the index read it was changed by something else. */
+	if (pending.from == now_at || earlier != NULL)
+	{
+		put_face_restamp(self, &pending);
+	}
+	sys_mutex_unlock_exclusive(&self->face_restamps_rw);
+}
+
+void df_index_state_end_metadata_write(df_index_state* self, dd_string path)
+{
+	if (self == NULL || sys_atomic_load_u32(&self->has_face_restamps) == 0)
+	{
+		return;
+	}
+	const int64_t written = modified_on_disk(path);
+	sys_mutex_lock_exclusive(&self->face_restamps_rw);
+	df_pending_face_restamp* pending = find_face_restamp(self, df_item_key(path));
+	if (pending != NULL && pending->writing)
+	{
+		pending->writing = false;
+		pending->to = written;
+		if (!df_date_is_valid(written) || written == pending->from)
 		{
-			restamp_face_record(self, pending->path, pending, file->file_modified);
+			pending->key = 0;
+			compact_face_restamps(self);
 		}
 	}
+	sys_mutex_unlock_exclusive(&self->face_restamps_rw);
 
-	df_array_free(&spent);
+	/* The folder may have been read again while the write went on. */
+	const df_index_folder* folder = df_index_items_find(&self->items, sys_path_folder(path));
+	if (folder != NULL)
+	{
+		df_index_state_spend_face_restamps(self, folder);
+		df_index_folder_release(folder);
+	}
+}
+
+bool df_index_state_awaits_metadata_write(df_index_state* self, dd_string path)
+{
+	if (sys_atomic_load_u32(&self->has_face_restamps) == 0)
+	{
+		return false;
+	}
+	sys_mutex_lock_shared(&self->face_restamps_rw);
+	const bool waits = find_face_restamp(self, df_item_key(path)) != NULL;
+	sys_mutex_unlock_shared(&self->face_restamps_rw);
+	return waits;
 }
 
 static bool set_file_modified_cb(void* ctx, df_index_folder* clone, df_index_file* file)
@@ -798,24 +919,7 @@ void df_index_state_apply_scan_now(df_index_state* self, const df_item_scan_requ
 		{
 			pending.written_ms = (int64_t)df_now_ms();
 			sys_mutex_lock_exclusive(&self->face_restamps_rw);
-			uint64_t idx = 0;
-			if (df_hash_get(&self->face_restamps_by_key, pending.key, &idx))
-			{
-				df_pending_face_restamp* slot = (df_pending_face_restamp*)df_array_at(&self->face_restamps,
-				                                                                      (size_t)idx);
-				*slot = pending;
-			}
-			else
-			{
-				const size_t nidx = self->face_restamps.count;
-				df_pending_face_restamp* slot = (df_pending_face_restamp*)df_array_push(&self->face_restamps);
-				if (slot != NULL)
-				{
-					*slot = pending;
-					(void)df_hash_put(&self->face_restamps_by_key, pending.key, (uint64_t)nidx);
-				}
-			}
-			sys_atomic_store_u32(&self->has_face_restamps, 1u);
+			put_face_restamp(self, &pending);
 			sys_mutex_unlock_exclusive(&self->face_restamps_rw);
 		}
 	}
@@ -2378,25 +2482,6 @@ bool df_index_state_scan_requests(df_index_state* self, const df_array* requests
 		if (node.folder == NULL)
 		{
 			continue;
-		}
-
-		if (refresh_from_file_system && sys_atomic_load_u32(&self->has_face_restamps) != 0)
-		{
-			df_array restamp_paths;
-			df_array_init(&restamp_paths, sizeof(dd_string));
-			for (size_t ii = 0; ii < grp->indices.count; ++ii)
-			{
-				const size_t ridx = *(const size_t*)df_array_at(&grp->indices, ii);
-				const df_item_scan_request* req = (const df_item_scan_request*)df_array_at(requests, ridx);
-				dd_string* ps = (dd_string*)df_array_push(&restamp_paths);
-				if (ps != NULL)
-				{
-					*ps = req->path;
-				}
-			}
-			spend_face_restamps(self, node.folder,
-			                    (dd_view_string){(const dd_string*)restamp_paths.p, restamp_paths.count});
-			df_array_free(&restamp_paths);
 		}
 
 		for (size_t ii = 0; ii < grp->indices.count; ++ii)

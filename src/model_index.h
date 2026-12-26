@@ -737,6 +737,8 @@ typedef struct df_pending_face_restamp
 	dd_orientation orientation_from;
 	dd_orientation orientation_to;
 	int64_t written_ms;
+	int64_t to;   /* the time the write gave the file; 0 takes any new one */
+	bool writing; /* the write has still to end, and to give the time */
 } df_pending_face_restamp;
 
 typedef struct df_deferred_validation
@@ -948,6 +950,16 @@ void df_index_state_apply_scan_now(df_index_state* self, const df_item_scan_requ
                                    bool metadata_only);
 bool df_index_state_apply_write_scan(df_index_state* self, const df_item_scan_request* request,
                                      const df_file_update_result* result, bool metadata_only);
+/* Around a write to a file that changes what it says and none of its pixels - a tag, a rating, a title: the faces and looks
+   read from it stay good, and are stamped with its new time as soon as the index learns that. The first is told of the
+   write before it, with the orientation it sets where it sets one; the second once it ends, whether or not it wrote. Any
+   thread. */
+void df_index_state_begin_metadata_write(df_index_state* self, dd_string path, const df_metadata_edits* edits);
+void df_index_state_end_metadata_write(df_index_state* self, dd_string path);
+/* Whether such a write waits for the index to learn the file's new time, so that its faces are not to be read again. */
+bool df_index_state_awaits_metadata_write(df_index_state* self, dd_string path);
+/* Stamps what waits for the files of a folder just read from the disk. */
+void df_index_state_spend_face_restamps(df_index_state* self, const df_index_folder* folder);
 df_rescan_spec df_index_state_make_rescan_spec(const df_item_scan_request* request, dd_string xmp_sidecar,
                                                bool want_image, bool want_handle);
 

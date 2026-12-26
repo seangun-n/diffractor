@@ -4127,8 +4127,8 @@ static bool take_played_times(dd_string folder_path, df_array* files)
 	return changed;
 }
 
-df_validate_folder_result df_index_state_validate_folder(df_index_state* self, dd_string folder_path,
-                                                         bool refresh_from_file_system, int64_t timestamp)
+static df_validate_folder_result validate_folder(df_index_state* self, dd_string folder_path,
+                                                 bool refresh_from_file_system, int64_t timestamp)
 {
 	df_index_folder_snapshot existing_snapshot = df_index_items_find_snapshot(&self->items, folder_path);
 	const df_index_folder* existing_folder = existing_snapshot.folder;
@@ -4767,6 +4767,17 @@ df_validate_folder_result df_index_state_validate_folder(df_index_state* self, d
 	df_array_free(&fs_folders);
 	dd_block_free(listing_block, df_alloc());
 	return final_result;
+}
+
+df_validate_folder_result df_index_state_validate_folder(df_index_state* self, dd_string folder_path,
+                                                         bool refresh_from_file_system, int64_t timestamp)
+{
+	const df_validate_folder_result result = validate_folder(self, folder_path, refresh_from_file_system, timestamp);
+	if (refresh_from_file_system)
+	{
+		df_index_state_spend_face_restamps(self, result.folder);
+	}
+	return result;
 }
 
 bool df_needs_scan_impl(const df_index_folder* f, const df_index_file* file, bool thumbnail_needed,

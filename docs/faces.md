@@ -132,8 +132,9 @@ A record is current while it carries the running model's id and detection revisi
 modified time; a new detection revision revisits older records without changing the model id or losing their decisions.
 A metadata-only write by Diffractor, a person's new name among them, leaves the pixels unchanged ([file
 I/O](file-io.md#coherent-read-back)), so a record current before it is restamped with the file's new time, whether face
-search is on or off: at once after a staged write, or from the folder scan that follows a patch in place, unless half an
-hour passes first, so a change made elsewhere is never taken for the write's. A write of the declared orientation alone
+search is on or off: at once after a staged write, or from the folder scan that follows a patch in place or a tag, rating
+or text written to selected items, unless half an hour passes first or the file has another time than the write gave it,
+so a change made elsewhere is never taken for the write's. Until then the scan passes the picture over. A write of the declared orientation alone
 also turns the record's boxes and landmarks, keeping its face hashes. Any other change, Rotate and Diffractor's other
 pixel edits among them, has the picture read again. A record from another model keeps its boxes until then, but its face
 hashes are compared with nothing.

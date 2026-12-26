@@ -6442,6 +6442,88 @@ static void should_keep_a_batch_s_status_after_its_caller_lets_go(dd_test* t)
 	df_test_fixture_destroy(fx);
 }
 
+static bool tag_every_item(void* ctx, dd_string path, df_item_edits* out)
+{
+	(void)ctx;
+	(void)path;
+	(void)df_tag_set_add_one(&out->metadata.add_tags, df_cs("beach"));
+	return true;
+}
+
+// A tag typed for a clip changed the file's time and none of its pixels, yet the clip's faces were read afresh after
+// each one, on the threads the next clip played with.
+static void should_keep_a_file_s_faces_when_a_tag_is_written(dd_test* t)
+{
+	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_DEFERRED);
+	if (!df_expect_bool_eq(t, true, fx != NULL, "fixture created", __FILE__, __LINE__))
+	{
+		return;
+	}
+	df_index_state* index = fx->state.item_index;
+	uint8_t temp_buf[DF_PATH_CAP];
+	uint8_t path_buf[DF_PATH_CAP];
+	const dd_string folder = df_test_temps_next_folder(df_cs("tag-faces"), dd_slice_of(temp_buf, sizeof temp_buf));
+	const dd_string path = df_path_combine(folder, df_cs("photo.jpg"), dd_slice_of(path_buf, sizeof path_buf));
+	copy_test_photo(t, folder, df_cs("photo.jpg"));
+
+	df_face_search_configure(index->faces, true, true, false);
+	df_validate_folder_result node = df_index_state_validate_folder(index, folder, true, sys_utc_now());
+	df_index_file before;
+	if (df_expect_bool_eq(t, true, df_index_state_find_item(index, path, &before), "the file is known", __FILE__,
+	                      __LINE__))
+	{
+		df_faces_record record;
+		df_faces_record_init(&record);
+		record.model = df_faces_model_id();
+		record.stamp = before.file_modified;
+		record.extent = (ld_size){400, 300};
+		df_array packed;
+		df_array_init(&packed, 1);
+		(void)df_faces_pack_record(&record, &packed);
+		df_face_search_load(index->faces, df_intern(path), df_array_bytes(&packed));
+		df_face_search_loaded(index->faces);
+		df_array_free(&packed);
+		df_faces_record_free(&record);
+
+		df_item item;
+		df_item_init_file(&item, node.folder, &before);
+		df_item_set items;
+		df_item_set_init(&items);
+		(void)df_item_set_add(&items, &item);
+		df_batch_edit_spec spec;
+		memset(&spec, 0, sizeof spec);
+		spec.make_edits = tag_every_item;
+		spec.process_type = DF_PROCESS_LOCAL_FILE;
+		for (int32_t i = 0; i < 2; ++i)
+		{
+			df_view_state_modify_items_batch(&fx->state, NULL, &items, &spec);
+			(void)df_async_drain(256);
+		}
+		df_item_set_free(&items);
+
+		const df_validate_folder_result after_node = df_index_state_validate_folder(index, folder, true, sys_utc_now());
+		df_index_folder_release(after_node.folder);
+		(void)df_async_drain(256);
+		df_index_file after;
+		(void)df_index_state_find_item(index, path, &after);
+		df_expect_bool_eq(t, true, after.file_modified != before.file_modified, "the tags gave the file a new time",
+		                  __FILE__, __LINE__);
+		const df_face_store* now = df_face_search_store(index->faces);
+		df_faces_record stored;
+		df_faces_record_init(&stored);
+		df_expect_bool_eq(t, true,
+		                  now != NULL && df_face_store_record(now, path, &stored) &&
+		                      stored.stamp == after.file_modified,
+		                  "and its faces were given it, not read again", __FILE__, __LINE__);
+		df_expect_bool_eq(t, false, df_index_state_awaits_metadata_write(index, path), "nothing is left waiting",
+		                  __FILE__, __LINE__);
+		df_faces_record_free(&stored);
+		df_face_store_release(now);
+	}
+	df_index_folder_release(node.folder);
+	df_test_fixture_destroy(fx);
+}
+
 static void should_preserve_thumbnail_texture_slots_after_upload_failure(dd_test* t)
 {
 	const df_image* surfaces[2] = {make_test_surface((ld_size){80, 40}, DD_ORIENTATION_TOP_LEFT),
@@ -10463,6 +10545,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should finish only the current run after a refused list post",
      should_finish_only_the_current_run_after_a_refused_list_post},
 	{"Should keep a batch's status after its caller lets go", should_keep_a_batch_s_status_after_its_caller_lets_go},
+	{"Should keep a file's faces when a tag is written", should_keep_a_file_s_faces_when_a_tag_is_written},
 	{"Should preserve thumbnail texture slots after upload failure",
      should_preserve_thumbnail_texture_slots_after_upload_failure},
 	{"Should count a shown photo as loading until it reaches the window",

@@ -3035,6 +3035,13 @@ static void scan_visit_picture(void* vctx, dd_string path, const df_index_file* 
 		}
 	}
 
+	/* A tag just written gave the file a new time and the faces it had: its record is about to be stamped with it. */
+	if (c->fs->index != NULL && df_index_state_awaits_metadata_write(c->fs->index, path))
+	{
+		++c->counted->done;
+		return;
+	}
+
 	const uint64_t pk = df_item_key(path);
 	sys_mutex_lock_shared(&c->fs->rw);
 	uint64_t fidx = 0;

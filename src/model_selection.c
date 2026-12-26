@@ -4399,8 +4399,18 @@ static void batch_modify_worker(void* block)
 			continue;
 		}
 
+		/* No pixel changes, so the faces read from the file stay as they are. */
+		const bool keeps_pixels = df_image_edits_is_empty(&edits->image);
+		if (keeps_pixels)
+		{
+			df_index_state_begin_metadata_write(msg->state->item_index, path, &edits->metadata);
+		}
 		const df_file_update_result res = df_files_update_in_place(&ff, path, &edits->metadata, &edits->image,
 		                                                           &msg->spec.encode_params, false, xmp_name, NULL);
+		if (keeps_pixels)
+		{
+			df_index_state_end_metadata_write(msg->state->item_index, path);
+		}
 		df_item_edits_free(edits);
 
 		if (sink.end_item != NULL)

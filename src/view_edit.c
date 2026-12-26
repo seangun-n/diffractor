@@ -4104,7 +4104,8 @@ static void edit_save_worker(void* block)
 			else if (task->has_scan_request)
 			{
 				task->force_scan = df_index_state_apply_write_scan(task->item_index, &task->scan_request, &task->result,
-				                                                   false);
+				                                                   !task->is_av &&
+				                                                       df_image_edits_is_empty(&task->photo_edits));
 			}
 		}
 
