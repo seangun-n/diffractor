@@ -1410,9 +1410,6 @@ static const ui_menu_entry menu_group_entries[] = {
 	{.command = DF_CMD_SORT_LAST_PLAYED},
 	{.command = DF_CMD_SORT_TAG_COUNT},
 	{.kind = UI_MENU_SEPARATOR},
-	{.command = DF_CMD_SORT_DATES_DESCENDING},
-	{.command = DF_CMD_SORT_NAMES_DESCENDING},
-	{.command = DF_CMD_SORT_SIZES_ASCENDING},
 	{.command = DF_CMD_GROUP_SHUFFLE},
 	{.command = DF_CMD_GROUP_TOGGLE},
 };

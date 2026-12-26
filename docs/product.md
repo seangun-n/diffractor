@@ -260,12 +260,14 @@ is one, says how a search was answered or that the collection is being read for 
 result refresh is in flight.
 
 Name sorts from A to Z and size largest first unless Show names from Z to A or Show smallest items first
-is ticked, in the grouping menu or Options: each sort keeps its own direction, as dates keep theirs in
+is ticked in Options: each sort keeps its own direction, as dates keep theirs in
 Show newest items first. Choosing the sort already in use again reverses its direction, last played, number of
 tags and Default included. Default takes the direction of what it sorts by - dates, sizes or, for most groupings, names - and an album,
 artist, genre or resolution grouping, which has an order of its own, is not reversed. A direction orders the items within each group, the groups keeping their order,
 and a related search and a shuffle keep their own. Size groups, and the items in them, follow the size
-direction, as date and year groups follow the date direction. The end of the listing offers the other
+direction, as date and year groups follow the date direction. A line at the top of the listing says how it is
+sorted, such as Most Tags or Recently Played, and pressing it reverses the direction; an order that has no
+direction is only named, Closest Match for similar looks among them. The end of the listing offers the other
 direction of the sort chosen, the date direction where the groups are dates or years, and the size
 direction where they are sizes. Grouping by Year, Artist or Genre, beside Album/Show, reads what each file
 states - its Year, its artist or else its album's artist, its genre - and items stating none fall under
@@ -366,7 +368,9 @@ matches them, while `person:Jane*` is matched against the whole name.
 Address editing keeps a committed value, a typed draft, and an optional completion preview. Up/Down
 preview completions without replacing the draft. Tab accepts a previewed completion into the draft, and
 with none previewed moves on, as from any field; Enter commits; Escape first restores the draft from a
-preview, then the address captured when editing began.
+preview, then the address captured when editing began. A click into the box selects what it holds, so typing
+replaces it, and a second click places the caret. A draft gives way when something else changes what is
+listed - Parent, Back, a tag, a folder - and the box then shows that search.
 
 Each prediction shows how many items choosing it lists, and of two suggestions of one kind the one
 finding more ranks higher. A suggestion drawn from the collection's own words, tags, places or

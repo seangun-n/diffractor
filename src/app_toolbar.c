@@ -27,6 +27,7 @@
 #include "libdesktop/ui/controls.h"
 #include "model.h"
 #include "model_index.h"
+#include "platform_media_shell.h"
 #include "ui_elements.h"
 #include "ui_view.h"
 #include "view_faces.h"
@@ -43,11 +44,13 @@ enum
 	DF_TITLE_BRAND_ICON,
 	DF_TITLE_BRAND_NAME,
 	DF_TITLE_TIMER_BRAND,
+	DF_TITLE_TIMER_ADDRESS,
 	DF_TITLE_NAVIGATION,
 	DF_STATUS_LEADING = DF_STATUS_EDIT_PREVIEW + 1,
 	DF_STATUS_ITEMS,
 	DF_STATUS_TASK,
 	DF_TITLE_BRAND_INTERVAL_MS = 33,
+	DF_TITLE_ADDRESS_INTERVAL_MS = 30,
 	DF_TITLE_SIDE_WIDTH = 136,
 	DF_TITLE_NAV_BUTTON = 32,
 	DF_TITLE_CAPTION_BUTTON = 40,
@@ -106,6 +109,8 @@ typedef struct df_title_view
 	ui_button_state close_view;
 	bool address_focused;
 	char address_original[DF_PATH_CAP];
+	char address_search[DF_PATH_CAP]; /* the search the bar was last given */
+	uint32_t address_revision;        /* its line as it took the keyboard */
 } df_title_view;
 
 typedef struct df_status_view
@@ -680,11 +685,16 @@ void df_toolbar_sync(df_view_state* s)
 	df_text_copy(dd_slice_of((uint8_t*)title_state.close_view_text, sizeof title_state.close_view_text),
 	             df_tt(faces ? DF_T_FACES_CLOSE : DF_T_COMMAND_BROWSE_BACK));
 
-	if (!title_state.address_focused)
+	char search_buf[DF_PATH_CAP];
+	const dd_string stext = df_search_text(&s->search, dd_slice_of((uint8_t*)search_buf, sizeof search_buf));
+	const bool opened = !dd_string_eq(stext, dd_string_cstr(title_state.address_search));
+	const bool typing = title_state.address_focused;
+	/* What is being typed is left alone until the listing moves on without it: Parent, a tag, a folder, Back. */
+	if (opened || !typing)
 	{
-		char search_buf[DF_PATH_CAP];
-		const dd_string stext = df_search_text(&s->search, dd_slice_of((uint8_t*)search_buf, sizeof search_buf));
 		df_text_copy(dd_slice_of((uint8_t*)title_state.address_text, sizeof title_state.address_text), stext);
+		df_text_copy(dd_slice_of((uint8_t*)title_state.address_original, sizeof title_state.address_original), stext);
+		df_text_copy(dd_slice_of((uint8_t*)title_state.address_search, sizeof title_state.address_search), stext);
 	}
 
 	title_state.top_repeat.count = nav ? 0u
@@ -696,7 +706,18 @@ void df_toolbar_sync(df_view_state* s)
 		title_navigation(title_state.view.bounds.width);
 		ui_show(&title_state.view, DF_TITLE_VIEW_TITLE, !nav);
 		ui_show(&title_state.view, DF_TITLE_TOP_REPEAT, !nav && title_state.top_repeat.count > 0);
+		const ui_line line = title_state.address.line;
 		ui_update(&title_state.view, 0);
+		if (!opened && typing)
+		{
+			/* The caret, the selection and the undo of what is being typed. */
+			title_state.address.line = line;
+		}
+		if (opened && typing)
+		{
+			title_state.address_focused = false;
+			df_frame_focus_view();
+		}
 	}
 
 	/* ---- Status bar ---- */
@@ -789,6 +810,11 @@ dd_string df_toolbar_address_text(void)
 	return df_text_of(dd_view_of((const uint8_t*)title_state.address_text, sizeof title_state.address_text));
 }
 
+const ui_line* df_toolbar_address_line_for_test(void)
+{
+	return &title_state.address.line;
+}
+
 void df_toolbar_set_address_text(dd_string text)
 {
 	df_text_copy(dd_slice_of((uint8_t*)title_state.address_text, sizeof title_state.address_text), text);
@@ -813,6 +839,25 @@ static void step_brand(ui_view* view)
 	if (df_app_logo_step_background(&title_state.logo) || plasma)
 	{
 		ui_update(view, DF_TITLE_BRAND_ICON);
+	}
+}
+
+/* A click into the address selects all of it, so typing replaces it; a click that dragged a selection keeps that one,
+   and a second click, the keyboard already there, places the caret. */
+static void select_clicked_address(ui_view* view)
+{
+	if (title_state.address_focused && df_platform_button_down())
+	{
+		return;
+	}
+	(void)ui_view_timer(view, DF_TITLE_TIMER_ADDRESS, 0);
+	ui_line* const line = &title_state.address.line;
+	if (title_state.address_focused && line->revision == title_state.address_revision && line->anchor == line->caret)
+	{
+		/* An update puts the caret at the end, so the selection is made after it. */
+		ui_update(view, DF_TITLE_ADDRESS);
+		line->anchor = 0;
+		line->caret = line->len;
 	}
 }
 
@@ -861,6 +906,11 @@ uint32_t df_toolbar_title_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 			step_brand(view);
 			return UI_DONE;
 		}
+		if (e->id == DF_TITLE_TIMER_ADDRESS)
+		{
+			select_clicked_address(view);
+			return UI_DONE;
+		}
 		break;
 
 	case UI_EV_PRESS:
@@ -873,21 +923,21 @@ uint32_t df_toolbar_title_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 		break;
 
 	case UI_EV_FOCUS:
-		if (e->id == DF_TITLE_ADDRESS)
+		if (e->id != DF_TITLE_ADDRESS)
 		{
-			if (e->in.value != 0)
-			{
-				title_state.address_focused = true;
-				df_text_copy(dd_slice_of((uint8_t*)title_state.address_original, sizeof title_state.address_original),
-				             df_toolbar_address_text());
-			}
-			else
-			{
-				title_state.address_focused = false;
-			}
-			return UI_DONE;
+			/* Another control of the bar has the keyboard now; the address is not told it lost it. */
+			title_state.address_focused = false;
+			break;
 		}
-		break;
+		title_state.address_focused = e->in.value != 0;
+		if (title_state.address_focused)
+		{
+			title_state.address_revision = title_state.address.line.revision;
+			(void)ui_view_timer(view, DF_TITLE_TIMER_ADDRESS, DF_TITLE_ADDRESS_INTERVAL_MS);
+			df_text_copy(dd_slice_of((uint8_t*)title_state.address_original, sizeof title_state.address_original),
+			             df_toolbar_address_text());
+		}
+		return UI_DONE;
 
 	case UI_EV_COMMIT:
 		if (e->id == DF_TITLE_ADDRESS)

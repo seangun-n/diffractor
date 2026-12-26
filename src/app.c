@@ -5773,6 +5773,86 @@ bool df_frame_test_top_chrome(void)
 	return items_ok && task_ok && more_ok && history_ok;
 }
 
+static void frame_test_address_click(ui_window* w, frame_test_host_ctx* hc, ld_point at)
+{
+	ui_input click = {.kind = UI_IN_POINTER_DOWN,
+	                  .button = UI_POINTER_LEFT,
+	                  .clicks = 1,
+	                  .at = {(float)at.x, (float)at.y}};
+	(void)ui_window_input(w, &click);
+	click.kind = UI_IN_POINTER_UP;
+	(void)ui_window_input(w, &click);
+	/* Twice the slowest a view's timer is read, and more than a double click apart. */
+	for (int i = 0; i < 20; ++i)
+	{
+		hc->now_sec += 0.05;
+		ui_window_tick(w, hc->now_sec);
+	}
+}
+
+/* The search bar pressed, typed in and passed by: 0, or the number of the first step that did not do as it should. */
+uint32_t df_frame_test_address_bar(void)
+{
+	frame_test_host_ctx hc;
+	ui_host host;
+	ui_window* w = NULL;
+	uint8_t* wmem = NULL;
+	size_t wsize = 0;
+	if (!frame_test_window_create(&hc, &host, (ld_size){1600, 900}, 1.0f, &w, &wmem, &wsize))
+	{
+		return 1;
+	}
+	df_view_state* const vs = df_view_state_instance();
+	ui_view* const title = df_toolbar_title_view();
+	const dd_allocator* const alloc = df_alloc();
+	dd_pack pack = {.alloc = alloc};
+	const ui_snapshot* snap = NULL;
+	ui_frame frame;
+	uint32_t failed = 2;
+	df_view_state_set_view_mode(vs, DF_VIEW_TYPE_ITEMS);
+	(void)df_search_parse_without_probing(df_cs("tag:beach"), &vs->search);
+	if (ui_window_set_view(w, DF_SLOT_TITLE, title, df_toolbar_title_fn, vs) == DD_OK)
+	{
+		df_toolbar_sync(vs);
+		(void)ui_window_frame(w, &hc.scratch, &frame);
+		ld_point at = {0, 0};
+		const ui_line* line = NULL;
+		if (ui_window_snapshot(w, &pack, &snap) == DD_OK)
+		{
+			const ui_snapshot_node* address = frame_test_chrome_node(snap, title, DF_TITLE_ADDRESS);
+			if (address != NULL)
+			{
+				at = (ld_point){address->x + 22, address->y + address->height / 2};
+				line = df_toolbar_address_line_for_test();
+			}
+			dd_block_free(&snap->block, alloc);
+		}
+		if (line != NULL)
+		{
+			const ui_input typed = {.kind = UI_IN_TEXT, .text = DD_STR("gym")};
+			const uint32_t whole = (uint32_t)df_toolbar_address_text().len;
+			failed = 0;
+			frame_test_address_click(w, &hc, at);
+			failed = whole > 0 && line->anchor == 0 && line->caret == whole ? failed : 3;
+			frame_test_address_click(w, &hc, at);
+			failed = failed != 0 || line->anchor == line->caret ? failed : 4;
+			frame_test_address_click(w, &hc, at);
+			failed = failed != 0 || line->anchor == line->caret ? failed : 5;
+			(void)ui_window_input(w, &typed);
+			const uint32_t caret = line->caret;
+			df_toolbar_sync(vs);
+			failed = failed != 0 || (df_toolbar_address_text().len == whole + 3 && line->caret == caret) ? failed : 6;
+			(void)df_search_parse_without_probing(df_cs("tag:city"), &vs->search);
+			df_toolbar_sync(vs);
+			char buf[DF_PATH_CAP];
+			const dd_string shown = df_search_text(&vs->search, dd_slice_of((uint8_t*)buf, sizeof buf));
+			failed = failed != 0 || dd_string_eq(df_toolbar_address_text(), shown) ? failed : 7;
+		}
+	}
+	frame_test_window_destroy(&hc, w, wmem, wsize);
+	return failed;
+}
+
 static bool frame_test_preview_accent(const ui_frame* frame, const ui_view* status, const ui_snapshot_node* button,
                                       ui_color accent)
 {

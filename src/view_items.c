@@ -204,7 +204,10 @@ enum
 	ID_LOOKS_WHOLE_CLIP,
 	ID_LOOKS_MATCHING_MOMENT, /* and of Start at */
 	ID_LOOKS_BEGINNING,
-	ID_LOOKS_CLOSE
+	ID_LOOKS_CLOSE,
+	ID_SORT_ROW,
+	ID_SORT_FLIP,
+	ID_SORT_TEXT
 };
 
 enum
@@ -531,6 +534,11 @@ typedef struct df_items_view_block
 	ui_repeat_state places_chips;
 	df_chip_item places_chip_items[DF_MAX_PLACES_CHIPS];
 	ui_button_state places_header;
+	ui_box_state sort_row;
+	ui_button_state sort_flip;
+	ui_label_state sort_text;
+	char sort_flip_buf[64];
+	char sort_text_buf[64];
 	char places_header_buf[128];
 
 	ui_tiles_state tiles;
@@ -1193,7 +1201,7 @@ static ui_def items_def[] =
       .capacity = sizeof(((df_items_view_block*)0)->verbose_toggle_buf)},
 
      /* Right pane: notices, the tiles grid and footer */
-     {.kind = UI_COLUMN, .children = 7, .pad_y = 4},
+     {.kind = UI_COLUMN, .children = 8, .pad_y = 4},
 
      {.kind = UI_DOCK,
       .children = 2,
@@ -1374,6 +1382,29 @@ static ui_def items_def[] =
       .state = offsetof(df_items_view_block, places_header),
       .buffer = offsetof(df_items_view_block, places_header_buf),
       .capacity = sizeof(((df_items_view_block*)0)->places_header_buf)},
+
+     /* How the listing is sorted; pressing it turns the sort around. */
+     {.kind = UI_ROW,
+      .children = 2,
+      .id = ID_SORT_ROW,
+      .pad_x = 8,
+      .pad_y = 2,
+      .align = UI_ALIGN_CENTRE,
+      .flags = UI_HIDDEN,
+      .state = offsetof(df_items_view_block, sort_row)},
+     {.kind = UI_BUTTON,
+      .id = ID_SORT_FLIP,
+      .style = UI_BUTTON_LINK,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(df_items_view_block, sort_flip),
+      .buffer = offsetof(df_items_view_block, sort_flip_buf),
+      .capacity = sizeof(((df_items_view_block*)0)->sort_flip_buf)},
+     {.kind = UI_LABEL,
+      .id = ID_SORT_TEXT,
+      .style = UI_TEXT_MUTED,
+      .state = offsetof(df_items_view_block, sort_text),
+      .buffer = offsetof(df_items_view_block, sort_text_buf),
+      .capacity = sizeof(((df_items_view_block*)0)->sort_text_buf)},
 
      {.kind = UI_TILES,
       .id = ID_ITEMS_TILES,
@@ -4347,6 +4378,21 @@ static bool update_footer_copies(const df_view_state* s)
 	return true;
 }
 
+static void update_sort_row(const df_view_state* s, bool shown)
+{
+	df_items_view_block* const b = &state.block;
+	/* Only a look puts its results in order of how alike they are; another related search shows its groups. */
+	shown = shown && (df_view_state_effective_group_order(s) != DF_GROUP_BY_RELATED || df_search_is_look(&s->search));
+	bool reversible = false;
+	const dd_string text = df_view_state_sort_text(s, &reversible);
+	df_text_copy(dd_slice_of(b->sort_flip_buf, sizeof b->sort_flip_buf), text);
+	df_text_copy(dd_slice_of(b->sort_text_buf, sizeof b->sort_text_buf), text);
+	ui_show(&b->view, ID_SORT_ROW, shown);
+	ui_show(&b->view, ID_SORT_FLIP, reversible);
+	ui_show(&b->view, ID_SORT_TEXT, !reversible);
+	ui_update(&b->view, ID_SORT_ROW);
+}
+
 static void update_notices_and_footer(df_view_state* s)
 {
 	df_index_state* index = s->item_index;
@@ -4488,6 +4534,8 @@ static void update_notices_and_footer(df_view_state* s)
 		df_format(df_tt(DF_T_SOME_ITEMS_FILTERED_FMT), (df_fmt_args){args, 1}, dd_slice_of(fbuf, sizeof fbuf));
 		add_footer_action_cmd(DF_CMD_FILTER_ITEMS, df_cs(fbuf));
 	}
+
+	update_sort_row(s, has_items);
 
 	const df_group_by shown_order = s->group_order;
 	if (has_items && (df_is_date_group_order(shown_order) || shown_order == DF_GROUP_BY_YEAR))
@@ -7753,6 +7801,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 				                                                                      : DF_T_LOOKS_TOOLTIP_BEST));
 			return UI_ANSWERED;
 		}
+		if (e->id == ID_SORT_FLIP)
+		{
+			(void)ui_reply_text(reply, df_tt(DF_T_SORTED_HINT));
+			return UI_ANSWERED;
+		}
 		if (e->id == ID_LOOKS_LAYOUT || e->id == ID_LOOKS_CLOSE)
 		{
 			(void)ui_reply_text(reply,
@@ -7995,6 +8048,14 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			if (s != NULL)
 			{
 				press_faces_button(s, e->id == ID_FACES_CONFIRM_ALL);
+			}
+			return UI_DONE;
+		}
+		if (e->id == ID_SORT_FLIP)
+		{
+			if (s != NULL)
+			{
+				df_view_state_choose_sort(s, s->sort_order);
 			}
 			return UI_DONE;
 		}

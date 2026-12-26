@@ -3526,6 +3526,39 @@ void df_view_state_choose_sort(df_view_state* self, df_sort_by order)
 	df_view_state_set_group_order(self, false, 0, true, order);
 }
 
+dd_string df_view_state_sort_text(const df_view_state* self, bool* reversible)
+{
+	const df_group_by group = df_view_state_effective_group_order(self);
+	const bool* const direction = sort_direction(group, self->sort_order);
+	*reversible = direction != NULL;
+	if (group == DF_GROUP_BY_SHUFFLE)
+	{
+		return df_tt(DF_T_SORTED_RANDOM);
+	}
+	if (group == DF_GROUP_BY_RELATED)
+	{
+		return df_tt(DF_T_SORTED_CLOSEST);
+	}
+	const df_settings* const st = df_setting();
+	const bool newest = st->sort_dates_descending;
+	const bool smallest = st->sort_sizes_ascending;
+	switch (self->sort_order)
+	{
+	case DF_SORT_BY_NAME: return df_tt(st->sort_names_descending ? DF_T_SORTED_NAME_Z_TO_A : DF_T_SORTED_NAME_A_TO_Z);
+	case DF_SORT_BY_SIZE: return df_tt(smallest ? DF_T_SORTED_SMALLEST_FIRST : DF_T_SORTED_LARGEST_FIRST);
+	case DF_SORT_BY_TAG_COUNT: return df_tt(smallest ? DF_T_SORTED_LEAST_TAGS : DF_T_SORTED_MOST_TAGS);
+	case DF_SORT_BY_DATE_CREATED: return df_tt(newest ? DF_T_SORTED_NEWEST_CREATED : DF_T_SORTED_OLDEST_CREATED);
+	case DF_SORT_BY_DATE_ORIGINAL: return df_tt(newest ? DF_T_SORTED_NEWEST_ORIGINAL : DF_T_SORTED_OLDEST_ORIGINAL);
+	case DF_SORT_BY_DATE_MODIFIED:
+		return df_tt(newest ? DF_T_SORTED_RECENTLY_MODIFIED : DF_T_SORTED_LEAST_RECENTLY_MODIFIED);
+	case DF_SORT_BY_LAST_PLAYED: return df_tt(newest ? DF_T_SORTED_RECENTLY_PLAYED : DF_T_SORTED_LEAST_RECENTLY_PLAYED);
+	case DF_SORT_BY_DEF: break;
+	}
+	/* Dates start newest first, sizes largest first and names from A to Z. */
+	const bool turned = direction != NULL && (direction == &st->sort_dates_descending ? !*direction : *direction);
+	return df_tt(turned ? DF_T_SORTED_DEFAULT_REVERSED : DF_T_SORTED_DEFAULT);
+}
+
 static size_t find_detail_choice_index(const df_view_state* self, const df_group_key* key, df_group_by grouping)
 {
 	for (size_t i = 0; i < self->detail_choices.count; ++i)

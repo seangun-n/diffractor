@@ -1446,6 +1446,18 @@ static void should_keep_window_and_view_close_separate_in_the_chrome(dd_test* t)
 	}
 }
 
+// A click into the search bar selects what it holds and a second one places the caret. What is being typed stays there
+// while the listing does, and gives way to the new search when something else opens one.
+static void should_show_the_search_that_is_open_in_the_search_bar(dd_test* t)
+{
+	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_DEFERRED);
+	if (DD_EXPECT(t, fx != NULL))
+	{
+		df_expect_u32_eq(t, 0, df_frame_test_address_bar(), "the step that failed", __FILE__, __LINE__);
+		df_test_fixture_destroy(fx);
+	}
+}
+
 static void should_fit_photo_edit_controls_beside_the_filmstrip(dd_test* t)
 {
 	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_DEFERRED);
@@ -5954,6 +5966,7 @@ static const dd_test_case cases[] = {
 	{"Should draw the chrome with the app's glyphs", should_draw_the_chrome_with_the_app_glyphs},
 	{"Should keep window and view close separate in the chrome",
      should_keep_window_and_view_close_separate_in_the_chrome},
+	{"Should show the search that is open in the search bar", should_show_the_search_that_is_open_in_the_search_bar},
 	{"Should fit Photo Edit controls beside the filmstrip", should_fit_photo_edit_controls_beside_the_filmstrip},
 	{"Should unwind one layer at a time on Escape", should_unwind_one_layer_at_a_time_on_escape},
 	{"Should embed the app's assets", should_embed_the_app_assets},

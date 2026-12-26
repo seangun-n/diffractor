@@ -272,6 +272,7 @@ typedef struct df_fast_hover_result
 struct dd_test;
 bool df_frame_test_shortcut_hints(struct dd_test* t);
 bool df_frame_test_top_chrome(void);
+uint32_t df_frame_test_address_bar(void);
 typedef struct df_photo_edit_test_layout
 {
 	bool unchecked_preview;

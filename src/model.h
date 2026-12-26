@@ -919,6 +919,8 @@ void df_view_state_set_group_order(df_view_state* self, bool has_group, df_group
                                    df_sort_by order);
 /* The user chose a sort: one that is not in use is put in use, and the one in use is reversed. */
 void df_view_state_choose_sort(df_view_state* self, df_sort_by order);
+/* How the listing is sorted, in words. *reversible is false for an order that has no other direction. */
+dd_string df_view_state_sort_text(const df_view_state* self, bool* reversible);
 void df_view_state_sort_detail_group(df_view_state* self, const df_group_key* key, df_detail_column column,
                                      bool first_ascending);
 bool df_view_state_take_items_scroll_hold(df_view_state* self);

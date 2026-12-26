@@ -1082,6 +1082,46 @@ static void should_reverse_a_sort_chosen_again(dd_test* t)
 		df_expect_bool_eq(t, before, *sorts[i].direction, "and a third time it is back", __FILE__, __LINE__);
 	}
 
+	/* The words over the listing, in the direction each sort starts in and in the other. */
+	const struct
+	{
+		df_group_by group;
+		df_sort_by order;
+		const char* starts;
+		const char* turned;
+	} words[] = {
+		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_TAG_COUNT, "Most Tags", "Least Tags"},
+		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_LAST_PLAYED, "Recently Played", "Least Recently Played"},
+		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_NAME, "Name A to Z", "Name Z to A"},
+		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_SIZE, "Largest First", "Smallest First"},
+		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_DATE_CREATED, "Newest Created", "Oldest Created"},
+		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_DATE_ORIGINAL, "Newest Original Date", "Oldest Original Date"},
+		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_DATE_MODIFIED, "Recently Modified", "Least Recently Modified"},
+		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_DEF, "Default Order", "Default Order, Reversed"},
+		{DF_GROUP_BY_SIZE, DF_SORT_BY_DEF, "Default Order", "Default Order, Reversed"},
+		{DF_GROUP_BY_YEAR, DF_SORT_BY_DEF, "Default Order", "Default Order, Reversed"},
+		{DF_GROUP_BY_ALBUM_SHOW, DF_SORT_BY_DEF, "Default Order", NULL},
+		{DF_GROUP_BY_SHUFFLE, DF_SORT_BY_NAME, "Random Order", NULL},
+	};
+	for (size_t i = 0; i < sizeof words / sizeof words[0]; ++i)
+	{
+		st->sort_dates_descending = true;
+		st->sort_names_descending = false;
+		st->sort_sizes_ascending = false;
+		s->group_order = words[i].group;
+		s->sort_order = words[i].order;
+		bool reversible = false;
+		df_expect_text_eq(t, df_cs(words[i].starts), df_view_state_sort_text(s, &reversible), "how it is sorted",
+		                  __FILE__, __LINE__);
+		df_expect_bool_eq(t, words[i].turned != NULL, reversible, "whether it can be turned", __FILE__, __LINE__);
+		if (words[i].turned != NULL)
+		{
+			df_view_state_choose_sort(s, words[i].order);
+			df_expect_text_eq(t, df_cs(words[i].turned), df_view_state_sort_text(s, &reversible), "and turned around",
+			                  __FILE__, __LINE__);
+		}
+	}
+
 	df_view_state_set_group_order(s, true, DF_GROUP_BY_ALBUM_SHOW, true, DF_SORT_BY_DEF);
 	const bool names_before = st->sort_names_descending;
 	df_view_state_choose_sort(s, DF_SORT_BY_DEF);

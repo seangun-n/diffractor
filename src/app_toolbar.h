@@ -13,6 +13,7 @@
 
 #include "app_command_ids.h"
 #include "df_base.h"
+#include "libdesktop/ui/controls.h"
 #include "libdesktop/ui/def.h"
 #include "libdesktop/ui/event.h"
 #include "model_items.h"
@@ -107,6 +108,7 @@ void df_toolbar_focus_filter(void);
 
 /* Reads or writes the address box text. UI thread. */
 dd_string df_toolbar_address_text(void);
+const ui_line* df_toolbar_address_line_for_test(void);
 void df_toolbar_set_address_text(dd_string text);
 struct df_view_bars;
 df_command df_toolbar_running_task_cancel_command_for_test(void);
