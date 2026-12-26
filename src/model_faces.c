@@ -396,6 +396,7 @@ const df_faces_tuning* df_faces_defaults(void)
 		.exemplars = 64,
 		.video_same = 0.6f,
 		.video_nearby = 0.45f,
+		.same_clip = 0.45f,
 	};
 	return &t;
 }

@@ -627,6 +627,135 @@ static size_t dsu_root(size_t* parent, size_t i)
 	return i;
 }
 
+typedef struct df_clip_pair
+{
+	size_t a;
+	size_t b;
+	float score;
+} df_clip_pair;
+
+static int32_t cmp_clip_pair_desc(void* ctx, const void* pa, const void* pb)
+{
+	(void)ctx;
+	const df_clip_pair* a = (const df_clip_pair*)pa;
+	const df_clip_pair* b = (const df_clip_pair*)pb;
+	if (a->score != b->score)
+	{
+		return a->score > b->score ? -1 : 1;
+	}
+	if (a->a != b->a)
+	{
+		return a->a < b->a ? -1 : 1;
+	}
+	return a->b < b->b ? -1 : (a->b > b->b ? 1 : 0);
+}
+
+/* Whether some face from first to end, all of one video, is in the group rooted at root and on screen with face i. */
+static bool group_is_on_screen_with(const df_face_store* store, const uint32_t* unk, const size_t* comp, size_t first,
+                                    size_t end, size_t* parent, size_t root, size_t i)
+{
+	for (size_t k = first; k < end; k++)
+	{
+		const size_t other = comp[k];
+		if (other != i && dsu_root(parent, other) == root && !df_face_store_apart(store, unk[other], unk[i]))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Purpose: puts each face the comparison between files left alone with the face most like it in its own video, where the
+   two are never on screen together: someone who turned or walked out of the light is often found twice. Only a face left
+   alone joins, and once, so that a chain of likenesses never runs two groups together. */
+static void join_leftovers_in_clips(const df_face_store* store, const df_array* unknown, const df_array* comparable,
+                                    const df_faces_tuning* t, size_t* parent)
+{
+	const uint32_t* unk_p = (const uint32_t*)unknown->p;
+	const size_t* comp_p = (const size_t*)comparable->p;
+	df_array grouped_arr;
+	df_array_init(&grouped_arr, sizeof(uint8_t));
+	df_array pairs;
+	df_array_init(&pairs, sizeof(df_clip_pair));
+	if (df_array_reserve(&grouped_arr, unknown->count) != DD_OK)
+	{
+		return;
+	}
+	for (size_t i = 0; i < unknown->count; i++)
+	{
+		(void)df_array_push(&grouped_arr);
+	}
+	uint8_t* grouped = grouped_arr.p;
+	memset(grouped, 0, unknown->count);
+	for (size_t ci = 0; ci < comparable->count; ci++)
+	{
+		const size_t root = dsu_root(parent, comp_p[ci]);
+		if (root != comp_p[ci])
+		{
+			grouped[root] = 1u;
+			grouped[comp_p[ci]] = 1u;
+		}
+	}
+
+	size_t end = 0;
+	for (size_t first = 0; first < comparable->count; first = end)
+	{
+		const uint32_t run = df_face_store_entry(store, unk_p[comp_p[first]])->run;
+		for (end = first + 1u; end < comparable->count; end++)
+		{
+			if (df_face_store_entry(store, unk_p[comp_p[end]])->run != run)
+			{
+				break;
+			}
+		}
+		df_array_clear(&pairs);
+		for (size_t i = first; i < end; i++)
+		{
+			for (size_t j = i + 1u; j < end; j++)
+			{
+				if (grouped[comp_p[i]] != 0 && grouped[comp_p[j]] != 0)
+				{
+					continue;
+				}
+				const float score = df_faces_similarity_at(store, unk_p[comp_p[i]], unk_p[comp_p[j]]);
+				if (score < t->same_clip || !df_face_store_apart(store, unk_p[comp_p[i]], unk_p[comp_p[j]]))
+				{
+					continue;
+				}
+				df_clip_pair* pair = (df_clip_pair*)df_array_push(&pairs);
+				if (pair != NULL)
+				{
+					*pair = (df_clip_pair){comp_p[i], comp_p[j], score};
+				}
+			}
+		}
+		if (pairs.count == 0 || df_array_sort(&pairs, cmp_clip_pair_desc, NULL) != DD_OK)
+		{
+			continue;
+		}
+		for (size_t p = 0; p < pairs.count; p++)
+		{
+			const df_clip_pair* pair = (const df_clip_pair*)df_array_at(&pairs, p);
+			if (grouped[pair->a] != 0 && grouped[pair->b] != 0)
+			{
+				continue;
+			}
+			const size_t alone = grouped[pair->a] == 0 ? pair->a : pair->b;
+			const size_t other = alone == pair->a ? pair->b : pair->a;
+			const size_t root = dsu_root(parent, other);
+			if (group_is_on_screen_with(store, unk_p, comp_p, first, end, parent, root, alone))
+			{
+				continue;
+			}
+			parent[alone > root ? alone : root] = alone > root ? root : alone;
+			grouped[alone] = 1u;
+			grouped[other] = 1u;
+		}
+	}
+	df_array_free(&pairs);
+	df_array_free(&grouped_arr);
+}
+
 static void order_unknown(const df_face_store* store, const df_array* unknown, const df_array* apart,
                           const df_array* taken, const df_faces_tuning* t, df_faces_cancel_fn* cancel, void* cancel_ctx,
                           df_faces_parallel_fn* parallel, void* parallel_ctx, df_array* out_faces, df_array* out_runs,
@@ -762,6 +891,7 @@ static void order_unknown(const df_face_store* store, const df_array* unknown, c
 	}
 	df_array_free(&found_arr[0]);
 	df_array_free(&projections);
+	join_leftovers_in_clips(store, unknown, &comparable, t, parent);
 	df_array_free(&comparable);
 
 	if (cancel != NULL && cancel(cancel_ctx))
@@ -991,8 +1121,6 @@ typedef struct df_score_ctx
 	const df_array* unlike;      /* df_face_exemplar */
 	const df_array* never_offer; /* df_u32_vec */
 	const df_hash* never_by_face;
-	const df_array* occupied; /* df_u32_vec */
-	const df_hash* occupied_by_run;
 	const df_faces_tuning* t;
 	df_array* near; /* array of df_array of df_offer */
 	uint8_t* like_not_a_face;
@@ -1079,13 +1207,12 @@ static void score_unknown_task(void* task_ctx, size_t begin, size_t end)
 			ctx->like_not_a_face[u] = best_match(query, f, ctx->unlike) >= ctx->t->same_face ? 1u : 0u;
 		}
 		const df_array* denied = find_u32_vec(ctx->never_offer, ctx->never_by_face, f);
-		const df_array* busy = find_u32_vec(ctx->occupied, ctx->occupied_by_run, e->run);
 		df_array* offers = &ctx->near[u];
 		for (size_t pi = 0; pi < ctx->profiles->count; pi++)
 		{
 			const df_profile_item* pr = (const df_profile_item*)df_array_at(ctx->profiles, pi);
-			if ((denied != NULL && has_u32_unsorted(denied, pr->person)) ||
-			    (busy != NULL && has_u32_unsorted(busy, pr->person)))
+			/* Someone confirmed in this file already is scored too: a video may show them again. */
+			if (denied != NULL && has_u32_unsorted(denied, pr->person))
 			{
 				continue;
 			}
@@ -1102,6 +1229,138 @@ static void score_unknown_task(void* task_ctx, size_t begin, size_t end)
 			}
 		}
 		(void)df_array_sort(offers, cmp_offer_desc, NULL);
+	}
+}
+
+/* A face with someone confirmed on it, or offered for it. */
+typedef struct df_placed_face
+{
+	uint32_t face;
+	uint32_t person;
+} df_placed_face;
+
+typedef struct df_placed_face_view
+{
+	const df_placed_face* p;
+	size_t len;
+} df_placed_face_view;
+
+/* Purpose: how much face f looks like person: like one of their faces in this video, or like all that is known of them.
+   Answers DF_NOT_COMPARED where they are on screen with f, or do not look enough alike for one person. */
+static float likeness_in_clip(const df_overview* o, const df_faces_tuning* t, df_placed_face_view placed,
+                              const df_array* again, const df_array* offers, uint32_t f, uint32_t person)
+{
+	float in_clip = DF_NOT_COMPARED;
+	for (size_t i = 0; i < placed.len; i++)
+	{
+		if (placed.p[i].person != person)
+		{
+			continue;
+		}
+		if (!df_face_store_apart(o->store, placed.p[i].face, f))
+		{
+			return DF_NOT_COMPARED;
+		}
+		const float s = df_faces_similarity_at(o->store, placed.p[i].face, f);
+		in_clip = s > in_clip ? s : in_clip;
+	}
+	for (size_t i = 0; i < again->count; i++)
+	{
+		const df_placed_face* other = (const df_placed_face*)df_array_at(again, i);
+		if (other->person == person && !df_face_store_apart(o->store, other->face, f))
+		{
+			return DF_NOT_COMPARED;
+		}
+	}
+	float known = DF_NOT_COMPARED;
+	for (size_t i = 0; i < offers->count; i++)
+	{
+		const df_offer* l = (const df_offer*)df_array_at(offers, i);
+		if (l->person == person)
+		{
+			known = l->score;
+			break;
+		}
+	}
+	if (in_clip < t->same_clip && known < t->confident)
+	{
+		return DF_NOT_COMPARED;
+	}
+	return in_clip > known ? in_clip : known;
+}
+
+/* Purpose: offers the people confirmed in a video for its other faces: a person who turns, or steps into other light, is
+   often found twice. Only for a clear face never on screen with them, and more like them than like anyone else by the
+   usual margin. The most alike goes first, so that a second face offered is apart from it too. */
+static void offer_again_in_clip(df_overview* o, const df_faces_tuning* t, df_placed_face_view placed, dd_view_u32 faces,
+                                const df_array* near_offers, const df_array* never_offer, const df_hash* never_by_face,
+                                df_array* again)
+{
+	for (;;)
+	{
+		df_placed_face best = {0, 0};
+		float best_score = DF_NOT_COMPARED;
+		for (size_t u = 0; u < faces.len; u++)
+		{
+			const uint32_t f = faces.p[u];
+			bool done = !df_face_entry_is_clear(df_face_store_entry(o->store, f), t);
+			for (size_t i = 0; !done && i < again->count; i++)
+			{
+				done = ((const df_placed_face*)df_array_at(again, i))->face == f;
+			}
+			if (done)
+			{
+				continue;
+			}
+			const df_array* denied = find_u32_vec(never_offer, never_by_face, f);
+			for (size_t p = 0; p < placed.len; p++)
+			{
+				const uint32_t person = placed.p[p].person;
+				if (denied != NULL && has_u32_unsorted(denied, person))
+				{
+					continue;
+				}
+				const float score = likeness_in_clip(o, t, placed, again, &near_offers[u], f, person);
+				if (score <= best_score)
+				{
+					continue;
+				}
+				const df_face_person* who = (const df_face_person*)df_array_at(&o->people, person);
+				float rival = best_match(df_face_store_hash(o->store, f), f, &who->negative);
+				for (size_t i = 0; i < placed.len; i++)
+				{
+					const float s = placed.p[i].person == person
+					                    ? DF_NOT_COMPARED
+					                    : df_faces_similarity_at(o->store, placed.p[i].face, f);
+					rival = s > rival ? s : rival;
+				}
+				for (size_t i = 0; i < near_offers[u].count; i++)
+				{
+					const df_offer* l = (const df_offer*)df_array_at(&near_offers[u], i);
+					rival = l->person != person && l->score > rival ? l->score : rival;
+				}
+				if (score - rival >= t->margin)
+				{
+					best = (df_placed_face){f, person};
+					best_score = score;
+				}
+			}
+		}
+		if (best_score <= DF_NOT_COMPARED)
+		{
+			return;
+		}
+		df_placed_face* kept = (df_placed_face*)df_array_push(again);
+		df_person_member* pm = (df_person_member*)df_array_push(
+			&((df_face_person*)df_array_at(&o->people, best.person))->suggested);
+		if (kept == NULL || pm == NULL)
+		{
+			return;
+		}
+		*kept = best;
+		pm->face = best.face;
+		pm->score = best_score;
+		pm->kind = DF_MEMBER_SUGGESTED;
 	}
 }
 
@@ -1481,6 +1740,8 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 	df_array_init(&occupied, sizeof(df_u32_vec));
 	df_hash occupied_by_run;
 	df_hash_init(&occupied_by_run);
+	df_array placed_here; /* df_placed_face, in the order of the files */
+	df_array_init(&placed_here, sizeof(df_placed_face));
 	df_array named_offers_face;
 	df_array_init(&named_offers_face, sizeof(uint32_t));
 	df_array named_offers_person;
@@ -1785,6 +2046,14 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 				}
 				df_array* occ = ensure_u32_vec(&occupied, &occupied_by_run, r);
 				*(uint32_t*)df_array_push(occ) = placed;
+				if (run->video && has_hash)
+				{
+					df_placed_face* pf = (df_placed_face*)df_array_push(&placed_here);
+					if (pf != NULL)
+					{
+						*pf = (df_placed_face){f, placed};
+					}
+				}
 			}
 			else
 			{
@@ -2145,8 +2414,6 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 			sctx.unlike = &unlike;
 			sctx.never_offer = &never_offer;
 			sctx.never_by_face = &never_by_face;
-			sctx.occupied = &occupied;
-			sctx.occupied_by_run = &occupied_by_run;
 			sctx.t = t;
 			sctx.near = (df_array*)near.p;
 			sctx.like_not_a_face = (uint8_t*)like_not_a_face.p;
@@ -2167,12 +2434,6 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 		}
 	}
 	df_array_free(&unlike);
-	for (size_t i = 0; i < never_offer.count; i++)
-	{
-		df_array_free(&((df_u32_vec*)df_array_at(&never_offer, i))->values);
-	}
-	df_array_free(&never_offer);
-	df_hash_free(&never_by_face);
 
 	for (size_t i = 0; i < profiles.count; i++)
 	{
@@ -2191,6 +2452,7 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 
 	const uint32_t* unk_p = (const uint32_t*)o->unknown.p;
 	df_array* near_p = (df_array*)near.p;
+	size_t placed_at = 0;
 	for (size_t u = 0; !cancelled && u < o->unknown.count;)
 	{
 		if ((u & 255u) == 0 && cancel != NULL && cancel(cancel_ctx))
@@ -2219,7 +2481,41 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 			}
 		}
 
+		while (placed_at < placed_here.count &&
+		       df_face_store_entry(store, ((const df_placed_face*)df_array_at(&placed_here, placed_at))->face)->run < r)
+		{
+			placed_at++;
+		}
+		size_t placed_end = placed_at;
+		while (placed_end < placed_here.count &&
+		       df_face_store_entry(store, ((const df_placed_face*)df_array_at(&placed_here, placed_end))->face)->run ==
+		           r)
+		{
+			placed_end++;
+		}
 		bool offered_any = false;
+		if (placed_end > placed_at)
+		{
+			df_array again;
+			df_array_init(&again, sizeof(df_placed_face));
+			offer_again_in_clip(o, t,
+			                    (df_placed_face_view){(const df_placed_face*)placed_here.p + placed_at,
+			                                          placed_end - placed_at},
+			                    (dd_view_u32){unk_p + first_face, u - first_face}, near_p + first_face, &never_offer,
+			                    &never_by_face, &again);
+			for (size_t ai = 0; ai < again.count; ai++)
+			{
+				const uint32_t face = ((const df_placed_face*)df_array_at(&again, ai))->face;
+				offered_any = true;
+				for (size_t ci = 0; ci < candidates.count; ci++)
+				{
+					df_candidate* c = (df_candidate*)df_array_at(&candidates, ci);
+					c->offered = c->offered || unk_p[c->at] == face;
+				}
+			}
+			df_array_free(&again);
+			placed_at = placed_end;
+		}
 		for (;;)
 		{
 			df_candidate* winner = NULL;
@@ -2318,6 +2614,13 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 	df_hash_free(&occupied_by_run);
 	df_array_free(&named_offers_face);
 	df_array_free(&named_offers_person);
+	for (size_t i = 0; i < never_offer.count; i++)
+	{
+		df_array_free(&((df_u32_vec*)df_array_at(&never_offer, i))->values);
+	}
+	df_array_free(&never_offer);
+	df_hash_free(&never_by_face);
+	df_array_free(&placed_here);
 
 	if (cancelled)
 	{
@@ -2548,7 +2851,7 @@ dd_status df_faces_likely_people(const df_overview* o, dd_view_u32 faces, dd_vie
 			if (other != q->face)
 			{
 				const df_face_membership* m = df_overview_find_membership(o, other);
-				if (m != NULL && m->confirmed)
+				if (m != NULL && m->confirmed && !df_face_store_apart(store, other, q->face))
 				{
 					*(uint32_t*)df_array_push(&q->beside) = m->person;
 				}

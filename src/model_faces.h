@@ -130,6 +130,7 @@ typedef struct df_faces_tuning
 	int32_t exemplars;
 	float video_same;
 	float video_nearby;
+	float same_clip; /* how alike two faces of one video, never on screen together, are for one person */
 } df_faces_tuning;
 
 const df_faces_tuning* df_faces_defaults(void);

@@ -177,8 +177,8 @@ The faces of all the key frames are then made one record, one face for each pers
   likelier than a person there for one moment.
 - A video none of whose key frames decodes, or holding no picture this build decodes, gets a record saying so.
 
-A video's record is one picture to the overview ([§7](#7-recognizing-people)), so two of its faces are never suggested
-for one person; otherwise its faces are treated as any other. A person's portraits prefer photos.
+A video's record is one picture to the overview ([§7](#7-recognizing-people)), so two of its faces on screen together are
+never suggested for one person, though two never on screen together may be ([§7.2](#72-suggestions)); otherwise its faces are treated as any other. A person's portraits prefer photos.
 
 ## 4. Finding a face
 
@@ -312,6 +312,7 @@ Three thresholds and a margin, in `df_faces_tuning` ([model_faces.h](../src/mode
 | `similar` | The `face:` resemblance search, and the least likeness at which naming a face offers a person ([§9.5](#95-naming-a-face)). It is 0.363, SFace's published operating point for one person |
 | `confident` | Above `similar`: the least a face nobody has placed must resemble a person to be offered to them ([§7.2](#72-suggestions)) |
 | `margin` | 0.05: how much more a face must resemble the person it is offered to than anyone else it could be; naming a face offers those within it of the first |
+| `same_clip` | 0.45: how much two faces of one video, never on screen together, must resemble each other for one person's - the one confirmed offered for the other ([§7.2](#72-suggestions)), or an unknown face with no lookalike in another file grouped with the other ([§9.1](#91-people)) |
 | `same_face` | 0.8, far above any two people: how much a face found again after its picture's pixels changed must resemble a marked face to take its mark ([§6.2](#62-marks)), and an unknown face one marked not a face to be listed as probably not a face ([§9.1](#91-people)) |
 
 A threshold trades missed faces against lookalikes; none separates identities. SFace's operating point holds for
@@ -319,8 +320,8 @@ adults - two different adults in one photograph rarely reach `similar` - but not
 network trained mostly on adults finds rounder and less distinct: two children in one photograph, siblings most of all,
 commonly resemble each other more than an adult resembles themself across the years, though each still resembles their
 own faces most. So Diffractor compares rather than measures: a face goes to the person it resembles most, by `margin`
-over everyone else it could be ([§7.2](#72-suggestions)), and two faces of one picture are never suggested for one
-person.
+over everyone else it could be ([§7.2](#72-suggestions)), and two faces of one picture, or on screen together
+in one video, are never suggested for one person.
 
 ## 6. The face book
 
@@ -495,6 +496,13 @@ both the runner-up and that person's negative examples by `margin` ([§5.3](#53-
 strongest clear offer goes first, and nobody confirmed or offered there gets another offer there. The user or a file can
 name two faces of one picture alike; resemblance never overrules them.
 
+A video is the exception: turning, or stepping into other light, one person is often found there as two faces. So whoever
+is confirmed or named in a video is offered first for its other clear faces that are never on screen with them - by the
+stretches each was seen in ([§3.3](#33-videos)) - where one resembles their face there by `same_clip`, or their profile by
+`confident`, and by `margin` more than anyone else's there or anywhere. The most alike goes first, and a second face
+offered must be apart from it too. A suggestion alone starts none. Naming such a face lists them as well
+([§9.5](#95-naming-a-face)).
+
 A picture's names offer a face too: where a picture has one unplaced face and its metadata names one person without
 placing them - in `Iptc4xmpExt:PersonInImage`, or a region without an area - that face is suggested for them, and a
 person known only so appears under **People** with that offer. Nothing is offered by a picture with two faces or two
@@ -580,7 +588,9 @@ shows hidden ones again, and **N** marks them not faces.
 ### 9.1 People
 
 **Unknown** lists the faces still needing a person, in review order. Clear faces that resemble one another form groups -
-each joined to the clear face most like it, where alike enough to offer - listed under **Similar faces · N** headings,
+each joined to the clear face most like it in another file, where alike enough to offer; in a
+video, a face left alone then joins the one most like it there by `same_clip`, where the two and the group it joins are
+never on screen together - listed under **Similar faces · N** headings,
 the largest first, so the people photographed most are named first, and of two groups alike in size the one whose first
 picture was taken first; clicking a heading selects its faces. Then come single clear faces under **Unique faces**,
 then, however alike, those not even clear ([§4.4](#44-quality)) under **Small, side-on

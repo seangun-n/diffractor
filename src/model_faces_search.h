@@ -131,6 +131,9 @@ const df_picture_run* df_face_store_run_of_face(const df_face_store* store, uint
 dd_status df_face_store_dismissed(const df_face_store* store, uint32_t r, df_array* out_lists);
 /* Copies run r's sparse video seen spans (df_array of df_array of df_faces_time_span) into out_lists. */
 dd_status df_face_store_seen(const df_face_store* store, uint32_t r, df_array* out_lists);
+/* Whether two faces are of one video and never on screen together, so that they may be one person found twice. Two faces
+   of a picture never are, nor two of a video whose record does not say when each was seen. */
+bool df_face_store_apart(const df_face_store* store, uint32_t a, uint32_t b);
 
 bool df_face_store_find(const df_face_store* store, dd_string path, uint32_t* out_run);
 bool df_face_store_record(const df_face_store* store, dd_string path, df_faces_record* out);

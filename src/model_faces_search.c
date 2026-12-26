@@ -566,6 +566,44 @@ dd_status df_face_store_seen(const df_face_store* store, uint32_t r, df_array* o
 	return DD_OK;
 }
 
+bool df_face_store_apart(const df_face_store* store, uint32_t a, uint32_t b)
+{
+	const uint32_t r = df_face_store_entry(store, a)->run;
+	const df_picture_run* run = df_face_store_run(store, r);
+	if (a == b || df_face_store_entry(store, b)->run != r || !run->video)
+	{
+		return false;
+	}
+	df_face_store* s = (df_face_store*)(uintptr_t)store;
+	bool apart = false;
+	uint64_t idx = 0;
+	sys_mutex_lock_shared(&s->paths_rw);
+	if (df_hash_get(&s->seen_map, (uint64_t)r + 1, &idx))
+	{
+		const df_run_seen_entry* se = (const df_run_seen_entry*)df_array_at(&s->seen, (size_t)idx);
+		const size_t ia = a - run->first;
+		const size_t ib = b - run->first;
+		if (ia < se->lists.count && ib < se->lists.count)
+		{
+			const df_array* la = (const df_array*)df_array_at(&se->lists, ia);
+			const df_array* lb = (const df_array*)df_array_at(&se->lists, ib);
+			apart = la->count > 0 && lb->count > 0;
+			for (size_t i = 0; apart && i < la->count; ++i)
+			{
+				const df_faces_time_span* sa = (const df_faces_time_span*)df_array_at(la, i);
+				for (size_t j = 0; apart && j < lb->count; ++j)
+				{
+					/* One ends halfway to the next frame read, where the other begins: touching is not together. */
+					const df_faces_time_span* sb = (const df_faces_time_span*)df_array_at(lb, j);
+					apart = sa->end <= sb->start || sb->end <= sa->start;
+				}
+			}
+		}
+	}
+	sys_mutex_unlock_shared(&s->paths_rw);
+	return apart;
+}
+
 bool df_face_store_find(const df_face_store* store, dd_string path, uint32_t* out_run)
 {
 	df_face_store* s = (df_face_store*)(uintptr_t)store;
