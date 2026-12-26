@@ -29,7 +29,7 @@ typedef struct df_tag_chip
 } df_tag_chip;
 
 /* The window's body face, which a label's text is set in: docs of pf_fonts, whose defaults the application keeps. */
-static draw_font body_font(draw_text_cache* cache, float scale)
+draw_font df_window_body_font(draw_text_cache* cache, float scale)
 {
 	draw_font_desc desc;
 	memset(&desc, 0, sizeof desc);
@@ -49,7 +49,7 @@ static draw_font body_font(draw_text_cache* cache, float scale)
 }
 
 /* The colors the window is drawn in: the application's where it names them, else the ones that follow the system. */
-static void window_theme(ui_theme* out)
+void df_window_theme(ui_theme* out)
 {
 	const ui_app_def* app = df_ui_app();
 	if (app != NULL && app->theme != NULL)
@@ -73,7 +73,7 @@ static void lay_out(df_tag_chips* self, float width, float scale)
 	self->width = width;
 	self->scale = scale;
 	draw_text_cache* cache = pf_text_cache();
-	const draw_font font = cache != NULL ? body_font(cache, scale) : 0;
+	const draw_font font = cache != NULL ? df_window_body_font(cache, scale) : 0;
 	const float line = font != 0 ? (float)df_monitor_line_height(cache, font) / scale : 16.0f;
 	const float height = line + chip_pad_y * 2.0f;
 	float x = 0.0f;
@@ -162,8 +162,8 @@ void df_tag_chips_paint(df_tag_chips* self, const ui_paint_event* p)
 	}
 
 	ui_theme theme;
-	window_theme(&theme);
-	const draw_font font = body_font(p->text, scale);
+	df_window_theme(&theme);
+	const draw_font font = df_window_body_font(p->text, scale);
 	const draw_color text = ui_color_draw(theme.text);
 	const draw_color fill = ui_color_draw(theme.button);
 	const draw_color edge = ui_color_draw(theme.border);

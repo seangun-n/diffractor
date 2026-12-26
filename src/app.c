@@ -3426,6 +3426,10 @@ void df_frame_complete_pending_events(void)
 		if (pop_invalid_flag(DF_VIEW_INVALID_COMMAND_STATE))
 		{
 			df_commands_update_state();
+			if (state.active_view == DF_VIEW_TYPE_FACES)
+			{
+				df_toolbar_sync(vs); /* its bar counts the faces selected, and has buttons for them */
+			}
 		}
 
 		if (pop_invalid_flag(DF_VIEW_INVALID_ITEM_SCAN))

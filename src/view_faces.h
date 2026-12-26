@@ -269,6 +269,12 @@ typedef struct df_face_cell
 	uint32_t aspect_h;
 	uint8_t ui_state; /* UI_ITEM_* owned by UI_TILES */
 	ld_rectf bounds;
+	/* The faces of one clip stacked by df_view_faces_set_stacked: how many there are, on the first alone, and the next of
+	   them, counted from 1; 0 for the last. Closed, all but the first are out of sight. */
+	uint32_t stack;
+	uint32_t stack_next;
+	bool in_stack; /* one of two or more */
+	bool out_of_sight;
 } df_face_cell;
 
 typedef enum df_face_heading_action
@@ -407,6 +413,14 @@ void df_view_faces_select_cells(df_view_state* s, dd_view_i32 cells);
 void df_view_faces_sync_bounds_from_snapshot(const void* snap);
 ld_rectf df_view_faces_cell_bounds(int32_t cell);
 
+/* docs/faces.md#92-faces: a person's confirmed faces from one clip as one stack, which a click opens in place. Selecting a
+   closed stack selects every face in it. cell is any face of the stack. UI thread. */
+void df_view_faces_set_stacked(df_view_state* s, bool stacked);
+void df_view_faces_open_stack(df_view_state* s, int32_t cell, bool open);
+void df_view_faces_open_all_stacks(df_view_state* s, bool open);
+bool df_view_faces_stack_is_open(int32_t cell);
+/* Under Suggested, the button at the heading confirms what is selected of it, or asks to confirm them all. */
+size_t df_view_faces_suggested_selected(df_array* out_indices);
 const df_face_heading* df_view_faces_headings(size_t* out_count);
 ld_rectf df_view_faces_heading_button_bounds(const df_face_heading_button* button);
 dd_status df_view_faces_cells_under(int32_t heading, df_array* out_indices); /* int32_t */
@@ -553,6 +567,7 @@ void df_view_faces_move_cells_to_row(df_view_state* s, dd_view_i32 cells, int32_
 void df_view_faces_move_cells_to_name(df_view_state* s, dd_view_i32 cells, dd_string name);
 void df_view_faces_place_all_under(df_view_state* s, int32_t heading);
 void df_view_faces_press_heading_button(df_view_state* s, int32_t heading, df_face_heading_action action);
+void df_view_faces_press_confirm(df_view_state* s);
 void df_view_faces_drop(df_view_state* s, df_face_pane from, dd_view_i32 items, df_face_drop_target target);
 void df_view_faces_review_suggestion(df_view_state* s, int32_t index, const df_faces_shown* target, dd_string person,
                                      df_face_suggestion_action action);

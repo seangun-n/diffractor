@@ -286,6 +286,8 @@ typedef struct df_settings_faces
 	int32_t people_order;
 	/* docs/faces.md#95-naming-a-face: naming a picture's only face goes on to the next picture. */
 	bool next_after_naming;
+	/* docs/faces.md#92-faces: a person's confirmed faces from one clip show as one stack. */
+	bool stack_by_clip;
 	/* docs/faces.md#64-the-face-database: the folder the face database is kept in, off this computer's drive; empty: in
 	   the program's own data folder. */
 	char folder[DF_PATH_CAP];

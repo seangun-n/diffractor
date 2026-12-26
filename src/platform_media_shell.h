@@ -233,6 +233,9 @@ bool df_platform_can_show_file_properties(void);
 void df_show_file_properties(struct ui_window* window, dd_view_string paths);
 /* Whether Shift is held now, for a button's press, which does not say. UI thread. */
 bool df_platform_shift_down(void);
+/* Likewise Ctrl, and either of a mouse's two main buttons. */
+bool df_platform_control_down(void);
+bool df_platform_button_down(void);
 /* Moves the dialog just opened over the main window to the window's lower right corner, margin pixels from its edges.
    The toolkit centres dialogs and has no call to move one. Nothing where no dialog of it shows. UI thread. */
 void df_platform_dialog_to_corner(uint64_t window, int32_t margin);

@@ -1869,6 +1869,136 @@ static void should_list_people_in_the_order_chosen(dd_test* t)
 	recognition_fixture_free(&f);
 }
 
+/* Purpose: the names of the files the tiles show, in the order they are in. */
+static dd_string tiles_names(dd_slice_u8 out)
+{
+	size_t count = 0;
+	const df_face_cell* cells = df_view_faces_cells(&count);
+	const ui_binding* b = &faces_page_tiles()->items.binding;
+	dd_string text = df_text_copy(out, df_string_empty());
+	for (uint32_t i = 0; i < b->order_count; ++i)
+	{
+		const df_face_cell* c = &cells[b->order[i]];
+		char part[64];
+		const dd_string name = sys_path_file_name(c->shown.path);
+		(void)snprintf(part, sizeof part, "%.*s%s ", (int)name.len, (const char*)name.p,
+		               c->stack > 1 && !df_view_faces_stack_is_open((int32_t)b->order[i]) ? "*" : "");
+		text = df_text_append(out, dd_string_cstr(part));
+	}
+	return text;
+}
+
+// docs/faces.md#92-faces: the faces of one clip are one stack in each section, selected and named as one, opened in place.
+static void should_stack_a_persons_faces_by_clip(dd_test* t)
+{
+	recognition_fixture f;
+	recognition_fixture_init(&f);
+	const uint32_t zac = df_face_book_create(&f.book, df_cs("Zac"));
+	const df_rectd at[3] = {f.left, f.right, {0.3, 0.5, 0.1, 0.1}};
+	const int32_t like[4] = {100, 0, 0, 0};
+	const int32_t suggested[4] = {80, 60, 0, 0};
+	const char* const names[3] = {"a.mp4", "b.mp4", "c.mp4"};
+	for (size_t c = 0; c < 3; ++c)
+	{
+		const size_t faces_in = c == 0 ? 3 : 1;
+		df_faces_found_face faces[3];
+		df_face_mark marks[3];
+		for (size_t i = 0; i < 3; ++i)
+		{
+			faces[i] = face_seen(at[i], c == 2 ? suggested : like, (uint32_t)i * 2000u, (uint32_t)i * 2000u + 1000u);
+			df_face_mark_init(&marks[i]);
+			marks[i].box = at[i];
+			marks[i].position = (int32_t)i;
+			marks[i].person = zac;
+		}
+		(void)recognition_add_video(&f, dd_string_cstr(names[c]), faces, faces_in);
+		if (c < 2)
+		{
+			recognition_set_marks(&f, recognition_path(dd_string_cstr(names[c])), (df_face_mark_view){marks, faces_in});
+		}
+		for (size_t i = 0; i < 3; ++i)
+		{
+			df_face_mark_free(&marks[i]);
+			if (i >= faces_in)
+			{
+				df_faces_found_face_free(&faces[i]);
+			}
+		}
+	}
+	faces_view_fixture v;
+	faces_view_fixture_init(&v, t, &f, no_regions, NULL);
+	faces_view_fixture_select_row(&v, DF_FACE_ROW_PERSON);
+	df_view_state* s = &v.fx->state;
+	uint8_t buf[256];
+	const dd_slice_u8 out = dd_slice_of(buf, sizeof buf);
+	choose_face_order(s, DF_FACE_ORDER_NAME);
+	df_expect_text_eq(t, df_cs("a.mp4 a.mp4 a.mp4 b.mp4 c.mp4 "), tiles_names(out), "every face, side by side",
+	                  __FILE__, __LINE__);
+
+	df_view_faces_set_stacked(s, true);
+	df_expect_text_eq(t, df_cs("a.mp4* b.mp4 c.mp4 "), tiles_names(out), "one stack for each clip with several",
+	                  __FILE__, __LINE__);
+	df_expect_bool_eq(t, true, df_setting()->faces.stack_by_clip, "and the choice is kept", __FILE__, __LINE__);
+
+	/* A closed stack is selected whole. */
+	uint32_t tiles_id = 0;
+	const ui_view* page = df_view_faces_ops.view();
+	for (uint32_t i = 0; i < page->count; ++i)
+	{
+		tiles_id = page->def[i].kind == UI_TILES ? page->def[i].id : tiles_id;
+	}
+	ui_items* items = &faces_page_tiles()->items;
+	df_face_cell* cells = (df_face_cell*)(uintptr_t)df_view_faces_cells(NULL);
+	const uint32_t top = items->binding.order[0];
+	cells[top].ui_state |= UI_ITEM_SELECTED;
+	items->focus = cells[top].key;
+	faces_page_event(s, UI_EV_SELECT, tiles_id, cells[top].key, 0);
+	df_array selected;
+	df_array_init(&selected, sizeof(int32_t));
+	(void)df_view_faces_selected_cells(&selected);
+	df_expect_u32_eq(t, 3, (uint32_t)selected.count, "all the faces of a stack are selected with it", __FILE__,
+	                 __LINE__);
+	df_expect_u32_eq(t, 0, (uint32_t)df_view_faces_suggested_selected(NULL), "none of them a suggestion", __FILE__,
+	                 __LINE__);
+
+	df_view_faces_open_stack(s, (int32_t)top, true);
+	df_expect_text_eq(t, df_cs("a.mp4 a.mp4 a.mp4 b.mp4 c.mp4 "), tiles_names(out), "one opens where it is", __FILE__,
+	                  __LINE__);
+	df_array_clear(&selected);
+	(void)df_view_faces_selected_cells(&selected);
+	df_expect_u32_eq(t, 1, (uint32_t)selected.count, "with the face clicked selected", __FILE__, __LINE__);
+	df_view_faces_open_stack(s, (int32_t)top, false);
+	df_view_faces_open_all_stacks(s, true);
+	df_expect_text_eq(t, df_cs("a.mp4 a.mp4 a.mp4 b.mp4 c.mp4 "), tiles_names(out), "Open all opens them all", __FILE__,
+	                  __LINE__);
+	df_view_faces_open_all_stacks(s, false);
+	choose_face_order(s, DF_FACE_ORDER_MATCH);
+	df_expect_u32_eq(t, 3, items->binding.order_count, "stacked in the other orders too", __FILE__, __LINE__);
+
+	/* With suggestions selected, the button beside their heading confirms those, without asking. */
+	int32_t pick[2];
+	size_t picked = 0;
+	size_t count = 0;
+	df_view_faces_set_stacked(s, false);
+	const df_face_cell* now = df_view_faces_cells(&count);
+	for (size_t i = 0; i < count && picked < 2; ++i)
+	{
+		if (dd_string_eq(sys_path_file_name(now[i].shown.path), df_cs("c.mp4")))
+		{
+			pick[picked++] = (int32_t)i;
+		}
+	}
+	df_view_faces_select_cells(s, (dd_view_i32){pick, 1});
+	df_expect_u32_eq(t, 1, (uint32_t)df_view_faces_suggested_selected(NULL), "a suggestion is selected", __FILE__,
+	                 __LINE__);
+	df_view_faces_press_confirm(s);
+	df_expect_bool_eq(t, true, df_view_faces_can_undo_placement(s), "it is confirmed at once, with Undo", __FILE__,
+	                  __LINE__);
+	df_array_free(&selected);
+	faces_view_fixture_free(&v);
+	recognition_fixture_free(&f);
+}
+
 // Clips cut from one long video are told by their names, and by the faces in them looking alike.
 static void should_order_a_persons_page_by_filename_or_likeness(dd_test* t)
 {
@@ -5367,6 +5497,7 @@ static const dd_test_case faces_2_cases[] = {
 	{"Should not offer whom a face cannot be when naming it", should_not_offer_whom_a_face_cannot_be_when_naming_it},
 	{"Should list whom to name a face most likely first", should_list_whom_to_name_a_face_most_likely_first},
 	{"Should list people in the order chosen", should_list_people_in_the_order_chosen},
+	{"Should stack a person's faces by clip", should_stack_a_persons_faces_by_clip},
 	{"Should order a person's page by filename or likeness", should_order_a_persons_page_by_filename_or_likeness},
 	{"Should name the only face of a picture", should_name_the_only_face_of_a_picture},
 	{"Should keep faces below half similarity in Unknown", should_keep_faces_below_half_similarity_in_unknown},

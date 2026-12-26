@@ -1566,6 +1566,12 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("{0} changed since then and stayed as is."),
 	DD_STR("Close Faces"),
 	DD_STR("Leave Faces for your clips. Esc does the same."),
+	DD_STR("Stack by clip"),
+	DD_STR("Shows the confirmed faces of one clip as a stack. Click a stack to open it."),
+	DD_STR("Open all"),
+	DD_STR("Close all"),
+	DD_STR("Close stack"),
+	DD_STR("Puts the faces of this clip back in one stack."),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3123,6 +3129,12 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("faces_undo_left_fmt"),
 	DD_STR("faces_close"),
 	DD_STR("faces_close_hint"),
+	DD_STR("faces_stack_by_clip"),
+	DD_STR("faces_stack_by_clip_hint"),
+	DD_STR("faces_open_all_stacks"),
+	DD_STR("faces_close_all_stacks"),
+	DD_STR("faces_close_stack"),
+	DD_STR("faces_close_stack_hint"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

@@ -17,6 +17,10 @@
 #include "libdesktop/ui/event.h"
 #include "libdesktop/ui/window.h"
 
+/* The window's body font and colors, for what is painted into a canvas in it. */
+draw_font df_window_body_font(draw_text_cache* cache, float scale);
+void df_window_theme(ui_theme* out);
+
 typedef struct df_tag_chips
 {
 	df_array boxes; /* df_tag_chip */

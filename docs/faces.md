@@ -630,8 +630,9 @@ ellipsis, shown whole on pointing.
 ### 9.2 Faces
 
 A person's page lists **Confirmed** then **Suggested**, each under a large title, strongest first, and starts at its top
-whenever another person is chosen; **Confirm all**, ending the Suggested heading,
-confirms every suggestion once the user agrees. A low score never revokes a name. The list beside
+whenever another person is chosen; **Confirm all (12)**, at the right of the Suggested heading,
+confirms every suggestion once the user agrees; with suggestions selected it reads **Confirm selected (3)** and
+confirms those at once, with **Undo**. A low score never revokes a name. The list beside
 **Their years** orders each of the two within itself: **Best match first**; **Sorted by filename**, clip 2 before clip
 10, so clips cut from one video and named alike sit together; or **Similar faces together**, from the best match on,
 each next face the one most like any already listed. Likeness is worked out off the UI thread, the page staying best
@@ -640,6 +641,12 @@ buttons on its picture, for that face alone: **Not this person** at the top left
 enough apart that neither is pressed for the other, **Name as someone
 else** at the bottom left ([§9.5](#95-naming-a-face)) and **Not a face** at the bottom right, each saying what it does
 when pointed at. After one is pressed, the face that comes to lie under the pointer shows its own.
+
+**Stack by clip**, beside the order, shows the faces of one file as one stack in each section, wherever the order puts
+its first: that face on top, the edges of the others showing at its top right, and how many there are in its corner. A
+click opens a stack where it is, its faces side by side in an outline; **Close stack**, on whichever of them is pointed
+at, closes it, and **Open all** or **Close all** does so for the page. Ctrl or Shift and a click select a closed stack
+instead, all its faces at once, for every command that acts on faces. The setting is kept; which stacks are open is not.
 
 A face's tile is its square picture with one line under it, close to the next. The slider in the status bar, or Ctrl and
 the wheel, sets how large the pictures are; a row shares out the width it has to spare among them.
@@ -668,9 +675,6 @@ The page holds its place through confirmations, drags and new suggestions: a vis
 and elsewhere a nearby face still in the same section stays put. Unknown and Hidden only lose faces while shown, so
 there the first heading or face still listed keeps its place, or takes that of the first that left, and the rest close
 up.
-
-Selecting one face shows its whole picture, or its video's frame, at the foot of the panel on the right, with a box
-round the face.
 
 Selecting one face shows its whole photo upright in the panel at the right, the face outlined; a video's face is shown in
 its frame. Pointing at the file name under a face shows the whole name, however little of it fits there.
