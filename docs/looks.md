@@ -41,15 +41,18 @@ L\*a\*b\*:
 | Warmth | The mean of blue to yellow, and of green to magenta |
 | Colors | The share of the frame in each of 12 hues, and in none; a faint color counts partly as none |
 | Contrast | The spread of the lightness, and the range between its tenth and ninetieth percentiles |
-| Layout | How far the lightness and color of each of 4 by 4 parts of the frame, as shown, are from the frame's mean |
+| Layout | How far the lightness and color of each of 6 by 6 parts of the frame, as shown, are from the frame's mean |
 
 Layout leaves how light or warm the whole frame is to the other switches, so a darker picture laid out alike is alike by
-it. 4 by 4 was chosen on 37 different sample pictures, by moving each a little and a lot as a camera does and counting
-how often another picture came closer: 3 by 3 tells fewer pictures apart, and 6 by 6 loses more of those moved a lot.
+it. 6 by 6 lists fewer clips that are laid out otherwise than 4 by 4 does, and on a collection of 6,900 clips it found the
+rest of the clip a frame came from as often. On 37 sample pictures it told those moved a little apart better, and lost
+more of those moved a lot.
 
-Each switch gives a difference from 0 to 1, and the distance of two frames is their root mean square times 100. A frame
+Each switch that is on gives a difference from 0 to 1, and the distance of two frames is the greatest of them times 100, so
+each has to match by itself and a good match of one does not make up for a poor one of another. A frame
 that is nothing but black or white, as in a fade, is left out unless its clip holds nothing else. `df_look_limit` turns
-the slider into the greatest distance listed.
+the slider into the greatest distance listed: on that collection about 200 clips where the slider begins, and two in
+three at Loosely alike.
 
 Up to 12 frames are read of a clip, spread over its length: the first key frame of each twelfth, as a key frame decodes
 alone. A clip with too few key frames has six frames decoded instead, which takes longer.

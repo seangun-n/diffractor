@@ -133,8 +133,8 @@ static looks_fixture* looks_open(dd_test* t, const char* name)
 	/* The start is red then blue: "later" has the red only in its third second, "alike" is the same all through. */
 	const df_test_scene start[] = {{RED, RED}, {BLUE, BLUE}};
 	const df_test_scene alike[] = {{RED, RED}, {BLUE, BLUE}};
-	const df_test_scene later[] = {{GREY, SAND}, {GREEN, SAND}, {0xb82828, 0xb82828}, {GREEN, GREY}};
-	const df_test_scene other[] = {{0xa04848, 0xa04848}, {GREEN, SAND}};
+	const df_test_scene later[] = {{GREY, SAND}, {GREEN, SAND}, {0xbc2424, 0xbc2424}, {GREEN, GREY}};
+	const df_test_scene other[] = {{0xb43030, 0xb43030}, {GREEN, SAND}};
 	(void)write_clip(t, clip_path(f, "start.avi"), start, 2);
 	(void)write_clip(t, clip_path(f, "alike.avi"), alike, 2);
 	(void)write_clip(t, clip_path(f, "later.avi"), later, 4);
@@ -259,6 +259,10 @@ static void should_compare_only_by_what_is_switched_on(dd_test* t)
 	DD_EXPECT(t, df_look_frame_distance(&dim, &bright, &colors) < 1.0f);
 	DD_EXPECT(t, df_look_frame_distance(&dim, &bright, &contrast) < 1.0f);
 	DD_EXPECT(t, df_look_frame_distance(&dim, &split, &contrast) > 25.0f);
+	/* Each switch has to match by itself: three that agree do not make up for one that is far off. */
+	const df_look_options all = df_look_options_default();
+	const float worst = df_look_frame_distance(&dim, &bright, &brightness);
+	DD_EXPECT(t, df_look_frame_distance(&dim, &bright, &all) >= worst);
 	DD_EXPECT(t, df_look_frame_distance(&warm, &cold, &warmth) > 25.0f);
 	DD_EXPECT(t, df_look_frame_distance(&warm, &cold, &colors) > 25.0f);
 	DD_EXPECT(t, df_look_frame_distance(&warm, &cold, &brightness) < 10.0f);
@@ -312,7 +316,7 @@ static void should_compare_where_the_light_sits(dd_test* t)
 	const df_look_frame split = measure(t, 0x404040, 0xc0c0c0, 0);
 	const df_look_frame mirrored = measure(t, 0xc0c0c0, 0x404040, 0);
 	const df_look_frame darker = measure(t, 0x202020, 0x989898, 0);
-	DD_EXPECT(t, df_look_frame_distance(&split, &mirrored, &layout) > 60.0f);
+	DD_EXPECT(t, df_look_frame_distance(&split, &mirrored, &layout) > 25.0f);
 	DD_EXPECT(t, df_look_frame_distance(&split, &darker, &layout) < 10.0f);
 	const df_look_options all = df_look_options_default();
 	DD_EXPECT(t, df_look_frame_distance(&split, &mirrored, &all) < 0.5f);

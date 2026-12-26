@@ -8660,9 +8660,9 @@ static void should_find_similar_looks_by_the_strips_controls(dd_test* t)
 	uint8_t root_buf[DF_PATH_CAP];
 	const dd_string root = df_test_temps_next_folder(df_cs("looks-strip"), dd_slice_of(root_buf, sizeof root_buf));
 	(void)sys_dir_create_chain(root, NULL);
-	write_test_clip(t, root, "start.avi", 0x406080, 0x406080);
-	write_test_clip(t, root, "brighter.avi", 0x90b0d0, 0x90b0d0);
-	write_test_clip(t, root, "moment.avi", 0xe0c040, 0x406080);
+	write_test_clip(t, root, "start.avi", 0x606060, 0x606060);
+	write_test_clip(t, root, "brighter.avi", 0x787878, 0x787878);
+	write_test_clip(t, root, "moment.avi", 0xe0c040, 0x606060);
 
 	df_view_state* s = &p->fx->state;
 	df_index_state* index = &p->fx->index;

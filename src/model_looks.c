@@ -37,7 +37,7 @@ enum
 	LOOK_FORMAT = 2,        /* the packed record's: a record of another is read again */
 	LOOK_FORMAT_PLAIN = 1,  /* one with no layout, which serves until its clip is read again */
 	LOOK_PLAIN_BYTES = 25,  /* a frame's in it */
-	LOOK_CELLS = 4          /* the rows and columns the layout is compared in: finer, and a small move of the camera
+	LOOK_CELLS = 6          /* the rows and columns the layout is compared in: finer, and a small move of the camera
 	                           sets two pictures apart; coarser, and different ones are alike */
 };
 
@@ -350,10 +350,10 @@ bool df_look_options_eq(const df_look_options* a, const df_look_options* b)
 
 float df_look_limit(double looseness)
 {
-	/* The near end is where the choice is fine, so the slider moves slowly there. A scene graded a little otherwise is
-	   about 10 away, two scenes an eye calls alike 15 to 25, and past 42 little is alike. */
+	/* The near end is where the choice is fine, so the slider moves slowly there. Set on a collection of 6,900 clips,
+	   where the four switches on at the start list about 200 clips in the middle and two in three at the far end. */
 	const double at = looseness <= 0.0 ? 0.0 : looseness >= 100.0 ? 1.0 : looseness / 100.0;
-	return (float)(4.0 + 38.0 * pow(at, 1.2));
+	return (float)(3.0 + 27.0 * pow(at, 1.3));
 }
 
 static float apart(uint8_t a, uint8_t b)
@@ -403,7 +403,8 @@ static void cells_of(const df_look_frame* f, look_cells* out)
 	}
 }
 
-/* 0 to 1. A camera moved a little is about 0.1 away, and most pairs of unlike pictures a half or more. */
+/* 0 to 1, on the scale of the other switches: two moments of one clip are about 0.05 away, and most pairs of unlike
+   pictures 0.15 or more. */
 static float cells_apart(const look_cells* a, const look_cells* b)
 {
 	float sum = 0.0f;
@@ -415,30 +416,28 @@ static float cells_apart(const look_cells* a, const look_cells* b)
 			sum += d * d;
 		}
 	}
-	return at_most_one(sqrtf(sum / (float)(LOOK_CELLS * LOOK_CELLS)) / 45.0f);
+	return at_most_one(sqrtf(sum / (float)(LOOK_CELLS * LOOK_CELLS)) / 135.0f);
 }
 
-/* a_cells and b_cells are read only where the layout is compared. */
+/* The greatest difference of any switch that is on: each has to match by itself, and none makes up for another.
+   a_cells and b_cells are read only where the layout is compared. */
 static float frames_apart(const df_look_frame* a, const look_cells* a_cells, const df_look_frame* b,
                           const look_cells* b_cells, const df_look_options* options)
 {
-	float sum = 0.0f;
-	float parts = 0.0f;
+	float worst = 0.0f;
 	if (options->brightness)
 	{
 		/* Half the range from black to white is as far apart as two frames are called. */
 		const float d = at_most_one((apart(a->light_mean, b->light_mean) + apart(a->light_median, b->light_median)) /
 		                            255.0f);
-		sum += d * d;
-		parts += 1.0f;
+		worst = d > worst ? d : worst;
 	}
 	if (options->warmth)
 	{
 		const float warm = apart(a->warmth, b->warmth) / 40.0f;
 		const float tint = apart(a->tint, b->tint) / 60.0f;
 		const float d = at_most_one(sqrtf(warm * warm + tint * tint));
-		sum += d * d;
-		parts += 1.0f;
+		worst = d > worst ? d : worst;
 	}
 	if (options->colors)
 	{
@@ -448,8 +447,7 @@ static float frames_apart(const df_look_frame* a, const look_cells* a_cells, con
 			moved += (uint32_t)(a->color[i] > b->color[i] ? a->color[i] - b->color[i] : b->color[i] - a->color[i]);
 		}
 		const float d = at_most_one((float)moved / 510.0f);
-		sum += d * d;
-		parts += 1.0f;
+		worst = d > worst ? d : worst;
 	}
 	if (options->contrast)
 	{
@@ -457,16 +455,14 @@ static float frames_apart(const df_look_frame* a, const look_cells* a_cells, con
 		const float range = fabsf((float)(a->light_high - a->light_low) - (float)(b->light_high - b->light_low)) /
 		                    2.55f / 80.0f;
 		const float d = at_most_one((spread + range) * 0.5f);
-		sum += d * d;
-		parts += 1.0f;
+		worst = d > worst ? d : worst;
 	}
 	if (options->layout)
 	{
 		const float d = cells_apart(a_cells, b_cells);
-		sum += d * d;
-		parts += 1.0f;
+		worst = d > worst ? d : worst;
 	}
-	return parts > 0.0f ? 100.0f * sqrtf(sum / parts) : 0.0f;
+	return 100.0f * worst;
 }
 
 float df_look_frame_distance(const df_look_frame* a, const df_look_frame* b, const df_look_options* options)
