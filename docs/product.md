@@ -67,10 +67,10 @@ in order; the menu uses their current availability, icons and check marks.
   the view; the panel beside a view and the strip under it offer none beyond their controls' own.
 
 Items remembers the preview split as a share of the available width. The sidebar remembers its width, capped
-at a third of the window, with a 64-DIP minimum. Escape during either drag restores its starting position.
-The Items sidebar, Items preview and Faces People list each use one vertical rail. Drag the top half to resize
-the pane and the bottom half to scroll it. If the contents fit, the entire rail resizes the pane. The gallery
-scrolls separately on the far right.
+at a third of the window, with a 64-DIP minimum. The Items sidebar, Items preview and Faces People list each have a
+scroll bar as long as the pane, shown where it has more than fits, and beside it a plain edge, dragged anywhere along
+its length to resize the pane; the edge has no grip, which would look like a scroll bar. The gallery scrolls separately
+on the far right.
 
 The Items and media menus open with a row of named icon buttons for the commonest commands on their target
 - Cut, Copy, Rename and Delete, and Paste in Items; Paste and New folder on the listing's menu - which are

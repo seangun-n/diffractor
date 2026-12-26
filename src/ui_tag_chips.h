@@ -20,6 +20,8 @@
 /* The window's body font and colors, for what is painted into a canvas in it. */
 draw_font df_window_body_font(draw_text_cache* cache, float scale);
 void df_window_theme(ui_theme* out);
+/* The edge between two panes, dragged anywhere along it: a line, with no grip to be taken for a scroll bar. */
+void df_paint_edge(const ui_paint_event* p);
 
 typedef struct df_tag_chips
 {

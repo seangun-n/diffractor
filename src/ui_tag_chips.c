@@ -62,6 +62,16 @@ void df_window_theme(ui_theme* out)
 	}
 }
 
+void df_paint_edge(const ui_paint_event* p)
+{
+	ui_theme theme;
+	df_window_theme(&theme);
+	draw_list_fill_rect(p->rec, p->pixels, ui_color_draw(theme.ground));
+	const int32_t middle = (p->pixels.left + p->pixels.right) / 2;
+	const ld_rect line = {middle, p->pixels.top, middle + df_max_i32(1, (int32_t)p->scale), p->pixels.bottom};
+	draw_list_fill_rect(p->rec, line, ui_color_draw(theme.divider));
+}
+
 static const df_tag_chip* chip_at(const df_tag_chips* self, size_t i)
 {
 	return (const df_tag_chip*)self->boxes.p + i;

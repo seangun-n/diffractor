@@ -39,6 +39,10 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 /* Binds the sidebar to s (stored in static state; s must outlive the window). UI thread. */
 void df_sidebar_init(struct df_view_state* s);
 
+/* How wide what it lists is, in dips, without its scroll bar: the user's, held to a third of the window as shown. */
+float df_sidebar_width(void);
+void df_sidebar_set_width(float width);
+
 /* Releases all allocations, textures, and cached data held by the sidebar. Call on shutdown or between tests. */
 void df_sidebar_reset(void);
 

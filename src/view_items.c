@@ -80,6 +80,9 @@ enum
 {
 	ID_ROOT_SWITCH = 1,
 	ID_ITEMS_SPLIT,
+	ID_ITEMS_EDGE,
+	ID_ITEMS_EDGE_BEFORE,
+	ID_ITEMS_EDGE_COVER,
 	ID_MEDIA_SCROLL,
 	ID_MEDIA_COLUMN,
 	ID_MEDIA_SWITCH,
@@ -394,6 +397,10 @@ typedef struct df_items_view_block
 	ui_view view;
 	ui_switch_state root_switch;
 	ui_split_state items_split;
+	ui_box_state edge_cover;
+	ui_canvas_state edge;
+	float edge_grab; /* where the pointer took the edge */
+	bool edge_dragged;
 	ui_scroll_state media_scroll;
 	ui_switch_state media_switch;
 	ui_viewer_state media_viewer;
@@ -669,7 +676,7 @@ typedef struct df_items_view_state
 		.state = (uint32_t)offsetof(df_items_view_block, desc_rows[n].body)                                            \
 	}
 
-static const ui_def items_def[] =
+static ui_def items_def[] =
 	{{.kind = UI_SWITCH,
       .children = 2,
       .id = ID_ROOT_SWITCH,
@@ -677,6 +684,7 @@ static const ui_def items_def[] =
       .state = offsetof(df_items_view_block, root_switch)},
 
      /* Child 0: Normal split view (media pane | items pane) */
+     {.kind = UI_DOCK, .children = 2},
      {.kind = UI_SPLIT,
       .children = 2,
       .id = ID_ITEMS_SPLIT,
@@ -689,7 +697,6 @@ static const ui_def items_def[] =
       .children = 1,
       .id = ID_MEDIA_SCROLL,
       .style = UI_SCROLL_VERTICAL,
-      .flags = UI_SCROLL_SPLIT_RAIL,
       .state = offsetof(df_items_view_block, media_scroll)},
      {.kind = UI_COLUMN, .children = 6, .pad = 8, .gap = 8, .align = UI_JUSTIFY_CENTRE},
 
@@ -1444,6 +1451,18 @@ static const ui_def items_def[] =
       .state = offsetof(df_items_view_block, footer_action_items) + offsetof(df_footer_action_item, btn),
       .buffer = offsetof(df_items_view_block, footer_action_items) + offsetof(df_footer_action_item, text),
       .capacity = sizeof(((df_footer_action_item*)0)->text)},
+
+     /* The split's own bar has a short grip that is easily taken for a scroll bar: this lies over it, and is dragged
+        anywhere along its length instead. drag_edge and place_edge_cover */
+     {.kind = UI_ROW, .children = 3, .dock = UI_OVER, .align = UI_ALIGN_STRETCH},
+     {.kind = UI_SPACER, .id = ID_ITEMS_EDGE_BEFORE},
+     {.kind = UI_COLUMN,
+      .children = 1,
+      .id = ID_ITEMS_EDGE_COVER,
+      .align = UI_ALIGN_STRETCH,
+      .state = offsetof(df_items_view_block, edge_cover)},
+     {.kind = UI_CANVAS, .id = ID_ITEMS_EDGE, .grow = 1, .state = offsetof(df_items_view_block, edge)},
+     {.kind = UI_SPACER, .grow = 1},
 
      /* Child 1: Full-client zoom viewer */
      {.kind = UI_VIEWER,
@@ -7248,6 +7267,65 @@ static bool timeline_key(ui_view* view, const ui_input* in)
 	return true;
 }
 
+static ui_def* items_def_of(uint32_t id)
+{
+	for (size_t i = 0; i < sizeof items_def / sizeof items_def[0]; ++i)
+	{
+		if (items_def[i].id == id)
+		{
+			return &items_def[i];
+		}
+	}
+	return NULL;
+}
+
+/* Keeps what covers the bar between the panes over it. Invariant: called from a tick, since it changes the layout. */
+static void place_edge_cover(void)
+{
+	const ld_rectf left = state.block.media_scroll.control.bounds;
+	ui_theme theme;
+	df_window_theme(&theme);
+	ui_def* before = items_def_of(ID_ITEMS_EDGE_BEFORE);
+	ui_def* cover = items_def_of(ID_ITEMS_EDGE_COVER);
+	const int16_t at = (int16_t)df_clamp_i32((int32_t)lroundf(left.x + left.width), 0, INT16_MAX);
+	const int16_t width = (int16_t)theme.metrics.splitter;
+	if (left.width > 0.0f && (before->width != at || cover->width != width))
+	{
+		before->width = at;
+		cover->width = width;
+		ui_update(&state.block.view, ID_ITEMS_SPLIT);
+	}
+}
+
+static uint32_t drag_edge(const ui_input* in)
+{
+	df_items_view_block* b = &state.block;
+	const float room = b->items_split.control.bounds.width - b->edge.control.bounds.width;
+	if (in->button == UI_POINTER_RIGHT)
+	{
+		return UI_DEFAULT;
+	}
+	if (in->kind == UI_IN_POINTER_DOWN && in->button == UI_POINTER_LEFT)
+	{
+		b->edge_grab = in->at.x;
+		b->edge_dragged = true;
+	}
+	else if (in->kind == UI_IN_POINTER_MOVE && b->edge_dragged && room > 0.0f)
+	{
+		const float at = b->edge.control.bounds.x + in->at.x - b->edge_grab - b->items_split.control.bounds.x;
+		b->items_split.position = df_clamp_f32(at / room, 0.05f, 0.95f);
+		ui_update(&b->view, ID_ITEMS_SPLIT);
+	}
+	else if (in->kind == UI_IN_POINTER_UP && b->edge_dragged)
+	{
+		b->edge_dragged = false;
+		b->items_split.position = b->media_scroll.control.bounds.width / fmaxf(room, 1.0f);
+		df_setting()->item_splitter_pos = (int32_t)lroundf(b->items_split.position * DF_ITEM_SPLITTER_MAX);
+		df_frame_invalidate_view(DF_VIEW_INVALID_OPTIONS_SAVE);
+	}
+	return UI_DONE;
+}
+
 static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
 {
 	(void)app;
@@ -7258,6 +7336,8 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 	{
 	case UI_EV_OPENED:
 		state.shown = true;
+		state.block.edge.wants = UI_CANVAS_POINTER | UI_CANVAS_HOVER;
+		state.block.edge.cursor = UI_CURSOR_SIZE_H;
 		state.block.items_split.position = (float)df_setting()->item_splitter_pos / (float)DF_ITEM_SPLITTER_MAX;
 		ui_update(&state.block.view, ID_ITEMS_SPLIT);
 		(void)ui_view_timer(&state.block.view, DF_TIMER_FIRST_READ, 1000);
@@ -7529,6 +7609,10 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		return UI_DEFAULT;
 
 	case UI_EV_POINTER:
+		if (e->id == ID_ITEMS_EDGE)
+		{
+			return drag_edge(&e->in.input);
+		}
 		if (e->id == ID_MEDIA_MONITOR || e->id == ID_MEDIA_C64_CONTROLS)
 		{
 			ui_canvas_state* canvas = e->id == ID_MEDIA_MONITOR ? &state.block.media_monitor
@@ -8045,6 +8129,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		return UI_DEFAULT;
 
 	case UI_EV_PAINT:
+		if (e->id == ID_ITEMS_EDGE)
+		{
+			df_paint_edge(&e->in.paint);
+			return UI_DONE;
+		}
 		if (e->id == ID_READING_NOTICE_BACKGROUND || e->id == ID_INDEXING_NOTICE_BACKGROUND)
 		{
 			paint_collection_notice(&e->in.paint);
@@ -8454,6 +8543,7 @@ void df_view_items_tick(df_view_state* s, double time_now)
 	{
 		return;
 	}
+	place_edge_cover();
 	if (time_now >= state.next_first_read_check)
 	{
 		state.next_first_read_check = time_now + 1.0;

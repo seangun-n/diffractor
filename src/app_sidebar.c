@@ -56,6 +56,7 @@
 #include "model_search.h"
 #include "render_globe.h"
 #include "ui_plasma.h"
+#include "ui_tag_chips.h"
 #include "ui_view.h"
 #include "view_faces.h"
 
@@ -82,12 +83,16 @@ enum
 	ID_SIDE_ROWS,
 	ID_SIDE_LINK_FAV_TAGS,
 	ID_SIDE_LINK_EDIT_TAGS,
-	ID_SIDE_LINK_CUSTOMISE
+	ID_SIDE_LINK_CUSTOMISE,
+	ID_SIDE_ROOT,
+	ID_SIDE_EDGE
 };
 
 enum
 {
 	DF_SIDEBAR_VIS_SIZE = 220,
+	DF_SIDEBAR_MIN_WIDTH = 64,
+	DF_SIDEBAR_EDGE = 5,
 	DF_SIDEBAR_VISUAL_MARGIN = 7,
 	DF_SIDEBAR_TEXT_ROW_H = 22,
 	DF_SIDEBAR_DRIVE_ROW_H = 32,
@@ -367,7 +372,9 @@ typedef struct df_sidebar_row
 typedef struct df_sidebar_view_block
 {
 	ui_view view;
+	ui_box_state root;
 	ui_scroll_state scroll;
+	ui_canvas_state edge;
 	ui_button_state indexing;
 	char indexing_buf[128];
 	ui_canvas_state pie;
@@ -389,9 +396,12 @@ typedef struct df_sidebar_view_block
 } df_sidebar_view_block;
 
 // clang-format off
-static const ui_def sidebar_def[] = {
-	{.kind = UI_SCROLL, .children = 1, .id = ID_SIDE_SCROLL, .style = UI_SCROLL_VERTICAL,
-	 .flags = UI_SCROLL_SPLIT_RAIL,
+static ui_def sidebar_def[] = {
+	/* As wide as df_sidebar_set_width says. Its last row, the edge, is dragged to change that: a slot's own bar would
+	   share its length with the scroll bar, and has a grip easily taken for one. */
+	{.kind = UI_ROW, .children = 2, .id = ID_SIDE_ROOT, .align = UI_ALIGN_STRETCH,
+	 .state = offsetof(df_sidebar_view_block, root)},
+	{.kind = UI_SCROLL, .children = 1, .id = ID_SIDE_SCROLL, .style = UI_SCROLL_VERTICAL, .grow = 1,
 	 .state = offsetof(df_sidebar_view_block, scroll)},
 	{.kind = UI_COLUMN, .children = 13, .pad_x = 4, .pad_y = 4, .gap = 4},
 	{.kind = UI_BUTTON, .id = ID_SIDE_INDEXING, .style = UI_BUTTON_FLAT, .flags = UI_HIDDEN | UI_PRIMARY | UI_TOOLTIP,
@@ -437,6 +447,8 @@ static const ui_def sidebar_def[] = {
 	{.kind = UI_BUTTON, .id = ID_SIDE_LINK_CUSTOMISE, .style = UI_BUTTON_LINK, .align = UI_ALIGN_CENTRE,
 	 .command = DF_CMD_OPTIONS_SIDEBAR, .label = DF_T_COMMAND_CUSTOMISE,
 	 .state = offsetof(df_sidebar_view_block, link_customise)},
+	{.kind = UI_COLUMN, .children = 1, .width = DF_SIDEBAR_EDGE, .align = UI_ALIGN_STRETCH},
+	{.kind = UI_CANVAS, .id = ID_SIDE_EDGE, .grow = 1, .state = offsetof(df_sidebar_view_block, edge)},
 };
 
 enum { ROW_TITLE = 2, ROW_BADGE = 4, ROW_ICON = 5, ROW_DRIVE_USAGE = 10 };
@@ -4179,6 +4191,71 @@ static uint32_t handle_face_row_tooltip(ui_reply* reply)
 	return UI_ANSWERED;
 }
 
+/* What the user gave it, which outlives what it lists. */
+static float sidebar_width = 260.0f;
+static float edge_grab; /* where the pointer took the edge */
+static bool edge_dragged;
+
+float df_sidebar_width(void)
+{
+	return sidebar_width;
+}
+
+/* As wide as the user made it, or a third of the window where that is less. */
+static float shown_width(void)
+{
+	const ui_window* w = state.view.view.window;
+	const ui_view* title = w != NULL ? ui_window_view(w, DF_SLOT_TITLE) : NULL;
+	const float most = title != NULL && title->bounds.width > 0.0f ? title->bounds.width / 3.0f : sidebar_width;
+	return fmaxf((float)DF_SIDEBAR_MIN_WIDTH, fminf(sidebar_width, most));
+}
+
+/* Purpose: gives the sidebar that width, beside its scroll bar and its edge. */
+static void lay_out_width(void)
+{
+	const float width = shown_width();
+	ui_theme theme;
+	df_window_theme(&theme);
+	const int16_t all = (int16_t)((int32_t)lroundf(width) + theme.metrics.scroll_bar + DF_SIDEBAR_EDGE);
+	if (sidebar_def[0].width != all)
+	{
+		sidebar_def[0].width = all;
+		if (state.view.view.window != NULL)
+		{
+			ui_window_set_slot_size(state.view.view.window, DF_SLOT_SIDEBAR, width); /* lays the window out again */
+		}
+	}
+}
+
+void df_sidebar_set_width(float width)
+{
+	sidebar_width = df_clamp_f32(width, (float)DF_SIDEBAR_MIN_WIDTH, 4000.0f);
+	lay_out_width();
+}
+
+static uint32_t drag_edge(const ui_input* in)
+{
+	if (in->kind == UI_IN_POINTER_DOWN && in->button == UI_POINTER_LEFT)
+	{
+		edge_grab = in->at.x;
+		edge_dragged = true;
+	}
+	else if (in->kind == UI_IN_POINTER_MOVE && edge_dragged)
+	{
+		const float shown = state.view.root.control.bounds.width;
+		ui_theme theme;
+		df_window_theme(&theme);
+		df_sidebar_set_width(shown + in->at.x - edge_grab - (float)theme.metrics.scroll_bar - (float)DF_SIDEBAR_EDGE);
+	}
+	else if (in->kind == UI_IN_POINTER_UP && edge_dragged)
+	{
+		edge_dragged = false;
+		sidebar_width = shown_width(); /* not the room it was dragged for and did not get */
+		df_frame_invalidate_view(DF_VIEW_INVALID_OPTIONS_SAVE);
+	}
+	return UI_DONE;
+}
+
 uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
 {
 	(void)app;
@@ -4420,6 +4497,11 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 		break;
 
 	case UI_EV_PAINT:
+		if (e->id == ID_SIDE_EDGE)
+		{
+			df_paint_edge(&e->in.paint);
+			return UI_DONE;
+		}
 		if (e->id == ID_SIDE_PIE)
 		{
 			pie_paint(&e->in.paint);
@@ -4448,6 +4530,10 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 		if (in->button == UI_POINTER_RIGHT && (in->kind == UI_IN_POINTER_DOWN || in->kind == UI_IN_POINTER_UP))
 		{
 			return UI_DEFAULT;
+		}
+		if (e->id == ID_SIDE_EDGE)
+		{
+			return drag_edge(in);
 		}
 		if (e->id == ID_SIDE_PIE)
 		{
@@ -4827,6 +4913,8 @@ void df_sidebar_init(df_view_state* s)
 	if (!state.initialized)
 	{
 		clear_state();
+		state.view.edge.wants = UI_CANVAS_POINTER | UI_CANVAS_HOVER;
+		state.view.edge.cursor = UI_CURSOR_SIZE_H;
 		state.view.pie.wants = UI_CANVAS_POINTER | UI_CANVAS_HOVER;
 		state.view.pie.height_per_width = (float)DF_PIE_ASPECT;
 		state.view.pie.height_extra = 2.0f;
@@ -5374,6 +5462,7 @@ void df_sidebar_tick(df_view_state* s)
 	{
 		return;
 	}
+	lay_out_width(); /* the window may have another size */
 	const bool is_indexing = s->item_index->indexing > 0;
 	const bool is_detecting = s->item_index->detecting > 0;
 

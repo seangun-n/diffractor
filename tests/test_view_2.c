@@ -556,6 +556,100 @@ static void should_open_the_live_sidebar_row_menu(dd_test* t)
 	df_settings_reset();
 }
 
+static void drag_across(ui_window* w, dd_arena* scratch, ld_pointf from, float by)
+{
+	ui_frame frame;
+	ui_input in = {.kind = UI_IN_POINTER_MOVE, .at = from};
+	(void)ui_window_input(w, &in);
+	in.kind = UI_IN_POINTER_DOWN;
+	in.button = UI_POINTER_LEFT;
+	in.clicks = 1;
+	(void)ui_window_input(w, &in);
+	in.kind = UI_IN_POINTER_MOVE;
+	in.at.x += by;
+	(void)ui_window_input(w, &in);
+	(void)ui_window_frame(w, scratch, &frame);
+	in.kind = UI_IN_POINTER_UP;
+	(void)ui_window_input(w, &in);
+	(void)ui_window_frame(w, scratch, &frame);
+}
+
+static bool shares_its_scroll_bar(const ui_view* view)
+{
+	bool shares = false;
+	for (uint32_t i = 0; i < view->count; ++i)
+	{
+		shares |= view->def[i].kind == UI_SCROLL && (view->def[i].flags & UI_SCROLL_SPLIT_RAIL) != 0;
+	}
+	return shares;
+}
+
+/* The sidebar's scroll bar and the media pane's run their whole length, with no grip of the panes' edge above them, and
+   the edges are dragged anywhere along theirs. */
+static void should_drag_the_panes_by_edges_apart_from_their_scroll_bars(dd_test* t)
+{
+	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_INLINE);
+	test_ui_host_ctx hc;
+	ui_host host;
+	if (!DD_EXPECT(t, fx != NULL && test_ui_host_create(t, &hc, &host)))
+	{
+		return;
+	}
+	df_settings_reset();
+	df_setting()->item_splitter_pos = DF_ITEM_SPLITTER_MAX / 2;
+	const ui_window_config cfg = {.host = &host, .tables = df_ui_app(), .scratch = &hc.scratch, .size = {1200, 600}};
+	const size_t wsize = ui_window_size(&cfg);
+	void* mem = dd_alloc(t->alloc, wsize);
+	ui_window* w = NULL;
+	if (DD_EXPECT_OK(t, ui_window_init(dd_slice_of(mem, wsize), &cfg, &w)))
+	{
+		const ui_slot slots[] = {{.slot = DF_SLOT_SIDEBAR, .dock = UI_LEFT}, {.slot = DF_SLOT_CLIENT, .dock = UI_FILL}};
+		ui_window_set_slots(w, (ui_slot_list){slots, 2});
+		df_sidebar_init(&fx->state);
+		df_sidebar_set_width(200.0f);
+		DD_EXPECT_OK(t, ui_window_set_view(w, DF_SLOT_SIDEBAR, df_sidebar_view(), df_sidebar_fn, &fx->state));
+		ui_view* items = df_view_items_ops.view();
+		DD_EXPECT_OK(t, ui_window_set_view(w, DF_SLOT_CLIENT, items, df_view_items_ops.fn, &fx->state));
+		ui_frame frame;
+		(void)ui_window_frame(w, &hc.scratch, &frame);
+		DD_EXPECT(t, !shares_its_scroll_bar(df_sidebar_view()) && !shares_its_scroll_bar(items));
+
+		const float before = df_sidebar_view()->bounds.width;
+		drag_across(w, &hc.scratch, (ld_pointf){before - 2.0f, 40.0f}, 60.0f);
+		df_expect_near(t, 260.0, (double)df_sidebar_width(), 1.0, "the sidebar is as wide as its edge was dragged",
+		               __FILE__, __LINE__);
+		df_expect_near(t, (double)before + 60.0, (double)items->bounds.x, 1.0, "and what is beside it gives way",
+		               __FILE__, __LINE__);
+
+		fx->state.view_mode = DF_VIEW_TYPE_ITEMS;
+		df_view_items_tick(&fx->state, 0.0);
+		(void)ui_window_frame(w, &hc.scratch, &frame);
+		const ui_split_state* split = NULL;
+		for (uint32_t i = 0; split == NULL && i < items->count; ++i)
+		{
+			split = items->def[i].kind == UI_SPLIT
+			            ? (const ui_split_state*)(const void*)((const uint8_t*)items + items->def[i].state)
+			            : NULL;
+		}
+		if (DD_EXPECT(t, split != NULL))
+		{
+			const float room = items->bounds.width;
+			drag_across(w, &hc.scratch, (ld_pointf){items->bounds.x + room * 0.5f, 560.0f}, 100.0f);
+			df_expect_near(t, 0.5 + 100.0 / (double)room, (double)split->position, 0.01,
+			               "the panes are dragged by the edge between them", __FILE__, __LINE__);
+			df_expect_near(t, (double)split->position,
+			               (double)df_setting()->item_splitter_pos / (double)DF_ITEM_SPLITTER_MAX, 0.01, "and stay so",
+			               __FILE__, __LINE__);
+		}
+		ui_window_close(w);
+		df_sidebar_reset();
+	}
+	dd_free(t->alloc, mem, wsize);
+	test_ui_host_destroy(t, &hc);
+	df_test_fixture_destroy(fx);
+	df_settings_reset();
+}
+
 static void should_scroll_the_sidebar_as_one_pane(dd_test* t)
 {
 	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_INLINE);
@@ -2528,6 +2622,8 @@ static void check_gallery_minimap_tip(dd_test* t, ui_window* window, test_ui_hos
 		tiles->items.scroll.offset = (ld_pointf){0};
 		ui_update(df_view_items_ops.view(), df_view_items_tiles_id_for_tests());
 	}
+	(void)ui_window_frame(window, &host->scratch, &frame);
+	df_view_items_tick(state, 0.0); /* a tick lays the edge between the panes, once */
 	(void)ui_window_frame(window, &host->scratch, &frame);
 	const ld_size none = {0};
 	const ld_size large = {144, 72};
@@ -10916,6 +11012,8 @@ static const dd_test_case view_2_cases[] = {
      should_keep_the_unsaved_decision_outside_the_scrolling_body},
 	{"Should open the live sidebar row menu", should_open_the_live_sidebar_row_menu},
 	{"Should scroll the sidebar as one pane", should_scroll_the_sidebar_as_one_pane},
+	{"Should drag the panes by edges apart from their scroll bars",
+     should_drag_the_panes_by_edges_apart_from_their_scroll_bars},
 	{"Should wrap a panel row of buttons that do not fit", should_wrap_a_panel_row_of_buttons_that_do_not_fit},
 	{"Should fit a cell text to its column with an ellipsis", should_fit_a_cell_text_to_its_column_with_an_ellipsis},
 	{"Should draw image errors without source dimensions", should_draw_image_errors_without_source_dimensions},

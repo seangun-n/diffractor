@@ -239,7 +239,7 @@ static df_app_test_fn* g_tests;
 static const ui_slot main_slots[] = {
 	{.slot = DF_SLOT_TITLE, .dock = UI_TOP},
 	{.slot = DF_SLOT_STATUS, .dock = UI_BOTTOM},
-	{.slot = DF_SLOT_SIDEBAR, .dock = UI_LEFT, .split = {.initial = 260, .min = 64, .max_divisor = 3}},
+	{.slot = DF_SLOT_SIDEBAR, .dock = UI_LEFT}, /* as wide as df_sidebar_set_width says */
 	{.slot = DF_SLOT_TOOLS, .dock = UI_RIGHT, .split = {.initial = 300, .min = 64, .max_divisor = 3}, .hidden = 1},
 	{.slot = DF_SLOT_EDIT_PANEL, .dock = UI_RIGHT, .hidden = 1},
 	{.slot = DF_SLOT_STRIP, .dock = UI_BOTTOM, .split = {.initial = 150, .min = 96, .max = 400}, .hidden = 1},
@@ -700,7 +700,7 @@ static void remember_sidebar_width(void)
 	ui_window* w = df_frame_window();
 	if (w != NULL && state.sidebar_slot_width > 0.0f)
 	{
-		const float width = ui_window_slot_size(w, DF_SLOT_SIDEBAR);
+		const float width = df_sidebar_width();
 		if (width > 0.0f && width != state.sidebar_slot_width)
 		{
 			df_setting()->sidebar.width = (int32_t)lroundf(width);
@@ -4387,7 +4387,6 @@ dd_status df_frame_start_window(bool offscreen, dd_error* error)
 		const float scale = pf_window_get(DF_WINDOW_MAIN, &info) == DD_OK ? (float)info.scale : 1.0f;
 		sidebar_width = df_sidebar_preferred_width(pf_text_cache(), scale);
 	}
-	ui_window_set_slot_size(w, DF_SLOT_SIDEBAR, (float)sidebar_width);
 	state.sidebar_slot_width = (float)sidebar_width;
 
 	df_view_state* vs = df_view_state_instance();
@@ -4401,6 +4400,7 @@ dd_status df_frame_start_window(bool offscreen, dd_error* error)
 	if (st == DD_OK)
 	{
 		df_sidebar_init(vs);
+		df_sidebar_set_width((float)sidebar_width);
 		st = ui_window_set_view(w, DF_SLOT_SIDEBAR, df_sidebar_view(), df_sidebar_fn, vs);
 	}
 	if (st == DD_OK)
