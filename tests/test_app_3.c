@@ -4256,6 +4256,85 @@ static void should_count_sidebar_rows_from_the_search_index(dd_test* t)
 	dd_free(t->alloc, storage, sizeof *storage);
 }
 
+/* Purpose: chooses what the line above the tags offers next, as Enter on it does. */
+static void press_sidebar_tag_order(df_view_state* s)
+{
+	const ui_view* view = df_sidebar_view();
+	ui_event e = {.type = UI_EV_OPEN, .via = UI_VIA_KEY, .item = df_hash_string_nocase(df_cs("s:tags"))};
+	for (uint32_t i = 0; i < view->count; ++i)
+	{
+		e.id = view->def[i].kind == UI_LIST ? view->def[i].id : e.id;
+	}
+	(void)df_sidebar_fn(s, df_sidebar_view(), &e, NULL);
+}
+
+static bool is_tag_key(dd_string key)
+{
+	return key.len > 2 && key.p[0] == 't' && key.p[1] == ':';
+}
+
+// The line above the tags orders them by name or by how many files have them, either way round, moving no other row.
+static void should_order_the_sidebars_tags(dd_test* t)
+{
+	df_test_shared_context* stc = df_test_shared_context_get(t);
+	df_alloc_use(df_alloc_process());
+	df_index_state_update_summary(&stc->test_index, 0);
+	df_index_state_update_search_index(&stc->test_index);
+	df_alloc_use(t->alloc);
+	df_settings_reset();
+	df_setting()->sidebar.show_tags = true;
+	df_av_player* player = df_make_test_player();
+	df_view_state* s = dd_alloc(t->alloc, sizeof *s);
+	df_view_state_init(s, &stc->test_index, player);
+	df_sidebar_init(s);
+	df_sidebar_populate(s);
+	(void)df_async_drain(64);
+
+	const size_t rows = df_sidebar_row_count_for_test();
+	size_t line = 0;
+	while (line < rows && !dd_string_eq(df_sidebar_row_key_for_test(line), df_cs("s:tags")))
+	{
+		++line;
+	}
+	size_t tags = 0;
+	while (line + 1 + tags < rows && is_tag_key(df_sidebar_row_key_for_test(line + 1 + tags)))
+	{
+		++tags;
+	}
+	if (DD_EXPECT(t, line < rows && tags > 2))
+	{
+		const dd_string before = line > 0 ? df_sidebar_row_key_for_test(line - 1) : df_string_empty();
+		for (int32_t order = DF_TAG_ORDER_A_TO_Z; order < DF_TAG_ORDER_COUNT; ++order)
+		{
+			df_expect_i32_eq(t, order, df_setting()->sidebar.tag_order, "each choice in turn", __FILE__, __LINE__);
+			bool in_order = true;
+			for (size_t i = line + 2; i <= line + tags; ++i)
+			{
+				const dd_string a = df_sidebar_row_key_for_test(i - 1);
+				const dd_string b = df_sidebar_row_key_for_test(i);
+				const int32_t by_name = txt_icmp(a, b);
+				const uint64_t na = df_sidebar_row_files_for_test(i - 1);
+				const uint64_t nb = df_sidebar_row_files_for_test(i);
+				in_order &= order == DF_TAG_ORDER_A_TO_Z       ? by_name < 0
+				            : order == DF_TAG_ORDER_Z_TO_A     ? by_name > 0
+				            : order == DF_TAG_ORDER_MOST_FILES ? na > nb || (na == nb && by_name < 0)
+				                                               : na < nb || (na == nb && by_name < 0);
+			}
+			df_expect_bool_eq(t, true, in_order, "the tags are in that order", __FILE__, __LINE__);
+			df_expect_bool_eq(t, true,
+			                  dd_string_eq(df_sidebar_row_key_for_test(line), df_cs("s:tags")) &&
+			                      (line == 0 || dd_string_eq(before, df_sidebar_row_key_for_test(line - 1))),
+			                  "and nothing else moved", __FILE__, __LINE__);
+			press_sidebar_tag_order(s);
+		}
+	}
+	df_sidebar_reset();
+	df_view_state_free(s);
+	df_av_player_destroy(player);
+	dd_free(t->alloc, s, sizeof *s);
+	df_settings_reset();
+}
+
 static void collect_found_keys(void* ctx, df_array* items, bool complete)
 {
 	(void)complete;
@@ -5964,6 +6043,7 @@ static const dd_test_case cases[] = {
 	{"Should hand the last ui-owned reference back to the UI thread",
      should_hand_the_last_ui_owned_reference_back_to_the_ui_thread},
 	{"Should keep sidebar rebuild packets current", should_keep_sidebar_rebuild_packets_current},
+	{"Should order the sidebar's tags", should_order_the_sidebars_tags},
 	{"Should count sidebar rows from the search index", should_count_sidebar_rows_from_the_search_index},
 	{"Should count the sidebar once for a run of changes", should_count_the_sidebar_once_for_a_run_of_changes},
 	{"Should consume cancelled globe release", should_consume_cancelled_globe_release},

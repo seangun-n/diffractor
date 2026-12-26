@@ -153,6 +153,16 @@ enum
 
 /* ---- Nested settings structs --------------------------------------------------------------------------------- */
 
+/* How the sidebar lists the tags: each two are one another's reverse. */
+typedef enum df_tag_order
+{
+	DF_TAG_ORDER_A_TO_Z = 0,
+	DF_TAG_ORDER_Z_TO_A,
+	DF_TAG_ORDER_MOST_FILES,
+	DF_TAG_ORDER_FEWEST_FILES,
+	DF_TAG_ORDER_COUNT
+} df_tag_order;
+
 typedef struct df_settings_sidebar
 {
 	bool show_total_items;
@@ -165,6 +175,7 @@ typedef struct df_settings_sidebar
 	bool show_ratings;
 	bool show_labels;
 	bool show_favorite_tags_only;
+	int32_t tag_order; /* df_tag_order */
 	int32_t history_start_year;
 	int32_t width; /* user-set sidebar width in logical pixels; 0 = auto (preferred width) */
 } df_settings_sidebar;

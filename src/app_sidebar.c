@@ -62,6 +62,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---- Constants & IDs ----------------------------------------------------------------------------------------- */
@@ -93,6 +94,7 @@ enum
 	DF_SIDEBAR_VIS_SIZE = 220,
 	DF_SIDEBAR_MIN_WIDTH = 64,
 	DF_SIDEBAR_EDGE = 5,
+	DF_SIDEBAR_SORT_W = 72,
 	DF_SIDEBAR_VISUAL_MARGIN = 7,
 	DF_SIDEBAR_TEXT_ROW_H = 22,
 	DF_SIDEBAR_DRIVE_ROW_H = 32,
@@ -399,7 +401,7 @@ typedef struct df_sidebar_view_block
 static ui_def sidebar_def[] = {
 	/* As wide as df_sidebar_set_width says. Its last row, the edge, is dragged to change that: a slot's own bar would
 	   share its length with the scroll bar, and has a grip easily taken for one. */
-	{.kind = UI_ROW, .children = 2, .id = ID_SIDE_ROOT, .align = UI_ALIGN_STRETCH,
+	{.kind = UI_ROW, .children = 2, .id = ID_SIDE_ROOT, .align = UI_ALIGN_STRETCH, .flags = UI_POINTER,
 	 .state = offsetof(df_sidebar_view_block, root)},
 	{.kind = UI_SCROLL, .children = 1, .id = ID_SIDE_SCROLL, .style = UI_SCROLL_VERTICAL, .grow = 1,
 	 .state = offsetof(df_sidebar_view_block, scroll)},
@@ -479,11 +481,27 @@ static const ui_def sidebar_drive_def[] = {
 	{.kind = UI_LABEL, .align = UI_JUSTIFY_END, .field = ROW_BADGE},
 	{.kind = UI_PROGRESS, .height = 8, .field = ROW_DRIVE_USAGE},
 };
+/* The line above the tags: the two ways to order them, the one in use in plain text. sort_row_press tells them apart. */
+static const ui_def sidebar_by_name_def[] = {
+	{.kind = UI_ROW, .children = 2, .pad_x = 4, .gap = 4, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_LABEL, .width = DF_SIDEBAR_SORT_W, .style = UI_TEXT_STRONG, .field = ROW_TITLE},
+	{.kind = UI_LABEL, .grow = 1, .style = UI_TEXT_LINK, .field = ROW_BADGE},
+};
+static const ui_def sidebar_by_count_def[] = {
+	{.kind = UI_ROW, .children = 2, .pad_x = 4, .gap = 4, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_LABEL, .width = DF_SIDEBAR_SORT_W, .style = UI_TEXT_LINK, .field = ROW_TITLE},
+	{.kind = UI_LABEL, .grow = 1, .style = UI_TEXT_STRONG, .field = ROW_BADGE},
+};
+enum { ROW_TEMPLATE_BY_NAME = 2, ROW_TEMPLATE_BY_COUNT = 3 };
 static const ui_template sidebar_templates[] = {
 	{.def = sidebar_row_def, .count = sizeof sidebar_row_def / sizeof sidebar_row_def[0],
 	 .height = DF_SIDEBAR_TEXT_ROW_H},
 	{.def = sidebar_drive_def, .count = sizeof sidebar_drive_def / sizeof sidebar_drive_def[0],
 	 .height = DF_SIDEBAR_DRIVE_ROW_H},
+	{.def = sidebar_by_name_def, .count = sizeof sidebar_by_name_def / sizeof sidebar_by_name_def[0],
+	 .height = DF_SIDEBAR_TEXT_ROW_H},
+	{.def = sidebar_by_count_def, .count = sizeof sidebar_by_count_def / sizeof sidebar_by_count_def[0],
+	 .height = DF_SIDEBAR_TEXT_ROW_H},
 };
 // clang-format on
 
@@ -2664,8 +2682,22 @@ void df_app_logo_free_graphics_resources(df_app_logo* self)
 
 /* ---- Row Factory, Building & Counting ------------------------------------------------------------------------ */
 
+static bool is_sort_row(const df_sidebar_row* r)
+{
+	return r->template_index == ROW_TEMPLATE_BY_NAME || r->template_index == ROW_TEMPLATE_BY_COUNT;
+}
+
+static bool is_tag_row(const df_sidebar_row* r)
+{
+	return r->sum_kind == DF_SUM_TAG;
+}
+
 static void row_refresh_badge(df_sidebar_row* r)
 {
+	if (is_sort_row(r))
+	{
+		return; /* it says how the tags are ordered instead */
+	}
 	if (r->is_drive)
 	{
 		char ubuf[64];
@@ -2791,6 +2823,83 @@ static void free_rebuild_job(df_sidebar_rebuild_job* job)
 	dd_free(df_alloc(), job, sizeof *job);
 }
 
+static uint64_t tag_row_files(const df_sidebar_row* r)
+{
+	return r->summary_known ? df_file_group_histogram_total_items(&r->summary).count : 0;
+}
+
+/* Purpose: which of two tags comes first; of two in as many files, the one that is first by name. */
+static int32_t compare_tag_rows(const df_sidebar_row* a, const df_sidebar_row* b, int32_t order)
+{
+	const int32_t by_name = txt_icmp(a->title, b->title);
+	if (order == DF_TAG_ORDER_A_TO_Z || order == DF_TAG_ORDER_Z_TO_A)
+	{
+		return order == DF_TAG_ORDER_A_TO_Z ? by_name : -by_name;
+	}
+	const uint64_t na = tag_row_files(a);
+	const uint64_t nb = tag_row_files(b);
+	const int32_t by_files = na > nb ? -1 : na < nb ? 1 : 0;
+	return by_files == 0 ? by_name : order == DF_TAG_ORDER_MOST_FILES ? by_files : -by_files;
+}
+
+static int compare_tag_rows_by_name(const void* a, const void* b)
+{
+	return compare_tag_rows(a, b, DF_TAG_ORDER_A_TO_Z);
+}
+
+static int compare_tag_rows_by_name_back(const void* a, const void* b)
+{
+	return compare_tag_rows(a, b, DF_TAG_ORDER_Z_TO_A);
+}
+
+static int compare_tag_rows_most(const void* a, const void* b)
+{
+	return compare_tag_rows(a, b, DF_TAG_ORDER_MOST_FILES);
+}
+
+static int compare_tag_rows_fewest(const void* a, const void* b)
+{
+	return compare_tag_rows(a, b, DF_TAG_ORDER_FEWEST_FILES);
+}
+
+/* Purpose: puts the tags in order among the rows, which other rows come before and after, and says so on the line above
+   them. Returns whether any moved. */
+static bool order_tag_rows(df_array* rows, int32_t order)
+{
+	df_sidebar_row* const all = (df_sidebar_row*)rows->p;
+	size_t first = 0;
+	while (first < rows->count && !is_tag_row(&all[first]))
+	{
+		if (is_sort_row(&all[first]))
+		{
+			const bool by_name = order == DF_TAG_ORDER_A_TO_Z || order == DF_TAG_ORDER_Z_TO_A;
+			all[first].template_index = by_name ? ROW_TEMPLATE_BY_NAME : ROW_TEMPLATE_BY_COUNT;
+			all[first].title = df_tt(order == DF_TAG_ORDER_Z_TO_A ? DF_T_SIDEBAR_TAGS_Z_TO_A
+			                                                      : DF_T_SIDEBAR_TAGS_A_TO_Z);
+			all[first].badge = df_tt(order == DF_TAG_ORDER_FEWEST_FILES ? DF_T_SIDEBAR_TAGS_FEWEST
+			                                                            : DF_T_SIDEBAR_TAGS_MOST);
+		}
+		++first;
+	}
+	size_t count = 0;
+	bool in_order = true;
+	while (first + count < rows->count && is_tag_row(&all[first + count]))
+	{
+		in_order = in_order &&
+		           (count == 0 || compare_tag_rows(&all[first + count - 1], &all[first + count], order) <= 0);
+		++count;
+	}
+	if (!in_order)
+	{
+		static int (*const compare[DF_TAG_ORDER_COUNT])(const void*, const void*) = {compare_tag_rows_by_name,
+		                                                                             compare_tag_rows_by_name_back,
+		                                                                             compare_tag_rows_most,
+		                                                                             compare_tag_rows_fewest};
+		qsort(&all[first], count, sizeof *all, compare[df_clamp_i32(order, 0, DF_TAG_ORDER_COUNT - 1)]);
+	}
+	return !in_order;
+}
+
 static void sidebar_compose_chrome(void)
 {
 	const df_settings* st = df_setting();
@@ -2859,6 +2968,7 @@ static void sidebar_rebuild_done_ui(void* block)
 		{
 			row_refresh_badge((df_sidebar_row*)df_array_at(&state.rows, i));
 		}
+		(void)order_tag_rows(&state.rows, df_setting()->sidebar.tag_order);
 
 		const dd_status fav_text = ui_set_text(&state.view.view, ID_SIDE_LINK_FAV_TAGS,
 		                                       df_tt(job->cfg.show_favorite_tags_only ? DF_T_COMMAND_ALL_TAGS
@@ -3271,6 +3381,15 @@ static void sidebar_rebuild_worker(void* block)
 		}
 		df_tag_set_free(&fav_set);
 		compact_text_summaries(&tags);
+		if (tags.count > 1)
+		{
+			df_sidebar_row r;
+			init_sidebar_row(&r, df_cs("s:tags"), &job->existing);
+			r.template_index = ROW_TEMPLATE_BY_NAME;
+			r.summary_known = true;
+			r.tooltip_text = df_tt(DF_T_SIDEBAR_TAGS_SORT_HINT);
+			(void)df_array_append(&job->rows, dd_view_of(&r, sizeof r));
+		}
 
 		for (size_t i = 0; i < tags.count; ++i)
 		{
@@ -3468,6 +3587,9 @@ static void counts_job_release(void* block)
 	free_counts_job((df_counts_job*)block);
 }
 
+/* The counts changed, so the tags may be out of order: they are put in order once the pointer is off them. */
+static bool tags_to_order;
+
 static void counts_done_ui(void* block)
 {
 	df_counts_job* job = (df_counts_job*)block;
@@ -3489,6 +3611,7 @@ static void counts_done_ui(void* block)
 				row_refresh_badge(row);
 			}
 		}
+		tags_to_order = true;
 		ui_changed(&state.view.view, ID_SIDE_ROWS, 0);
 		ui_tooltip_refresh(&state.view.view, ID_SIDE_ROWS);
 	}
@@ -4201,6 +4324,44 @@ float df_sidebar_width(void)
 	return sidebar_width;
 }
 
+static float pointer_on_rows = -1.0f; /* how far across the rows the pointer is; under 0: off them */
+
+static void show_tags_in_order(void)
+{
+	if (order_tag_rows(&state.rows, df_setting()->sidebar.tag_order))
+	{
+		sidebar_bind_rows();
+	}
+	ui_changed(&state.view.view, ID_SIDE_ROWS, 0);
+}
+
+/* Purpose: orders the tags as the user chose on the line above them; choosing the one in use again turns it around.
+   Invariant: a press by the keyboard, which is on neither, goes on to the next of the four. */
+static void press_sort_row(const ui_event* e)
+{
+	int32_t* order = &df_setting()->sidebar.tag_order;
+	if (e->via == UI_VIA_POINTER && pointer_on_rows >= 0.0f)
+	{
+		const int32_t chosen = pointer_on_rows < (float)DF_SIDEBAR_SORT_W + 8.0f ? DF_TAG_ORDER_A_TO_Z
+		                                                                         : DF_TAG_ORDER_MOST_FILES;
+		*order = *order == chosen ? chosen + 1 : chosen;
+		/* The keyboard stays on what is listed, so that no outline is left on this line. */
+		ui_items* items = &state.view.rows.items;
+		items->focus = 0;
+		for (size_t i = 0; i < state.rows.count && items->focus == 0; ++i)
+		{
+			const df_sidebar_row* r = (const df_sidebar_row*)df_array_at(&state.rows, i);
+			items->focus = (r->ui_state & UI_ITEM_SELECTED) != 0 ? r->key : 0;
+		}
+	}
+	else
+	{
+		*order = (*order + 1) % DF_TAG_ORDER_COUNT;
+	}
+	show_tags_in_order();
+	df_frame_invalidate_view(DF_VIEW_INVALID_OPTIONS_SAVE);
+}
+
 /* As wide as the user made it, or a third of the window where that is less. */
 static float shown_width(void)
 {
@@ -4299,6 +4460,11 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 			const df_sidebar_row* r = find_row_by_key(e->item);
 			if (r != NULL)
 			{
+				if (is_sort_row(r))
+				{
+					press_sort_row(e);
+					return UI_DONE;
+				}
 				df_view_state_open(state.vs, &r->search, (dd_view_string){NULL, 0});
 				return UI_DONE;
 			}
@@ -4306,8 +4472,11 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 		break;
 
 	case UI_EV_CONTEXT:
-		(void)ui_menu_show(view, DF_MENU_SIDEBAR, e->id, e->id == ID_SIDE_ROWS ? e->item : 0, e->in.point);
+	{
+		const df_sidebar_row* over = e->id == ID_SIDE_ROWS ? find_row_by_key(e->item) : NULL;
+		(void)ui_menu_show(view, DF_MENU_SIDEBAR, e->id, over != NULL && !is_sort_row(over) ? e->item : 0, e->in.point);
 		return UI_DONE;
+	}
 
 	case UI_Q_MENU:
 		if (e->id == DF_MENU_SIDEBAR && e->in.value == DF_DYN_MENU_SIDEBAR_ROWS)
@@ -4534,6 +4703,13 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 		if (e->id == ID_SIDE_EDGE)
 		{
 			return drag_edge(in);
+		}
+		if (e->id == 0)
+		{
+			const ld_rectf rows = state.view.rows.control.bounds;
+			pointer_on_rows = in->kind != UI_IN_POINTER_LEAVE && ld_rectf_contains(rows, in->at) ? in->at.x - rows.x
+			                                                                                     : -1.0f;
+			return UI_DEFAULT;
 		}
 		if (e->id == ID_SIDE_PIE)
 		{
@@ -5194,6 +5370,10 @@ void df_sidebar_counts_changed(df_view_state* s)
 	for (size_t i = 0; i < state.rows.count; ++i)
 	{
 		const df_sidebar_row* r = (const df_sidebar_row*)df_array_at(&state.rows, i);
+		if (is_sort_row(r))
+		{
+			continue;
+		}
 		df_row_query_item* q = (df_row_query_item*)df_array_push(&job->queries);
 		if (q != NULL)
 		{
@@ -5246,7 +5426,7 @@ void df_sidebar_update_current_search(df_view_state* s)
 	for (size_t i = 0; i < state.rows.count; ++i)
 	{
 		df_sidebar_row* r = (df_sidebar_row*)df_array_at(&state.rows, i);
-		const bool sel = df_search_eq(&r->search, &s->search);
+		const bool sel = !is_sort_row(r) && df_search_eq(&r->search, &s->search);
 		const uint8_t next = sel ? (uint8_t)(r->ui_state | UI_ITEM_SELECTED)
 		                         : (uint8_t)(r->ui_state & (uint8_t)~UI_ITEM_SELECTED);
 		if (next != r->ui_state)
@@ -5463,6 +5643,11 @@ void df_sidebar_tick(df_view_state* s)
 		return;
 	}
 	lay_out_width(); /* the window may have another size */
+	if (tags_to_order && pointer_on_rows < 0.0f)
+	{
+		tags_to_order = false;
+		show_tags_in_order();
+	}
 	const bool is_indexing = s->item_index->indexing > 0;
 	const bool is_detecting = s->item_index->detecting > 0;
 
@@ -6371,6 +6556,11 @@ dd_string df_sidebar_face_row_hint_for_test(ld_rectf bounds, ld_pointf pt, dd_sl
 size_t df_sidebar_row_count_for_test(void)
 {
 	return state.rows.count;
+}
+
+uint64_t df_sidebar_row_files_for_test(size_t i)
+{
+	return i < state.rows.count ? tag_row_files((const df_sidebar_row*)df_array_at(&state.rows, i)) : 0;
 }
 
 dd_string df_sidebar_row_key_for_test(size_t i)

@@ -185,6 +185,7 @@ static const dd_string s_show_world_map = DD_STR("show_world_map");
 static const dd_string s_show_drives = DD_STR("show_drives");
 static const dd_string s_show_favorite_searches = DD_STR("show_favorite_searches");
 static const dd_string s_show_tags = DD_STR("show_tags");
+static const dd_string s_tag_order = DD_STR("tag_order");
 static const dd_string s_show_ratings = DD_STR("show_ratings");
 static const dd_string s_show_labels = DD_STR("show_labels");
 static const dd_string s_history_years = DD_STR("history_years");
@@ -1301,6 +1302,9 @@ void df_settings_read(void)
 	sys_settings_get_bool(store, s_sidebar, s_show_drives, &s->sidebar.show_drives);
 	sys_settings_get_bool(store, s_sidebar, s_show_favorite_searches, &s->sidebar.show_favorite_searches);
 	sys_settings_get_bool(store, s_sidebar, s_show_tags, &s->sidebar.show_tags);
+	sys_settings_get_i32(store, s_sidebar, s_tag_order, &s->sidebar.tag_order);
+	s->sidebar.tag_order = s->sidebar.tag_order >= 0 && s->sidebar.tag_order < DF_TAG_ORDER_COUNT ? s->sidebar.tag_order
+	                                                                                              : DF_TAG_ORDER_A_TO_Z;
 	sys_settings_get_bool(store, s_sidebar, s_show_ratings, &s->sidebar.show_ratings);
 	sys_settings_get_bool(store, s_sidebar, s_show_labels, &s->sidebar.show_labels);
 	sys_settings_get_bool(store, s_sidebar, s_favorite_tags, &s->sidebar.show_favorite_tags_only);
@@ -1586,6 +1590,7 @@ void df_settings_write(void)
 	sys_settings_set_bool(store, s_sidebar, s_show_drives, s->sidebar.show_drives);
 	sys_settings_set_bool(store, s_sidebar, s_show_favorite_searches, s->sidebar.show_favorite_searches);
 	sys_settings_set_bool(store, s_sidebar, s_show_tags, s->sidebar.show_tags);
+	sys_settings_set_i32(store, s_sidebar, s_tag_order, s->sidebar.tag_order);
 	sys_settings_set_bool(store, s_sidebar, s_show_ratings, s->sidebar.show_ratings);
 	sys_settings_set_bool(store, s_sidebar, s_show_labels, s->sidebar.show_labels);
 	sys_settings_set_bool(store, s_sidebar, s_favorite_tags, s->sidebar.show_favorite_tags_only);

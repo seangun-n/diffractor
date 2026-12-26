@@ -471,6 +471,11 @@ holding its favorites in ten numbered places has them read in order, the unused 
 whose search is exactly `created: dec.25`, the files created on Christmas Day, takes the Christmas search above, and one
 the user changed is left as it is.
 
+The line above the tags orders them: **A to Z**, or **Most files** first, the one in use in plain text and the other as
+a link. Choosing the one in use again turns it around, to **Z to A** or **Fewest files**; tags in as many files go by
+name. The choice is kept, and holds for favorite tags too. Only tags move, and after files are tagged they are put in
+order again once the pointer is off the rows.
+
 A sidebar search row fits on one compact line, with its icon and title on the left and its total on the right.
 The total is the number of items clicking it lists. Its bubble breaks that total down by
 media type, shows how many items from the current selection match, and can include a representative

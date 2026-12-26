@@ -1572,6 +1572,11 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Close all"),
 	DD_STR("Close stack"),
 	DD_STR("Puts the faces of this clip back in one stack."),
+	DD_STR("A to Z"),
+	DD_STR("Z to A"),
+	DD_STR("Most files"),
+	DD_STR("Fewest files"),
+	DD_STR("Sorts these tags by name, or by how many files have them. Click the same one again to turn the order around."),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3135,6 +3140,11 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("faces_close_all_stacks"),
 	DD_STR("faces_close_stack"),
 	DD_STR("faces_close_stack_hint"),
+	DD_STR("sidebar_tags_a_to_z"),
+	DD_STR("sidebar_tags_z_to_a"),
+	DD_STR("sidebar_tags_most"),
+	DD_STR("sidebar_tags_fewest"),
+	DD_STR("sidebar_tags_sort_hint"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {
