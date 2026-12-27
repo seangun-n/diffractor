@@ -450,7 +450,11 @@ static ui_def sidebar_def[] = {
 	 .command = DF_CMD_OPTIONS_SIDEBAR, .label = DF_T_COMMAND_CUSTOMISE,
 	 .state = offsetof(df_sidebar_view_block, link_customise)},
 	{.kind = UI_COLUMN, .children = 1, .width = DF_SIDEBAR_EDGE, .align = UI_ALIGN_STRETCH},
-	{.kind = UI_CANVAS, .id = ID_SIDE_EDGE, .grow = 1, .state = offsetof(df_sidebar_view_block, edge)},
+	{.kind = UI_CANVAS,
+	 .id = ID_SIDE_EDGE,
+	 .grow = 1,
+	 .flags = UI_DECORATIVE,
+	 .state = offsetof(df_sidebar_view_block, edge)},
 };
 
 enum { ROW_TITLE = 2, ROW_BADGE = 4, ROW_ICON = 5, ROW_DRIVE_USAGE = 10 };

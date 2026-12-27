@@ -1492,7 +1492,7 @@ static ui_def items_def[] =
       .id = ID_ITEMS_EDGE_COVER,
       .align = UI_ALIGN_STRETCH,
       .state = offsetof(df_items_view_block, edge_cover)},
-     {.kind = UI_CANVAS, .id = ID_ITEMS_EDGE, .grow = 1, .state = offsetof(df_items_view_block, edge)},
+     {.kind = UI_CANVAS, .id = ID_ITEMS_EDGE, .grow = 1, .flags = UI_DECORATIVE, .state = offsetof(df_items_view_block, edge)},
      {.kind = UI_SPACER, .grow = 1},
 
      /* Child 1: Full-client zoom viewer */
