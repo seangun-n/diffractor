@@ -140,7 +140,8 @@ pixel edits among them, has the picture read again. A record from another model 
 hashes are compared with nothing.
 
 While a video or sound plays, its drive is left to it where that drive has to seek: no picture or video is started on
-but the one on screen, and people are compared ([§7.2](#72-suggestions)) on one thread. They are compared again only
+but the one on screen, and people are compared ([§7.2](#72-suggestions)) on one thread, for three seconds after too, as
+the next video is most often opened by then. They are compared again only
 where a face, a decision, or a picture's names or date changed, so writing a tag or a rating compares nobody.
 
 Progress counts every eligible file, so a resumed scan reports where the collection stands. The sidebar shows **Indexing

@@ -5120,9 +5120,28 @@ static void should_finish_lent_face_work_whose_helpers_have_not_run(dd_test* t)
 	df_async_set_mode(prev_mode);
 }
 
+// A video that ends is followed by the next within seconds, so the processors are left for a little after playing.
+static void should_spare_the_processors_between_two_videos(dd_test* t)
+{
+	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_DEFERRED);
+	if (!DD_EXPECT(t, fx != NULL))
+	{
+		return;
+	}
+	df_face_search* fs = fx->index.faces;
+	DD_EXPECT(t, !df_face_search_spares_processors(fs, df_now_ms()));
+	df_face_search_set_playing(fs, true);
+	DD_EXPECT(t, df_face_search_spares_processors(fs, df_now_ms() + 60000));
+	df_face_search_set_playing(fs, false);
+	DD_EXPECT(t, df_face_search_spares_processors(fs, df_now_ms() + 1000));
+	DD_EXPECT(t, !df_face_search_spares_processors(fs, df_now_ms() + 4000));
+	df_test_fixture_destroy(fx);
+}
+
 /* ---- Suite registration -------------------------------------------------------------------------------------- */
 
 static const dd_test_case faces_cases[] = {
+	{"Should spare the processors between two videos", should_spare_the_processors_between_two_videos},
 	{"Should distinguish a named face from an offer and a contradicted name",
      should_distinguish_a_named_face_from_an_offer_and_a_contradicted_name},
 	{"Should keep the picture of a face once it is cut", should_keep_the_picture_of_a_face_once_it_is_cut},

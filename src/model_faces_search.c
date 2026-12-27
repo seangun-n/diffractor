@@ -3785,11 +3785,17 @@ static void lend_faces_work(void* ctx, size_t count, df_faces_parallel_task_fn* 
 	df_shared_release(&p->shared);
 }
 
+bool df_face_search_spares_processors(const df_face_search* fs, uint64_t now_ms)
+{
+	const uint32_t stopped = sys_atomic_load_u32(&fs->played_ms);
+	return sys_atomic_load_u32(&fs->playing) != 0 || (stopped != 0 && (uint32_t)now_ms - stopped < 3000u);
+}
+
 /* As lend_faces_work while nothing plays; while something does, its processors are left alone. */
 static void lend_overview_work(void* ctx, size_t count, df_faces_parallel_task_fn* body, void* task_ctx)
 {
 	df_face_search* fs = (df_face_search*)ctx;
-	if (count > 0 && sys_atomic_load_u32(&fs->playing) != 0)
+	if (count > 0 && df_face_search_spares_processors(fs, df_now_ms()))
 	{
 		body(task_ctx, 0, count);
 		return;
@@ -3969,6 +3975,10 @@ void df_face_search_set_playing(df_face_search* fs, bool playing)
 {
 	if ((sys_atomic_exchange_u32(&fs->playing, playing ? 1u : 0u) != 0) != playing)
 	{
+		if (!playing)
+		{
+			sys_atomic_store_u32(&fs->played_ms, (uint32_t)df_now_ms() & ~1u);
+		}
 		sys_event_set(&fs->wake);
 	}
 }

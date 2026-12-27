@@ -321,6 +321,7 @@ typedef struct df_face_search
 	uint32_t overview_wanted;  /* atomic */
 	uint32_t names_changed;    /* atomic */
 	uint32_t playing;          /* atomic: a video or sound plays */
+	uint32_t played_ms;        /* atomic: when the last one stopped, on df_now_ms's clock cut to 32 bits; 0 for none */
 	uint64_t overview_made_of; /* DF_QUEUE_FACES_OVERVIEW: overview_source of the published overview */
 	uint32_t in_flight;        /* atomic */
 	int64_t bytes_in_flight;   /* guarded by rw */
@@ -396,8 +397,10 @@ dd_string df_face_search_book_path(const df_face_search* fs);
 void df_face_search_take_book_writes(df_face_search* fs, df_array* out);
 
 /* While something plays its drive and processors are left to it: videos and photos on a drive that has to seek are not
-   read for faces, but for one on screen, and people are compared on one thread. */
+   read for faces, but for one on screen, and people are compared on one thread. The next video is most often opened
+   within seconds of the last, so the processors are left for three more. */
 void df_face_search_set_playing(df_face_search* fs, bool playing);
+bool df_face_search_spares_processors(const df_face_search* fs, uint64_t now_ms);
 void df_face_search_restamp(df_face_search* fs, dd_string path, int64_t from, int64_t to,
                             dd_orientation orientation_from, dd_orientation orientation_to);
 
