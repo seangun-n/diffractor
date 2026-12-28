@@ -9512,6 +9512,31 @@ static void should_write_the_name_chosen_in_the_box(dd_test* t)
 		}
 		dlg_key(tt.dw.w, UI_KEY_ESCAPE);
 	}
+	/* A press chooses the name pressed, wherever the keyboard was: the first time from the box, then from the list. */
+	df_add_person_to_file(s, second);
+	dlg_type(tt.dw.w, "Zoe");
+	const size_t presses[] = {1, 0, 1, 0, 0};
+	for (size_t i = 0; i < sizeof presses / sizeof presses[0]; ++i)
+	{
+		press_dialog_node(t, tt.dw.w, names[presses[i]]);
+		const ui_view* const dialog = df_dialog_current();
+		dd_pack pack = {.alloc = t->alloc};
+		const ui_snapshot* snap = NULL;
+		if (DD_EXPECT(t, dialog != NULL) && DD_EXPECT_OK(t, ui_window_snapshot(tt.dw.w, &pack, &snap)))
+		{
+			const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
+			for (size_t n = 0; n < nodes.len; ++n)
+			{
+				if (nodes.p[n].view == dialog->index && nodes.p[n].role == UI_ROLE_EDIT)
+				{
+					df_expect_text_eq(t, names[presses[i]], ui_snapshot_string(snap, nodes.p[n].text),
+					                  "a press writes the name pressed", __FILE__, __LINE__);
+				}
+			}
+			dd_block_free(&snap->block, t->alloc);
+		}
+	}
+	dlg_key(tt.dw.w, UI_KEY_ESCAPE);
 	sys_atomic_store_u32(&s->item_index->faces->enabled, 0u);
 	tag_window_test_end(t, &tt);
 }

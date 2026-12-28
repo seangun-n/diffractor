@@ -160,6 +160,7 @@ typedef struct df_faces_actions_state
 	df_name_face_dialog_block nf_block;
 	bool nf_open;
 	uint32_t nf_keyboard; /* the control that has the keyboard */
+	bool nf_tabbed;       /* the keyboard went from the box to the list, and no press chose a name there */
 	df_view_state* nf_view_state;
 	const df_overview* nf_overview; /* retained */
 	df_picker_row nf_rows[DF_PICKER_MAX_ROWS];
@@ -1015,11 +1016,12 @@ static int64_t nf_marked(void)
 static void nf_take_tabbed(dd_view_u8 payload)
 {
 	(void)payload;
-	if (!state.nf_open || state.nf_keyboard != DF_NF_ID_LIST || state.nf_row_count == 0 ||
-	    (state.nf_block.list.control.live & UI_PRESSED) != 0)
+	if (!state.nf_open || state.nf_keyboard != DF_NF_ID_LIST || state.nf_row_count == 0 || !state.nf_tabbed ||
+	    df_platform_button_down())
 	{
 		return;
 	}
+	state.nf_tabbed = false;
 	int64_t at = nf_marked();
 	if (at < 0 || df_text_ieq(df_cs(state.nf_rows[at].edit_text), txt_str_trim(df_cs(state.nf_block.search_buf))))
 	{
@@ -1119,7 +1121,8 @@ static uint32_t nf_dialog_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 	{
 		const uint32_t from = state.nf_keyboard;
 		state.nf_keyboard = e->in.value != 0 ? e->id : 0;
-		if (state.nf_keyboard == DF_NF_ID_LIST && from == DF_NF_ID_EDIT)
+		state.nf_tabbed = state.nf_keyboard == DF_NF_ID_LIST && from == DF_NF_ID_EDIT;
+		if (state.nf_tabbed)
 		{
 			(void)df_ui_post(nf_take_tabbed, df_bytes_empty()); /* the keyboard is still on its way there */
 		}
@@ -1139,6 +1142,7 @@ static uint32_t nf_dialog_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 		if (e->id == DF_NF_ID_LIST && e->item >= 1 && e->item <= state.nf_row_count)
 		{
 			const df_picker_row* row = &state.nf_rows[e->item - 1];
+			state.nf_tabbed = false; /* a press on a name brought the keyboard here, and has chosen */
 			state.nf_has_selected_name = true;
 			(void)df_text_copy(dd_slice_of(state.nf_selected_name, sizeof state.nf_selected_name),
 			                   df_cs(row->edit_text));
@@ -1288,6 +1292,7 @@ static void ask_face_name(df_view_state* s, const df_face_naming_spec* spec, df_
 
 	state.nf_open = true;
 	state.nf_keyboard = 0;
+	state.nf_tabbed = false;
 	state.nf_view_state = s;
 	state.nf_overview = df_face_search_current_overview(s->item_index->faces);
 	state.nf_total_count = spec->total_count;
