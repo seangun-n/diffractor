@@ -19,6 +19,7 @@
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum
@@ -709,6 +710,42 @@ uint64_t df_duplicate_memory_content(const df_duplicate_memory* self, dd_string 
 	return held->modified == modified ? held->content : 0;
 }
 
+/* The number text begins with, moving text past it; false where there is none. */
+static bool take_number(const char** text, int base, uint64_t* out)
+{
+	char* end = NULL;
+	*out = strtoull(*text, &end, base);
+	const bool found = end != *text;
+	*text = end;
+	return found;
+}
+
+/* One line of the file: "apart look look copies", or "content file modified content". */
+static void read_memory_line(df_duplicate_memory* self, const char* line)
+{
+	static const char apart[] = "apart ";
+	static const char content[] = "content ";
+	uint64_t a = 0;
+	uint64_t b = 0;
+	uint64_t n = 0;
+	if (strncmp(line, apart, sizeof apart - 1) == 0)
+	{
+		line += sizeof apart - 1;
+		if (take_number(&line, 16, &a) && take_number(&line, 16, &b) && take_number(&line, 10, &n))
+		{
+			put_apart(self, a, b, n < UINT32_MAX ? (uint32_t)n : UINT32_MAX);
+		}
+	}
+	else if (strncmp(line, content, sizeof content - 1) == 0)
+	{
+		line += sizeof content - 1;
+		if (take_number(&line, 16, &a) && take_number(&line, 10, &n) && take_number(&line, 16, &b) && a != 0)
+		{
+			put_content(self, a, (int64_t)n, b);
+		}
+	}
+}
+
 void df_duplicate_memory_load(df_duplicate_memory* self, dd_string path)
 {
 	df_array_clear(&self->apart);
@@ -734,18 +771,7 @@ void df_duplicate_memory_load(df_duplicate_memory* self, dd_string path)
 			}
 			++from;
 			line[len] = '\0';
-			uint64_t a = 0;
-			uint64_t b = 0;
-			int64_t modified = 0;
-			uint32_t copies = 0;
-			if (sscanf(line, "apart %" SCNx64 " %" SCNx64 " %" SCNu32, &a, &b, &copies) == 3)
-			{
-				put_apart(self, a, b, copies);
-			}
-			else if (sscanf(line, "content %" SCNx64 " %" SCNd64 " %" SCNx64, &a, &modified, &b) == 3 && a != 0)
-			{
-				put_content(self, a, modified, b);
-			}
+			read_memory_line(self, line);
 		}
 	}
 	df_array_free(&bytes);
