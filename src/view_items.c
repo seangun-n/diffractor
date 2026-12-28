@@ -3569,7 +3569,6 @@ static void ask_search_notice(struct df_index_state* index, const df_search* sea
 
 void df_view_items_unbind_listing(const df_view_state* s)
 {
-	df_view_media_unbind_listing(s);
 	/* Keyed on the state bound, not state.model: a model can change without a rebind, and the old one's listing must
 	   still be let go before it is cleared or freed. */
 	if (s != NULL && state.bound_model == s)

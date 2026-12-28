@@ -636,9 +636,9 @@ the last item starts again at the first, and back from the first at the last. Wi
 Options, a step from either end stays where it is, Page Up and Page Down stop at the first and last item, and Select
 previous item and Select next item are unavailable at the end they cannot pass.
 
-Beside a photo's or video's date, its panel - in Items and in Fullscreen - shows On this day with the number of years,
+Beside a photo's or video's date, its panel in Items shows On this day with the number of years,
 this one among them, that have items taken on its day and month, by the date an `original:` search reads: when taken,
-else when the file was created. In Items it is a link to that day in every year, `original:dec-24`, which grouped by
+else when the file was created. It is a link to that day in every year, `original:dec-24`, which grouped by
 date falls into years; 29 February finds only 29 February. It is there only once the years are counted and another year
 has items. Related's On this day group is a sample of the same search. Options' Leave out of On this day names folders,
 each with the folders in it, and people: its count, the link's search - as `-c:\folder\**` and `-person: "Name"` - and
@@ -677,13 +677,15 @@ sample rate, sample type and channels, rather than playing both files at once.
 In Items, the audio, SID and tracker monitors use the fitted preview space above the selection panel. Elapsed and
 total time sit on either side of the stretching scrubber. The Playback options icon opens the same playback menu.
 
-In Fullscreen, a single photo or video fits the whole client area. The description, when present, sits in a padded
-panel on the left.
-The [selection heading and viewing controls](selection-controls.md#singular-media) sit in the center, with playback
-controls for video. A single row of thumbnails in the bottom-right third keeps the current item centered.
-Drag the top rail upward for fewer, larger thumbnails, or click a thumbnail to select that item.
-The controls fade out after five seconds without pointer motion and fade back in on movement without resizing the
-media. Zoom, comparisons, and the separate Presentation window keep their own layouts.
+In Fullscreen, a single photo or video fits the whole client area, with nothing over it as it opens or as the next one
+does. Moving the pointer brings one thin bar along the bottom: Play, the elapsed and total time, a progress bar that
+takes the room left, the file's name, its tags, Playback options - for a photo, Zoom - and the way out, in the accent
+color. Tags that do not fit beside the whole name go on a line of their own above; only then is a long name shortened,
+and resting the pointer on it shows all of it. A press on the progress bar leaves the arrows stepping through the items.
+A clip opened from Faces has **Go to clip** before the way out ([faces](faces.md#9-the-faces-view)).
+The bar fades out three seconds after the pointer last moved and never resizes the media. It stays while the pointer
+rests on the name, a seek is held or a menu of its own is open; a window that only reports where the pointer is does not
+bring it back. Zoom, comparisons, and the separate Presentation window keep their own layouts.
 
 Only Items and Fullscreen show what plays, so opening any other view - Explore, which Back can return
 to, Faces, Options or a task - stops a Slideshow and pauses a video or a sound, rather than leaving them

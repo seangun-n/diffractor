@@ -57,7 +57,6 @@ extern const df_view_ops df_view_presentation_ops;
 void df_view_presentation_tick(df_view_state* state, double time_now);
 /* A view state about to be freed: the media and presentation views stop reading it. UI thread. */
 void df_view_media_forget_model(const df_view_state* s);
-void df_view_media_unbind_listing(const df_view_state* s);
 void df_view_media_video_frame_changed(const struct df_display_state* display, bool fullscreen, bool presentation);
 void df_view_media_c64_frame_changed(const df_view_state* state);
 bool df_view_presentation_close_at(df_pointd* out_at);

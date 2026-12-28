@@ -24,8 +24,7 @@ Comparison is like with like, decided from stable traits alone. Both files are p
 previews, or both are sounds; any two sounds compare.
 
 In Items the panel is headed by its form: Comparing two files, Selection summary, or one item's name - a media file's
-metadata title, else its file name without the extension, and another file's file name. A single photo or video
-uses the same heading in Fullscreen.
+metadata title, else its file name without the extension, and another file's file name.
 
 ## Singular Media
 

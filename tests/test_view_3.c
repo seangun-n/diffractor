@@ -5699,6 +5699,20 @@ static bool fullscreen_paints_partial_alpha(zoom_stage* st)
 	return false;
 }
 
+static void fullscreen_tick(zoom_stage* st, double now)
+{
+	st->hc.now_sec = now;
+	ui_window_tick(st->w, now);
+	zoom_stage_frame(st);
+}
+
+static void fullscreen_move(zoom_stage* st, ld_pointf at, double now)
+{
+	fullscreen_tick(st, now);
+	zoom_stage_send(st, (ui_input){.kind = UI_IN_POINTER_MOVE, .via = UI_VIA_POINTER, .at = at, .time = now});
+	zoom_stage_frame(st);
+}
+
 // Fullscreen: the single-item controls do not shrink the media and return on pointer motion.
 static void should_keep_single_video_fullscreen_when_controls_fade(dd_test* t)
 {
@@ -5713,7 +5727,9 @@ static void should_keep_single_video_fullscreen_when_controls_fade(dd_test* t)
 	const dd_string folder = df_test_temps_next_folder(df_cs("fullscreen-overlay"), dd_slice_of(path, sizeof path));
 	df_item_set items;
 	df_item_set_init(&items);
-	DD_EXPECT_OK(t, add_test_item_to_set(&items, folder, df_cs("clip.mp4"), NULL, 0));
+	df_item_metadata tagged = {0};
+	tagged.tags = df_intern(df_cs("beach sunset"));
+	DD_EXPECT_OK(t, add_test_item_to_set(&items, folder, df_cs("clip.mp4"), &tagged, 0));
 	DD_EXPECT_OK(t, add_test_item_to_set(&items, folder, df_cs("other.mp4"), NULL, 0));
 	for (int i = 0; i < 6; ++i)
 	{
@@ -5752,105 +5768,89 @@ static void should_keep_single_video_fullscreen_when_controls_fade(dd_test* t)
 				ops->activate(s, size);
 				zoom_stage_settle(st, ops, s);
 				const ui_snapshot_node frame = playback_node(t, st, UI_ROLE_VIDEO, (dd_string){0});
-				const ui_snapshot_node scrub = playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0});
-				const ui_snapshot_node strip = playback_node(t, st, UI_ROLE_LIST, (dd_string){0});
+				/* Nothing lies over the clip as it opens, nor where the window only says where the cursor is. */
 				DD_EXPECT(t, frame.id != 0 && frame.x == 0 && frame.y == 0 && frame.width == size.width &&
 				                 frame.height == size.height);
-				DD_EXPECT(t, scrub.id != 0 && scrub.x >= 400 && scrub.width > 220 && scrub.x + scrub.width <= 800);
-				DD_EXPECT(t, strip.id != 0 && strip.x >= 800 && strip.width >= 365 && strip.width <= 400 &&
-				                 strip.height >= 65 && strip.height <= 100 && strip.y + strip.height >= 700);
-				const ui_snapshot_node initial = playback_node(t, st, UI_ROLE_LIST_ITEM, df_cs("clip.mp4"));
-				DD_EXPECT(t, initial.key == video_key && initial.id == strip.id);
-				DD_EXPECT_NEAR(t, strip.x + 0.5 * strip.width, initial.x + 0.5 * initial.width, 1.0);
-				const ui_snapshot_node title = playback_node(t, st, UI_ROLE_HEADING, df_cs("clip"));
-				const ui_snapshot_node slideshow = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_SLIDESHOW));
-				const ui_snapshot_node leave = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FULLSCREEN));
-				DD_EXPECT(t, title.id != 0 && title.x >= 400 && title.x < 800);
-				DD_EXPECT(t,
-				          slideshow.id != 0 && leave.id != 0 && leave.x > slideshow.x && leave.x + leave.width <= 800);
-				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_MENU_BUTTON, df_tt(DF_T_COMMAND_ZOOM_PRESETS)).id);
-
-				st->hc.now_sec = 4.9;
-				ui_window_tick(st->w, st->hc.now_sec);
-				DD_EXPECT(t, playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).id != 0);
-				st->hc.now_sec = 5.1;
-				ui_window_tick(st->w, st->hc.now_sec);
-				zoom_stage_frame(st);
 				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).id);
-				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FULLSCREEN)).id);
+				fullscreen_move(st, (ld_pointf){120.0f, 100.0f}, 0.5);
+				fullscreen_move(st, (ld_pointf){121.0f, 100.0f}, 0.6);
+				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).id);
+
+				/* Moved, it brings the bar: one line along the bottom, in this order. */
+				fullscreen_move(st, (ld_pointf){140.0f, 110.0f}, 1.0);
+				const ui_snapshot_node play = playback_node(t, st, UI_ROLE_BUTTON, (dd_string){0});
+				const ui_snapshot_node scrub = playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0});
+				const ui_snapshot_node name = playback_node(t, st, UI_ROLE_TEXT, df_cs("clip"));
+				const ui_snapshot_node tag = playback_node(t, st, UI_ROLE_TEXT, df_cs("beach"));
+				const ui_snapshot_node options = playback_node(t, st, UI_ROLE_MENU_BUTTON,
+				                                               df_tt(DF_T_COMMAND_PLAYBACK_MENU));
+				const ui_snapshot_node leave = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FULLSCREEN));
+				DD_EXPECT(t, play.id != 0 && scrub.id != 0 && name.id != 0 && tag.id != 0 && options.id != 0);
+				DD_EXPECT(t, play.x < scrub.x && scrub.x + scrub.width <= name.x && name.x + name.width <= tag.x &&
+				                 tag.x + tag.width <= options.x && options.x + options.width <= leave.x);
+				DD_EXPECT(t, scrub.width > size.width / 2 && leave.x + leave.width >= size.width - 16 &&
+				                 leave.y + leave.height >= size.height - 16 && scrub.y >= size.height - 60);
+				DD_EXPECT_NEAR(t, scrub.y + 0.5 * scrub.height, tag.y + 0.5 * tag.height, 2.0);
+				/* What it no longer holds. */
+				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_LIST, (dd_string){0}).id);
+				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_SLIDESHOW)).id);
+				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_MENU_BUTTON, df_tt(DF_T_COMMAND_ZOOM_PRESETS)).id);
+				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_FULL_SCREEN_TO_CLIPS)).id);
+
+				/* It goes three seconds after the last movement, with the picture as it was. */
+				fullscreen_tick(st, 3.9);
+				DD_EXPECT(t, playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).id != 0);
+				fullscreen_tick(st, 4.1);
+				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).id);
 				const ui_snapshot_node resting = playback_node(t, st, UI_ROLE_VIDEO, (dd_string){0});
 				DD_EXPECT(t, resting.id == frame.id && resting.width == frame.width && resting.height == frame.height);
-				st->hc.now_sec = 5.16;
+				st->hc.now_sec = 4.16;
 				ui_window_tick(st->w, st->hc.now_sec);
 				DD_EXPECT(t, fullscreen_paints_partial_alpha(st));
 
-				st->hc.now_sec = 5.3;
-				ui_window_tick(st->w, st->hc.now_sec);
-				zoom_stage_send(st, (ui_input){.kind = UI_IN_POINTER_MOVE,
-				                               .via = UI_VIA_POINTER,
-				                               .at = {120.0f, 100.0f},
-				                               .time = st->hc.now_sec});
-				zoom_stage_frame(st);
-				const ui_snapshot_node revealed = playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0});
-				DD_EXPECT(t, revealed.id == scrub.id && revealed.x == scrub.x && revealed.y == scrub.y);
-				DD_EXPECT(t, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FULLSCREEN)).id != 0);
-				st->hc.now_sec = 5.36;
-				ui_window_tick(st->w, st->hc.now_sec);
-				DD_EXPECT(t, fullscreen_paints_partial_alpha(st));
+				/* The cursor on the name keeps it, so that a shortened one can be read. */
+				const ld_pointf on_name = {(float)name.x + 0.5f * (float)name.width,
+				                           (float)name.y + 0.5f * (float)name.height};
+				fullscreen_move(st, on_name, 5.0);
+				fullscreen_tick(st, 8.1);
+				fullscreen_tick(st, 11.2);
+				DD_EXPECT(t, playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).id == scrub.id);
+				fullscreen_move(st, (ld_pointf){200.0f, 100.0f}, 12.0);
+				fullscreen_tick(st, 15.1);
+				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).id);
 
-				const ld_pointf rail = {(float)strip.x + (float)strip.width / 2.0f, (float)strip.y - 2.0f};
-				st->hc.now_sec = 5.6;
-				zoom_stage_press(st, rail, st->hc.now_sec);
-				st->hc.now_sec = 5.7;
-				const ld_pointf taller = {rail.x, rail.y - 75.0f};
-				zoom_stage_send(st, (ui_input){.kind = UI_IN_POINTER_MOVE,
-				                               .via = UI_VIA_POINTER,
-				                               .at = taller,
-				                               .time = st->hc.now_sec});
-				zoom_stage_release(st, taller, st->hc.now_sec);
+				/* A press on the progress bar leaves the arrows going from clip to clip. */
+				fullscreen_move(st, (ld_pointf){250.0f, 100.0f}, 15.2);
+				const ld_pointf seek = {(float)scrub.x + 0.5f * (float)scrub.width,
+				                        (float)scrub.y + 0.5f * (float)scrub.height};
+				zoom_stage_press(st, seek, 15.3);
+				zoom_stage_release(st, seek, 15.4);
 				zoom_stage_frame(st);
-				const ui_snapshot_node grown = playback_node(t, st, UI_ROLE_LIST, (dd_string){0});
-				const ui_snapshot_node large = playback_node(t, st, UI_ROLE_LIST_ITEM, df_cs("clip.mp4"));
-				DD_EXPECT(t, grown.height >= strip.height + 50 && large.height > initial.height + 50 &&
-				                 large.width > initial.width);
-				DD_EXPECT_NEAR(t, grown.x + 0.5 * grown.width, large.x + 0.5 * large.width, 1.0);
-				DD_EXPECT(t, playback_node(t, st, UI_ROLE_VIDEO, (dd_string){0}).height == frame.height);
+				DD_EXPECT(t, (playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).state & UI_STATE_FOCUSED) == 0);
 
+				/* Opened from Faces, it has the one more button. */
+				fullscreen_tick(st, 18.5);
+				s->full_screen_from_faces = true;
+				fullscreen_move(st, (ld_pointf){300.0f, 100.0f}, 19.0);
+				const ui_snapshot_node clips = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_FULL_SCREEN_TO_CLIPS));
+				const ui_snapshot_node after = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FULLSCREEN));
+				const ui_snapshot_node before = playback_node(t, st, UI_ROLE_MENU_BUTTON,
+				                                              df_tt(DF_T_COMMAND_PLAYBACK_MENU));
+				DD_EXPECT(t, clips.id != 0 && clips.x >= before.x + before.width && clips.x + clips.width <= after.x &&
+				                 after.x == leave.x);
+
+				/* Short of room, the tags go above, the progress bar keeps its share and nothing leaves the window. */
 				ui_window_resize(st->w, (ld_size){480, 400}, 1.0f);
 				zoom_stage_settle(st, ops, s);
-				const ui_snapshot_node narrow = playback_node(t, st, UI_ROLE_LIST, (dd_string){0});
-				DD_EXPECT(t, narrow.x >= 320 && narrow.width >= 130 && narrow.x + narrow.width <= 480);
-				DD_EXPECT(t, playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).width >= 40);
-				DD_EXPECT(t, playback_node(t, st, UI_ROLE_VIDEO, (dd_string){0}).width == 480);
-
+				const ui_snapshot_node narrow = playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0});
+				const ui_snapshot_node above = playback_node(t, st, UI_ROLE_TEXT, df_cs("beach"));
+				const ui_snapshot_node last = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FULLSCREEN));
+				DD_EXPECT(t, narrow.width >= 80 && above.id != 0 && above.y + above.height <= narrow.y);
+				DD_EXPECT(t, last.x + last.width <= 480 &&
+				                 playback_node(t, st, UI_ROLE_VIDEO, (dd_string){0}).width == 480);
+				s->full_screen_from_faces = false;
 				ui_window_resize(st->w, size, 1.0f);
 				zoom_stage_settle(st, ops, s);
-				const ui_snapshot_node clip = playback_node(t, st, UI_ROLE_LIST_ITEM, df_cs("clip.mp4"));
-				const ui_snapshot_node other = playback_node(t, st, UI_ROLE_LIST_ITEM, df_cs("other.mp4"));
-				if (DD_EXPECT(t, clip.key == video_key && other.key != 0 && clip.id == strip.id &&
-				                     other.id == strip.id && other.x != clip.x && other.y == clip.y))
-				{
-					const ld_pointf at = {(float)other.x + (float)other.width * 0.5f,
-					                      (float)other.y + (float)other.height * 0.5f};
-					zoom_stage_press(st, at, 5.8);
-					zoom_stage_release(st, at, 5.9);
-					DD_EXPECT(t, s->focus_key == other.key && df_item_set_count(&s->selected) == 1);
-					df_view_state_update_selection(s);
-					if (DD_EXPECT(t, s->display != NULL && s->display->item1_key == other.key))
-					{
-						if (s->display->session == NULL)
-						{
-							s->display->session = df_make_test_session(NULL, NULL, NULL, NULL);
-						}
-						s->display->player_media_info = (df_av_media_info){.end = 120.0, .has_video = true};
-						zoom_stage_settle(st, ops, s);
-						const ui_snapshot_node current = playback_node(t, st, UI_ROLE_LIST_ITEM, df_cs("other.mp4"));
-						const ui_snapshot_node previous = playback_node(t, st, UI_ROLE_LIST_ITEM, df_cs("clip.mp4"));
-						DD_EXPECT(t, current.key == other.key && previous.key == video_key &&
-						                 previous.x < current.x && previous.y == current.y);
-						DD_EXPECT_NEAR(t, grown.x + 0.5 * grown.width, current.x + 0.5 * current.width, 1.0);
-					}
-				}
 				ops->deactivate(s);
 				zoom_stage_close(t, st);
 			}
@@ -6023,8 +6023,13 @@ static uint64_t list_zoom_photos(dd_test* t, df_test_fixture* fx)
 
 static const ui_app_def zoom_tables = {.name = DD_STR("Test")};
 
-static void expect_fullscreen_exit(dd_test* t, const zoom_stage* st, bool visible)
+static void expect_fullscreen_exit(dd_test* t, zoom_stage* st, bool visible)
 {
+	/* The bar shows once the cursor moves. */
+	static float away = 100.0f;
+	away = away > 400.0f ? 100.0f : away + 50.0f;
+	fullscreen_move(st, (ld_pointf){away, 200.0f}, st->hc.now_sec + 0.1);
+	fullscreen_move(st, (ld_pointf){away, 230.0f}, st->hc.now_sec + 0.1);
 	dd_pack pack = {.alloc = t->alloc};
 	const ui_snapshot* snapshot = NULL;
 	if (DD_EXPECT_OK(t, ui_window_snapshot(st->w, &pack, &snapshot)))

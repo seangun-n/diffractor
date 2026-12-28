@@ -686,7 +686,8 @@ Selecting one face shows its whole photo upright in the panel at the right, the 
 its frame. Pointing at the file name under a face shows the whole name, however little of it fits there.
 Double-clicking a face, or Enter, opens its picture in its folder, or its video paused at the face's frame
 ([§9.3](#93-faces-on-a-picture)) in Fullscreen, and Escape from there comes back to the same page, as far down it as it
-was. **Find similar faces** searches for one face without naming it. **Leave Faces, show in the clips**, on Fullscreen's panel, goes to Items instead, with that file selected.
+was. **Find similar faces** searches for one face without naming it. **Go to clip**, on
+Fullscreen's bar, goes to Items instead, with that file selected.
 
 ### 9.3 Faces on a picture
 
