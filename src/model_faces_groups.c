@@ -1282,16 +1282,27 @@ static float likeness_in_clip(const df_overview* o, const df_faces_tuning* t, df
 			break;
 		}
 	}
-	if (in_clip < t->same_clip && known < t->confident)
+	const float score = in_clip > known ? in_clip : known;
+	return score >= t->same_clip ? score : DF_NOT_COMPARED;
+}
+
+/* Purpose: whether someone is confirmed in this video. */
+static bool is_placed(df_placed_face_view placed, uint32_t person)
+{
+	for (size_t i = 0; i < placed.len; i++)
 	{
-		return DF_NOT_COMPARED;
+		if (placed.p[i].person == person)
+		{
+			return true;
+		}
 	}
-	return in_clip > known ? in_clip : known;
+	return false;
 }
 
 /* Purpose: offers the people confirmed in a video for its other faces: a person who turns, or steps into other light, is
-   often found twice. Only for a clear face never on screen with them, and more like them than like anyone else by the
-   usual margin. The most alike goes first, so that a second face offered is apart from it too. */
+   often found twice. Only for a face never on screen with them, small and turned ones too, and more like them than like
+   anyone else confirmed there by the usual margin; being there gives them a start of in_clip on everyone who is not.
+   The most alike goes first, so that a second face offered is apart from it too. */
 static void offer_again_in_clip(df_overview* o, const df_faces_tuning* t, df_placed_face_view placed, dd_view_u32 faces,
                                 const df_array* near_offers, const df_array* never_offer, const df_hash* never_by_face,
                                 df_array* again)
@@ -1303,7 +1314,7 @@ static void offer_again_in_clip(df_overview* o, const df_faces_tuning* t, df_pla
 		for (size_t u = 0; u < faces.len; u++)
 		{
 			const uint32_t f = faces.p[u];
-			bool done = !df_face_entry_is_clear(df_face_store_entry(o->store, f), t);
+			bool done = !df_face_store_entry(o->store, f)->has_hash;
 			for (size_t i = 0; !done && i < again->count; i++)
 			{
 				done = ((const df_placed_face*)df_array_at(again, i))->face == f;
@@ -1337,7 +1348,11 @@ static void offer_again_in_clip(df_overview* o, const df_faces_tuning* t, df_pla
 				for (size_t i = 0; i < near_offers[u].count; i++)
 				{
 					const df_offer* l = (const df_offer*)df_array_at(&near_offers[u], i);
-					rival = l->person != person && l->score > rival ? l->score : rival;
+					if (l->person != person)
+					{
+						const float s = is_placed(placed, l->person) ? l->score : l->score - t->in_clip;
+						rival = s > rival ? s : rival;
+					}
 				}
 				if (score - rival >= t->margin)
 				{

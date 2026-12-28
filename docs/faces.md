@@ -307,7 +307,7 @@ force over the whole store. One face against 300,000 reads about 38 MB of face h
 similarities faces are compared by, a search tree would prune almost nothing. The dot product sums the products exactly
 in integers and scales the sum in one order, so every build agrees to the bit.
 
-Three thresholds and a margin, in `df_faces_tuning` ([model_faces.h](../src/model_faces.h)), decide what resembles what:
+Thresholds and margins, in `df_faces_tuning` ([model_faces.h](../src/model_faces.h)), decide what resembles what:
 
 | Threshold | Decides |
 | --- | --- |
@@ -315,6 +315,7 @@ Three thresholds and a margin, in `df_faces_tuning` ([model_faces.h](../src/mode
 | `confident` | Above `similar`: the least a face nobody has placed must resemble a person to be offered to them ([§7.2](#72-suggestions)) |
 | `margin` | 0.05: how much more a face must resemble the person it is offered to than anyone else it could be; naming a face offers those within it of the first |
 | `same_clip` | 0.45: how much two faces of one video, never on screen together, must resemble each other for one person's - the one confirmed offered for the other ([§7.2](#72-suggestions)), or an unknown face with no lookalike in another file grouped with the other ([§9.1](#91-people)) |
+| `in_clip` | 0.10: the start someone confirmed in a video has, for its other faces, on everyone who is not in it ([§7.2](#72-suggestions)) |
 | `same_face` | 0.8, far above any two people: how much a face found again after its picture's pixels changed must resemble a marked face to take its mark ([§6.2](#62-marks)), and an unknown face one marked not a face to be listed as probably not a face ([§9.1](#91-people)) |
 
 A threshold trades missed faces against lookalikes; none separates identities. SFace's operating point holds for
@@ -499,9 +500,10 @@ strongest clear offer goes first, and nobody confirmed or offered there gets ano
 name two faces of one picture alike; resemblance never overrules them.
 
 A video is the exception: turning, or stepping into other light, one person is often found there as two faces. So whoever
-is confirmed or named in a video is offered first for its other clear faces that are never on screen with them - by the
-stretches each was seen in ([§3.3](#33-videos)) - where one resembles their face there by `same_clip`, or their profile by
-`confident`, and by `margin` more than anyone else's there or anywhere. The most alike goes first, and a second face
+is confirmed or named in a video is offered first for its other faces, small and turned ones too, that are never on screen
+with them - by the stretches each was seen in ([§3.3](#33-videos)) - where one resembles their face there or their profile
+by `same_clip`, and by `margin` more than anyone else confirmed there. Being there counts for them: someone who is not
+must resemble the face by `in_clip` more before they stand in the way. The most alike goes first, and a second face
 offered must be apart from it too. A suggestion alone starts none. Naming such a face lists them as well
 ([§9.5](#95-naming-a-face)).
 

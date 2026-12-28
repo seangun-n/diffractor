@@ -1161,6 +1161,44 @@ static void should_offer_someone_confirmed_in_a_video_for_their_other_faces_ther
 	recognition_fixture_free(&f);
 }
 
+// docs/faces.md#72-suggestions: being confirmed in a video counts for them there. Someone who is not in it stands in the
+// way only where the face is much more like them, and small and turned faces are offered too.
+static void should_favour_whoever_is_confirmed_in_a_video_for_its_other_faces(dd_test* t)
+{
+	recognition_fixture f;
+	recognition_fixture_init(&f);
+	const uint32_t zac = df_face_book_create(&f.book, df_cs("Zac"));
+	const uint32_t bea = df_face_book_create(&f.book, df_cs("Bea"));
+	const int32_t zac_face[4] = {100, 0, 0, 0};
+	const int32_t bea_face[4] = {0, 100, 0, 0};
+	const int32_t near_both[4] = {50, 54, 67, 0};    /* a little more like Bea, who is not in the video */
+	const int32_t nearer_bea[4] = {48, 62, 0, 62};   /* much more like her */
+	const int32_t small_face[4] = {47, 0, -62, -62}; /* like Zac alone, but small and turned */
+	df_faces_found_face faces[4] = {face_seen(f.left, zac_face, 0, 1000), face_seen(f.right, near_both, 2000, 3000),
+	                                face_seen((df_rectd){0.3, 0.5, 0.1, 0.1}, nearer_bea, 4000, 5000),
+	                                face_seen((df_rectd){0.5, 0.5, 0.1, 0.1}, small_face, 6000, 7000)};
+	faces[3].confidence = 55;
+	faces[3].frontal = 10;
+	faces[3].eye_distance = 8;
+	faces[3].flags = 0;
+	const uint32_t first = recognition_add_video(&f, df_cs("clip.mp4"), faces, 4);
+	recognition_confirm_first(&f, df_cs("clip.mp4"), zac);
+	df_faces_found_face of_bea = face_alike(f.left, bea_face);
+	(void)recognition_add(&f, df_cs("bea.jpg"), (df_faces_found_face_view){&of_bea, 1});
+	recognition_confirm_first(&f, df_cs("bea.jpg"), bea);
+
+	const df_overview* o = recognition_compare(&f);
+	const uint32_t zacs[2] = {first + 1u, first + 3u};
+	const uint32_t beas = first + 2u;
+	df_expect_bool_eq(t, true, overview_suggests(o, df_cs("Zac"), zacs, 2),
+	                  "his other faces are offered as him, though one is as like Bea and one is small", __FILE__,
+	                  __LINE__);
+	df_expect_bool_eq(t, true, overview_suggests(o, df_cs("Bea"), &beas, 1), "a face clearly more like her is hers",
+	                  __FILE__, __LINE__);
+	df_overview_release(o);
+	recognition_fixture_free(&f);
+}
+
 // docs/faces.md#91-people: an unknown face with no lookalike in another file joins the one most like it in its own video,
 // where the two are never on screen together. Faces of a photo never do, and groups are not run together.
 static void should_group_the_faces_of_one_person_in_one_video(dd_test* t)
@@ -5503,6 +5541,8 @@ static const dd_test_case faces_2_cases[] = {
 	{"Should keep faces below half similarity in Unknown", should_keep_faces_below_half_similarity_in_unknown},
 	{"Should offer someone confirmed in a video for their other faces there",
      should_offer_someone_confirmed_in_a_video_for_their_other_faces_there},
+	{"Should favour whoever is confirmed in a video for its other faces",
+     should_favour_whoever_is_confirmed_in_a_video_for_its_other_faces},
 	{"Should group the faces of one person in one video", should_group_the_faces_of_one_person_in_one_video},
 	{"Should group similar Unknown faces for selection", should_group_similar_unknown_faces_for_selection},
 	{"Should review, name and undo selected faces without naming neighbours",
