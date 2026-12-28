@@ -182,6 +182,11 @@ leaves it after temporary interactions. Leaving it restores Items without rebuil
 Entering with nothing selected temporarily selects the next item; leaving clears that selection if the
 item is still selected alone. Two comparable pictures stay in comparison; a larger selection is shown as a collage.
 
+A heading above the listing stays as it scrolls. It names the folder or search shown, small and muted, over a button in
+the accent color that says how the items are sorted; pressing it turns the sort around. An order with one direction only
+is plain text. Where all the items are in one group shown as thumbnails, it is that group's heading as well, with its
+buttons at the right, and the group has none of its own.
+
 Each gallery group has a padded title and a trailing button that switches between thumbnails and detail rows.
 Details shows the file-type icon in the thumbnail slot whenever there is no thumbnail ready to draw.
 Its column headings stay visible while scrolling through that group. Select a heading to cycle its sort between

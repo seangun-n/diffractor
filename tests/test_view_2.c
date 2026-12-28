@@ -2361,7 +2361,7 @@ static void expect_gallery_detail_order(dd_test* t, const df_view_state* state, 
 		const df_item* item = df_listing_at_order(&state->listing, i);
 		if (DD_EXPECT(t, item != NULL))
 		{
-			const uint64_t want = first_descending && i < 12 ? 12u - i : i + 1u;
+			const uint64_t want = first_descending && i < 10 ? 10u - i : i + 1u;
 			DD_EXPECT_EQ_U64(t, want * 1000u, item->size);
 		}
 	}
@@ -2377,7 +2377,7 @@ static void check_gallery_detail_headers(dd_test* t, ui_window* window, test_ui_
 	for (size_t i = 0; i < state->search_items.items.count; ++i)
 	{
 		df_item* item = df_array_at(&state->search_items.items, i);
-		item->modified = (int64_t)txt_date_from_day((txt_day){2019, i < 12 ? 6 : 5, 12, 12, 0, 0}).intervals;
+		item->modified = (int64_t)txt_date_from_day((txt_day){2019, i < 10 ? 6 : 5, 12, 12, 0, 0}).intervals;
 		item->size = (i + 1u) * 1000u;
 	}
 	df_view_state_update_item_groups(state);
@@ -2515,6 +2515,62 @@ static void check_gallery_detail_headers(dd_test* t, ui_window* window, test_ui_
 }
 
 // Step 3 - Real Details headers sort and resize only the group whose header received the input.
+/* One group: the heading above the listing is its heading too, and stays as the listing scrolls. */
+static void check_one_gallery_heading(dd_test* t, ui_window* window, test_ui_host_ctx* host, df_view_state* state,
+                                      const void* ctx)
+{
+	(void)ctx;
+	state->sort_order = DF_SORT_BY_NAME;
+	state->group_order = DF_GROUP_BY_FILE_TYPE;
+	df_view_state_update_item_groups(state);
+	DD_EXPECT_EQ_U64(t, 1, state->listing.groups.count);
+	df_view_items_ops.items_changed(state, false);
+	const ui_tiles_state* tiles = ui_state(df_view_items_ops.view(), df_view_items_tiles_id_for_tests());
+	DD_EXPECT_EQ_U64(t, 0, tiles->items.binding.section_count);
+	bool reversible = false;
+	for (int pass = 0; pass < 2; ++pass)
+	{
+		const dd_arena_mark mark = dd_arena_save(&host->scratch);
+		ui_frame frame = {0};
+		(void)ui_window_frame(window, &host->scratch, &frame);
+		dd_arena_restore(&host->scratch, mark);
+		dd_pack pack = {.alloc = t->alloc};
+		const ui_snapshot* shown = NULL;
+		if (!DD_EXPECT_OK(t, ui_window_snapshot(window, &pack, &shown)))
+		{
+			return;
+		}
+		const ui_snapshot_node* sort = sidebar_named_node(shown, UI_ROLE_LINK,
+		                                                  df_view_state_sort_text(state, &reversible));
+		if (DD_EXPECT(t, sort != NULL) && pass == 0)
+		{
+			DD_EXPECT(t, reversible && (float)sort->y + (float)sort->height <= tiles->control.bounds.y);
+			left_click(window, sort, 1);
+			DD_EXPECT(t, df_setting()->sort_names_descending);
+			const ui_event press = {.type = UI_EV_PRESS, .id = df_view_items_sort_details_id_for_tests()};
+			(void)df_view_items_ops.fn(NULL, df_view_items_ops.view(), &press, NULL);
+			df_view_items_ops.items_changed(state, false);
+			/* Detail rows have column headings, which stay under the group's own. */
+			DD_EXPECT_EQ_U64(t, 1, tiles->items.binding.section_count);
+		}
+		dd_block_free(&shown->block, t->alloc);
+	}
+	df_setting()->sort_names_descending = false;
+}
+
+static void should_head_one_group_above_the_listing(dd_test* t)
+{
+	char names[32][48];
+	dd_string paths[32];
+	for (size_t i = 0; i < sizeof paths / sizeof paths[0]; ++i)
+	{
+		(void)snprintf(names[i], sizeof names[i], "C:\\details\\item-%02u.jpg", (unsigned)i);
+		paths[i] = df_cs(names[i]);
+	}
+	with_detached_gallery(t, (dd_view_string){paths, sizeof paths / sizeof paths[0]}, false, DF_ITEM_SPLITTER_MAX / 2,
+	                      check_one_gallery_heading, NULL);
+}
+
 static void should_sort_and_resize_each_details_group_independently(dd_test* t)
 {
 	char names[32][48];
@@ -11019,6 +11075,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should show commands in the Items context menu", should_show_commands_in_the_items_context_menu},
 	{"Should show a file icon until Details can paint its thumbnail",
      should_show_a_file_icon_until_details_can_paint_its_thumbnail},
+	{"Should head one group above the listing", should_head_one_group_above_the_listing},
 	{"Should sort and resize each Details group independently",
      should_sort_and_resize_each_details_group_independently},
 	{"Should show the current date group and thumbnail on the minimap",

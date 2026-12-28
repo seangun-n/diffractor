@@ -209,7 +209,15 @@ enum
 	ID_LOOKS_CLOSE,
 	ID_SORT_ROW,
 	ID_SORT_FLIP,
-	ID_SORT_TEXT
+	ID_SORT_FLIP_GROUND,
+	ID_SORT_FLIP_TEXT,
+	ID_SORT_FLIP_ICON,
+	ID_SORT_TEXT,
+	ID_SORT_WHERE,
+	ID_SORT_WHERE_LINK,
+	ID_SORT_NEW_FOLDER,
+	ID_SORT_RECURSIVE,
+	ID_SORT_DETAILS
 };
 
 enum
@@ -540,6 +548,15 @@ typedef struct df_items_view_block
 	df_chip_item places_chip_items[DF_MAX_PLACES_CHIPS];
 	ui_button_state places_header;
 	ui_box_state sort_row;
+	ui_label_state sort_where;
+	char sort_where_buf[DF_PATH_CAP];
+	ui_button_state sort_where_link;
+	ui_canvas_state sort_flip_ground;
+	ui_label_state sort_flip_text;
+	ui_icon_state sort_flip_icon;
+	ui_button_state sort_new_folder;
+	ui_button_state sort_recursive;
+	ui_button_state sort_details;
 	ui_button_state sort_flip;
 	ui_label_state sort_text;
 	char sort_flip_buf[64];
@@ -1404,28 +1421,89 @@ static ui_def items_def[] =
       .buffer = offsetof(df_items_view_block, places_header_buf),
       .capacity = sizeof(((df_items_view_block*)0)->places_header_buf)},
 
-     /* How the listing is sorted; pressing it turns the sort around. */
+     /* Stays above the items as they scroll: where they are, and how they are sorted, which a press turns around. It is
+        the only heading where they are all in one group. update_sort_row */
      {.kind = UI_ROW,
-      .children = 2,
+      .children = 4,
       .id = ID_SORT_ROW,
-      .pad_x = 8,
-      .pad_y = 2,
-      .align = UI_ALIGN_CENTRE,
-      .flags = UI_HIDDEN,
+      .pad_x = 12,
+      .pad_y = 8,
+      .gap = 4,
+      .flags = UI_HIDDEN | UI_PANEL,
       .state = offsetof(df_items_view_block, sort_row)},
+     {.kind = UI_COLUMN, .children = 2, .gap = 6, .grow = 1},
+     {.kind = UI_DOCK, .children = 2},
+     {.kind = UI_LABEL,
+      .id = ID_SORT_WHERE,
+      .dock = UI_FILL,
+      .style = UI_TEXT_SMALL,
+      .state = offsetof(df_items_view_block, sort_where),
+      .buffer = offsetof(df_items_view_block, sort_where_buf),
+      .capacity = sizeof(((df_items_view_block*)0)->sort_where_buf)},
+     {.kind = UI_BUTTON,
+      .id = ID_SORT_WHERE_LINK,
+      .dock = UI_OVER,
+      .style = UI_BUTTON_LINK,
+      .flags = UI_BUTTON_ICON_ONLY | UI_HIDDEN,
+      .state = offsetof(df_items_view_block, sort_where_link),
+      .buffer = offsetof(df_items_view_block, sort_where_buf),
+      .capacity = sizeof(((df_items_view_block*)0)->sort_where_buf)},
+     {.kind = UI_ROW, .children = 3},
+     {.kind = UI_DOCK, .children = 3},
+     {.kind = UI_CANVAS,
+      .id = ID_SORT_FLIP_GROUND,
+      .dock = UI_OVER,
+      .flags = UI_DECORATIVE,
+      .state = offsetof(df_items_view_block, sort_flip_ground)},
+     {.kind = UI_ROW, .children = 2, .dock = UI_FILL, .pad_x = 10, .pad_y = 5, .gap = 6},
+     {.kind = UI_LABEL,
+      .id = ID_SORT_FLIP_TEXT,
+      .flags = UI_DECORATIVE,
+      .align = UI_ALIGN_CENTRE,
+      .state = offsetof(df_items_view_block, sort_flip_text),
+      .buffer = offsetof(df_items_view_block, sort_text_buf),
+      .capacity = sizeof(((df_items_view_block*)0)->sort_text_buf)},
+     {.kind = UI_ICON,
+      .id = ID_SORT_FLIP_ICON,
+      .icon = DF_ICON_SORT,
+      .flags = UI_DECORATIVE,
+      .align = UI_ALIGN_CENTRE,
+      .state = offsetof(df_items_view_block, sort_flip_icon)},
      {.kind = UI_BUTTON,
       .id = ID_SORT_FLIP,
+      .dock = UI_OVER,
       .style = UI_BUTTON_LINK,
-      .flags = UI_TOOLTIP,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
       .state = offsetof(df_items_view_block, sort_flip),
       .buffer = offsetof(df_items_view_block, sort_flip_buf),
       .capacity = sizeof(((df_items_view_block*)0)->sort_flip_buf)},
      {.kind = UI_LABEL,
       .id = ID_SORT_TEXT,
-      .style = UI_TEXT_MUTED,
       .state = offsetof(df_items_view_block, sort_text),
       .buffer = offsetof(df_items_view_block, sort_text_buf),
       .capacity = sizeof(((df_items_view_block*)0)->sort_text_buf)},
+     {.kind = UI_SPACER, .grow = 1},
+     {.kind = UI_BUTTON,
+      .id = ID_SORT_NEW_FOLDER,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .flags = UI_TOOLTIP | UI_HIDDEN,
+      .align = UI_ALIGN_CENTRE,
+      .state = offsetof(df_items_view_block, sort_new_folder)},
+     {.kind = UI_BUTTON,
+      .id = ID_SORT_RECURSIVE,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .flags = UI_TOOLTIP | UI_HIDDEN,
+      .align = UI_ALIGN_CENTRE,
+      .state = offsetof(df_items_view_block, sort_recursive)},
+     {.kind = UI_BUTTON,
+      .id = ID_SORT_DETAILS,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .flags = UI_TOOLTIP | UI_HIDDEN,
+      .align = UI_ALIGN_CENTRE,
+      .state = offsetof(df_items_view_block, sort_details)},
 
      {.kind = UI_TILES,
       .id = ID_ITEMS_TILES,
@@ -3501,6 +3579,11 @@ uint32_t df_view_items_tiles_id_for_tests(void)
 	return ID_ITEMS_TILES;
 }
 
+uint32_t df_view_items_sort_details_id_for_tests(void)
+{
+	return ID_SORT_DETAILS;
+}
+
 /* ---- Background search notice -------------------------------------------------------------------------------- */
 
 static void notice_result_release(void* block)
@@ -3965,6 +4048,22 @@ static void keep_gallery_zoom(double zoom)
 	df_frame_invalidate_view(DF_VIEW_INVALID_VIEW_LAYOUT);
 }
 
+/* Purpose: whether the listing says how it is sorted above it. Only a look puts its results in order of how alike they
+   are; another related search shows its groups. */
+static bool sort_row_shown(const df_view_state* s)
+{
+	return s->listing.order.count != 0 &&
+	       (df_view_state_effective_group_order(s) != DF_GROUP_BY_RELATED || df_search_is_look(&s->search));
+}
+
+/* Purpose: whether the heading above the listing stands for its one group's own. Detail rows keep theirs, whose column
+   headings lie under it, as does a closed group. */
+static bool one_heading(const df_view_state* s)
+{
+	const df_item_group* g = s->listing.groups.count == 1 ? df_array_at(&s->listing.groups, 0) : NULL;
+	return g != NULL && !g->collapsed && g->display != DF_ITEM_GROUP_DISPLAY_DETAIL && sort_row_shown(s);
+}
+
 static void bind_gallery_listing(df_view_state* s)
 {
 	state.block.tiles.zoom = gallery_zoom();
@@ -3979,7 +4078,7 @@ static void bind_gallery_listing(df_view_state* s)
 	                .order = (const uint32_t*)s->listing.order.p,
 	                .order_count = (uint32_t)s->listing.order.count,
 	                .sections = (const ui_section*)state.sections.p,
-	                .section_count = (uint32_t)state.sections.count,
+	                .section_count = one_heading(s) ? 0u : (uint32_t)state.sections.count,
 	                .templates = df_search_is_look(&s->search) ? look_templates : gallery_templates,
 	                .template_count = sizeof gallery_templates / sizeof gallery_templates[0],
 	                .generation = (uint32_t)s->listing.generation,
@@ -4398,18 +4497,60 @@ static bool update_footer_copies(const df_view_state* s)
 	return true;
 }
 
-static void update_sort_row(const df_view_state* s, bool shown)
+/* Purpose: where the listing is: its folder or search, and its one group's name where that says more. */
+static void sort_row_place(const df_view_state* s, dd_slice_u8 out)
+{
+	uint8_t buf[DF_PATH_CAP];
+	const dd_string where = df_search_text(&s->search, dd_slice_of(buf, sizeof buf));
+	const ui_section* sec = one_heading(s) && state.sections.count == 1 ? df_array_at(&state.sections, 0) : NULL;
+	const dd_string group = sec != NULL ? sec->title : df_string_empty();
+	const bool path = sec != NULL && df_view_state_effective_group_order(s) == DF_GROUP_BY_FOLDER && group.len != 0;
+	df_text_copy(out, path ? group : where);
+	if (!path && group.len != 0 && !df_text_ieq(group, where))
+	{
+		(void)df_text_append(out, df_cs(where.len != 0 ? "  \xC2\xB7  " : ""));
+		(void)df_text_append(out, group);
+	}
+}
+
+static void sync_sort_row_action(uint32_t id, ui_button_state* button, gallery_action action, bool shown)
+{
+	const ui_section* sec = shown && state.sections.count == 1 ? df_array_at(&state.sections, 0) : NULL;
+	const ui_section_action* a = sec != NULL && sec->actions[action].key != 0 ? &sec->actions[action] : NULL;
+	if (a != NULL)
+	{
+		button->icon = a->icon;
+		button->checked = (a->flags & UI_SECTION_ACTION_CHECKED) != 0 ? 1u : 0u;
+	}
+	ui_show(&state.block.view, id, a != NULL);
+	ui_update(&state.block.view, id);
+}
+
+static void update_sort_row(const df_view_state* s)
 {
 	df_items_view_block* const b = &state.block;
-	/* Only a look puts its results in order of how alike they are; another related search shows its groups. */
-	shown = shown && (df_view_state_effective_group_order(s) != DF_GROUP_BY_RELATED || df_search_is_look(&s->search));
+	const bool shown = sort_row_shown(s);
+	const bool one = one_heading(s);
 	bool reversible = false;
 	const dd_string text = df_view_state_sort_text(s, &reversible);
 	df_text_copy(dd_slice_of(b->sort_flip_buf, sizeof b->sort_flip_buf), text);
 	df_text_copy(dd_slice_of(b->sort_text_buf, sizeof b->sort_text_buf), text);
+	sort_row_place(s, dd_slice_of(b->sort_where_buf, sizeof b->sort_where_buf));
+	ui_theme theme;
+	df_window_theme(&theme);
+	b->sort_flip_text.color = theme.accent_text;
+	b->sort_flip_icon.color = theme.accent_text;
 	ui_show(&b->view, ID_SORT_ROW, shown);
 	ui_show(&b->view, ID_SORT_FLIP, reversible);
+	ui_show(&b->view, ID_SORT_FLIP_GROUND, reversible);
+	ui_show(&b->view, ID_SORT_FLIP_TEXT, reversible);
+	ui_show(&b->view, ID_SORT_FLIP_ICON, reversible);
 	ui_show(&b->view, ID_SORT_TEXT, !reversible);
+	const ui_section* sec = one && state.sections.count == 1 ? df_array_at(&state.sections, 0) : NULL;
+	ui_show(&b->view, ID_SORT_WHERE_LINK, sec != NULL && sec->actions[GALLERY_REFINE].key != 0);
+	sync_sort_row_action(ID_SORT_NEW_FOLDER, &b->sort_new_folder, GALLERY_NEW_FOLDER, one);
+	sync_sort_row_action(ID_SORT_RECURSIVE, &b->sort_recursive, GALLERY_RECURSIVE, one);
+	sync_sort_row_action(ID_SORT_DETAILS, &b->sort_details, GALLERY_DETAILS, one);
 	ui_update(&b->view, ID_SORT_ROW);
 }
 
@@ -4555,7 +4696,7 @@ static void update_notices_and_footer(df_view_state* s)
 		add_footer_action_cmd(DF_CMD_FILTER_ITEMS, df_cs(fbuf));
 	}
 
-	update_sort_row(s, has_items);
+	update_sort_row(s);
 
 	const df_group_by shown_order = s->group_order;
 	if (has_items && (df_is_date_group_order(shown_order) || shown_order == DF_GROUP_BY_YEAR))
@@ -7961,6 +8102,13 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 				                                                                      : DF_T_LOOKS_TOOLTIP_BEST));
 			return UI_ANSWERED;
 		}
+		if (e->id == ID_SORT_NEW_FOLDER || e->id == ID_SORT_RECURSIVE || e->id == ID_SORT_DETAILS)
+		{
+			(void)ui_reply_text(reply, e->id == ID_SORT_NEW_FOLDER  ? df_command_text(DF_CMD_TOOL_NEW_FOLDER)
+			                           : e->id == ID_SORT_RECURSIVE ? df_command_text(DF_CMD_BROWSE_RECURSIVE)
+			                                                        : df_tt(DF_T_COMMAND_TOGGLE_DETAILS));
+			return UI_ANSWERED;
+		}
 		if (e->id == ID_SORT_FLIP)
 		{
 			(void)ui_reply_text(reply, df_tt(DF_T_SORTED_HINT));
@@ -8249,6 +8397,20 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			}
 			return UI_DONE;
 		}
+		if (e->id == ID_SORT_WHERE_LINK || e->id == ID_SORT_NEW_FOLDER || e->id == ID_SORT_RECURSIVE ||
+		    e->id == ID_SORT_DETAILS)
+		{
+			const ui_section* sec = s != NULL && state.sections.count == 1 ? df_array_at(&state.sections, 0) : NULL;
+			if (sec != NULL)
+			{
+				const gallery_action wanted = e->id == ID_SORT_WHERE_LINK   ? GALLERY_REFINE
+				                              : e->id == ID_SORT_NEW_FOLDER ? GALLERY_NEW_FOLDER
+				                              : e->id == ID_SORT_RECURSIVE  ? GALLERY_RECURSIVE
+				                                                            : GALLERY_DETAILS;
+				(void)gallery_press(s, sec->actions[wanted].key);
+			}
+			return UI_DONE;
+		}
 		if (e->id == ID_SORT_FLIP)
 		{
 			if (s != NULL)
@@ -8391,6 +8553,14 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == ID_ITEMS_EDGE)
 		{
 			df_paint_edge(&e->in.paint);
+			return UI_DONE;
+		}
+		if (e->id == ID_SORT_FLIP_GROUND)
+		{
+			const ui_paint_event* p = &e->in.paint;
+			ui_theme theme;
+			df_window_theme(&theme);
+			draw_list_fill_rounded_rect(p->rec, p->pixels, (int32_t)lroundf(5.0f * p->scale), ui_color_draw(theme.accent));
 			return UI_DONE;
 		}
 		if (e->id == ID_READING_NOTICE_BACKGROUND || e->id == ID_INDEXING_NOTICE_BACKGROUND)
