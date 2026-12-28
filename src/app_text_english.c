@@ -1633,6 +1633,9 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Looking for duplicate clips..."),
 	DD_STR("No tags"),
 	DD_STR("Checking whether these are exactly the same"),
+	DD_STR("Show duplicate files of every kind as a list"),
+	DD_STR("Opens this clip, with the others of its set in the list."),
+	DD_STR("The video itself is saved differently"),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3257,6 +3260,9 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("duplicate_looking"),
 	DD_STR("duplicate_no_tags"),
 	DD_STR("duplicate_checking"),
+	DD_STR("duplicate_other_files"),
+	DD_STR("duplicate_open_hint"),
+	DD_STR("duplicate_saved_otherwise"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

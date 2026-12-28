@@ -51,6 +51,7 @@
 #include "util_crash_files_db.h"
 #include "util_spell.h"
 #include "view_batch.h"
+#include "view_duplicates.h"
 #include "view_edit.h"
 #include "view_explore.h"
 #include "view_faces.h"
@@ -365,6 +366,7 @@ const df_view_ops* df_frame_view_ops(df_view_type type)
 	case DF_VIEW_TYPE_TAGS: return &df_view_tags_ops;
 	case DF_VIEW_TYPE_EXPLORE: return &df_view_explore_ops;
 	case DF_VIEW_TYPE_FACES: return &df_view_faces_ops;
+	case DF_VIEW_TYPE_DUPLICATES: return &df_view_duplicates_ops;
 	case DF_VIEW_TYPE_OPTIONS: return &df_view_options_ops;
 	}
 	return NULL;
@@ -1613,6 +1615,7 @@ static df_selector_strip_kind selector_strip_for_view(df_view_type m)
 	case DF_VIEW_TYPE_SYNC:
 	case DF_VIEW_TYPE_EXPLORE:
 	case DF_VIEW_TYPE_FACES:
+	case DF_VIEW_TYPE_DUPLICATES:
 	case DF_VIEW_TYPE_OPTIONS: return DF_SELECTOR_STRIP_NONE;
 	}
 	return DF_SELECTOR_STRIP_NONE;
@@ -4016,9 +4019,8 @@ bool df_frame_can_exit(void)
 	df_view_state* vs = df_view_state_instance();
 	if (!df_view_state_is_items_or_media_view(vs) || vs->is_full_screen)
 	{
-		/* Faces and Explore hold nothing unsaved, so closing the window there closes the program. */
-		const bool in_one_step = !vs->is_full_screen &&
-		                         (vs->view_mode == DF_VIEW_TYPE_FACES || vs->view_mode == DF_VIEW_TYPE_EXPLORE);
+		/* Faces, Explore and Duplicate clips hold nothing unsaved, so closing the window there closes the program. */
+		const bool in_one_step = !vs->is_full_screen && df_history_state_is_history_view(vs->view_mode);
 		df_commands_run(DF_CMD_VIEW_CLOSE, 0);
 		if (!in_one_step || df_dialog_is_open() || !df_view_state_is_items_or_media_view(vs))
 		{

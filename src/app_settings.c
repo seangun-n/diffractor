@@ -384,6 +384,7 @@ static int32_t view_splitter_index(df_view_type view)
 	case DF_VIEW_TYPE_MEDIA:
 	case DF_VIEW_TYPE_MOVIE:
 	case DF_VIEW_TYPE_EXPLORE:
+	case DF_VIEW_TYPE_DUPLICATES:
 	case DF_VIEW_TYPE_OPTIONS: return -1;
 	}
 	return -1;

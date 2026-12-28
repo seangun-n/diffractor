@@ -131,6 +131,7 @@ typedef enum df_view_type
 	DF_VIEW_TYPE_TAGS,
 	DF_VIEW_TYPE_EXPLORE,
 	DF_VIEW_TYPE_FACES,
+	DF_VIEW_TYPE_DUPLICATES,
 	DF_VIEW_TYPE_OPTIONS
 } df_view_type;
 

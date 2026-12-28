@@ -58,6 +58,7 @@
 #include "ui_plasma.h"
 #include "ui_tag_chips.h"
 #include "ui_view.h"
+#include "view_duplicates.h"
 #include "view_faces.h"
 
 #include <math.h>
@@ -2685,6 +2686,12 @@ static bool is_sort_row(const df_sidebar_row* r)
 	return r->template_index == ROW_TEMPLATE_SORT;
 }
 
+/* The row that leads to the Duplicate clips page. */
+static bool is_duplicates_row(const df_sidebar_row* r)
+{
+	return r->search.term_count == 1 && r->search.selector_count == 0 && df_search_is_duplicates(&r->search);
+}
+
 static bool is_tag_row(const df_sidebar_row* r)
 {
 	return r->sum_kind == DF_SUM_TAG;
@@ -2709,6 +2716,15 @@ static void row_refresh_badge(df_sidebar_row* r)
 		{
 			r->badge = df_intern((dd_string){(const uint8_t*)sbuf, (size_t)n});
 		}
+		return;
+	}
+	uint32_t clips = 0;
+	if (is_duplicates_row(r) && df_duplicates_clip_count(&clips))
+	{
+		/* As many as the page it opens has. */
+		const df_count_and_size total = {.count = clips};
+		char clips_buf[64];
+		r->badge = df_intern(format_total_text(total, false, dd_slice_of(clips_buf, sizeof clips_buf)));
 		return;
 	}
 	if (!r->summary_known)
@@ -4337,6 +4353,17 @@ static void show_tags_in_order(void)
 	ui_changed(&state.view.view, ID_SIDE_ROWS, 0);
 }
 
+/* Lists what a row names. Duplicates has a page of its own, which leads on to the list. */
+static void open_row(const df_sidebar_row* r)
+{
+	if (is_duplicates_row(r))
+	{
+		df_duplicates_open(state.vs);
+		return;
+	}
+	df_view_state_open(state.vs, &r->search, (dd_view_string){NULL, 0});
+}
+
 /* Opens the ways to sort the tags under their line, which shows the one in use. Nothing changes until one is chosen. */
 static void open_sort_menu(ui_view* view, const df_sidebar_row* line)
 {
@@ -4484,7 +4511,7 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 					open_sort_menu(view, r);
 					return UI_DONE;
 				}
-				df_view_state_open(state.vs, &r->search, (dd_view_string){NULL, 0});
+				open_row(r);
 				return UI_DONE;
 			}
 		}
@@ -4615,7 +4642,7 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 			case DF_SIDE_MENU_OPEN:
 				if (state.vs != NULL)
 				{
-					df_view_state_open(state.vs, &r->search, (dd_view_string){NULL, 0});
+					open_row(r);
 				}
 				break;
 			case DF_SIDE_MENU_REVIEW_FACES:
@@ -5463,7 +5490,9 @@ void df_sidebar_update_current_search(df_view_state* s)
 	for (size_t i = 0; i < state.rows.count; ++i)
 	{
 		df_sidebar_row* r = (df_sidebar_row*)df_array_at(&state.rows, i);
-		const bool sel = !is_sort_row(r) && df_search_eq(&r->search, &s->search);
+		const bool sel = !is_sort_row(r) &&
+		                 (s->view_mode == DF_VIEW_TYPE_DUPLICATES ? is_duplicates_row(r)
+		                                                          : df_search_eq(&r->search, &s->search));
 		const uint8_t next = sel ? (uint8_t)(r->ui_state | UI_ITEM_SELECTED)
 		                         : (uint8_t)(r->ui_state & (uint8_t)~UI_ITEM_SELECTED);
 		if (next != r->ui_state)

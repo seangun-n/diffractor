@@ -17,6 +17,7 @@
 #include "model_items.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -25,7 +26,7 @@ enum
 	GRID_VALUES = DF_LOOK_GRID * DF_LOOK_GRID * 3,
 	SAME_LENGTH_SECONDS = 2, /* another program's copy rounds its length, or drops a last frame */
 	SAME_MOMENT_MS = 300,
-	LEAST_MOMENTS = 3, /* that a cut, or a clip read at other moments, has to share */
+	LEAST_MOMENTS = 3, /* that a cut has to share, or a clip read at other moments by itself */
 	COARSE = 6,
 	COARSE_VALUES = COARSE * COARSE * 3,
 	MEMORY_MAX_BYTES = 16 * 1024 * 1024
@@ -36,6 +37,10 @@ static const double VERSION_LIMIT = 3.0;
 static const double CUT_LIMIT = 4.0;
 /* A frame has to hold this much more light and shade than two are let differ by, or anything dark is alike. */
 static const double LEAST_CONTRAST = 10.0;
+/* Two programs that save one film put its key frames at other moments, so few of the frames read may be of the same: then
+   each has to be this like the nearest in time of the other clip, in a film with this much light and shade. */
+static const double NEAREST_LIMIT = 10.0;
+static const double NEAREST_CONTRAST = 25.0;
 
 void df_clip_links_init(df_clip_links* self)
 {
@@ -219,8 +224,42 @@ static bool frames_agree(const df_look_clip* a, const df_look_clip* b, const uin
 	return true;
 }
 
+/* Whether every frame of a is like the one of b nearest to it in time. */
+static bool nearest_agree(const df_look_clip* a, const df_look_clip* b)
+{
+	double sum = 0.0;
+	double variance = 0.0;
+	for (uint32_t i = 0; i < a->count; ++i)
+	{
+		const df_look_frame* f = &a->frames[i];
+		const df_look_frame* nearest = NULL;
+		uint32_t nearest_off = UINT32_MAX;
+		for (uint32_t j = 0; j < b->count; ++j)
+		{
+			const uint32_t at = b->frames[j].time_ms;
+			const uint32_t off = at > f->time_ms ? at - f->time_ms : f->time_ms - at;
+			if (off < nearest_off)
+			{
+				nearest_off = off;
+				nearest = &b->frames[j];
+			}
+		}
+		if (nearest == NULL)
+		{
+			return false;
+		}
+		sum += sqrt((double)grid_difference(f, nearest) / GRID_VALUES);
+		variance += grid_variance(f);
+		if (sum >= NEAREST_LIMIT * a->count)
+		{
+			return false;
+		}
+	}
+	return variance >= NEAREST_CONTRAST * NEAREST_CONTRAST * a->count;
+}
+
 /* Whether two clips of one length are one film: by their frames in order where both have as many, or by those read at the
-   same moments. */
+   same moments, which all have to agree. */
 static bool is_version(const df_look_clip* a, const df_look_clip* b, df_clip_link* link)
 {
 	uint8_t of_a[DF_LOOK_FRAMES];
@@ -255,7 +294,8 @@ static bool is_version(const df_look_clip* a, const df_look_clip* b, df_clip_lin
 		}
 	}
 	const uint32_t fewest = a->count < b->count ? a->count : b->count;
-	return pairs >= LEAST_MOMENTS && pairs * 2u >= fewest && frames_agree(a, b, of_a, of_b, pairs, link);
+	return pairs > 0 && frames_agree(a, b, of_a, of_b, pairs, link) &&
+	       ((pairs >= LEAST_MOMENTS && pairs * 2u >= fewest) || (nearest_agree(a, b) && nearest_agree(b, a)));
 }
 
 /* ---- Shorter cuts -------------------------------------------------------------------------------------------- */

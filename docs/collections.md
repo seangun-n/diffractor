@@ -194,9 +194,37 @@ answer alike.
 - **Publish an absence from an incomplete collection** ([§6](#6-the-collections-edge)), on any of the three surfaces.
 - **Persist a verdict.** Redundancy is recomputed from current evidence, so a better comparison changes the answers,
   and a disputed grouping is fixed in the comparison, not by migrating data. A duplicate search on screen follows the
-  recount: a file whose last copy was deleted leaves it without a refresh.
+  recount: a file whose last copy was deleted leaves it without a refresh. The one answer kept is the user's own, that
+  a set of clips is *not* duplicates ([§7.5](#75-duplicate-clips)).
 - **Resolve in bulk.** There is no "remove all duplicates": it would have to choose keepers, act partly on *possible*
   claims, and could not be previewed item by item at the scale where it would be worth having.
+
+### 7.5 Duplicate clips
+
+Copies of a video seldom have the same bytes once either has been tagged, renamed or saved again. **Duplicates** in the
+sidebar therefore opens a page of its own, which goes by what the clips show: a card for each set, with its clips side by
+side at one moment of the film. A link on it leads to the list of copied files of every kind (`@duplicates`).
+
+- **What is compared** is what [similar looks](looks.md) read of each video, so opening the page turns that reading on.
+  A set is one of three kinds:
+  - **Exact same video**: the video and sound in the files are the same, bit for bit; only names and tags differ. The
+    files themselves are read to say so, one at a time while the page shows and nothing plays, and the answer is kept.
+    Until then a set is called a version.
+  - **Same video, different version**: the same length within two seconds and the same pictures at the same moments, or,
+    where two programs put their key frames elsewhere, at the nearest ones.
+  - **Shorter cut of another clip**: one lies inside the other. Off until asked for, because it takes longest and is the
+    least sure. At least three of the frames read must be shared, so a cut much shorter than a quarter of the film is
+    missed.
+- **Dark or plain clips are not taken for one another**: a picture needs some light and shade to count as evidence.
+- **Every clip of a set is like its first**, never only like its neighbour ([§7.2](#72-groups-are-proven-similarities-are-anchored)).
+- **A set is settled by the user.** *Compare side by side* lists its clips, both selected; Back returns to the page.
+  *Combine tags* asks which clip gets all the tags and adds to it those only the others have. *Not duplicates* puts the
+  set away for good, also after a clip is renamed or tagged, until another copy joins it. Nothing on the page deletes.
+- The answers and what was read of the files are in `diffractor-duplicates.txt` beside the settings, not in the cache, so
+  that rebuilding the index keeps them. The sidebar counts the page's clips once they have been found.
+
+Owned by [model_duplicates.c](../src/model_duplicates.c) (sets and memory), [view_duplicates.c](../src/view_duplicates.c)
+(the page) and `df_av_content_key` in [av_format.c](../src/av_format.c) (whether two files hold the same film).
 
 ## 8. Truth, staleness, and honesty
 

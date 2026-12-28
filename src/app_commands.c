@@ -1365,6 +1365,8 @@ static const ui_menu_entry menu_media_details_entries[] = {
 
 static const ui_menu_entry menu_tag_order_entries[] = {{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_TAG_ORDER}};
 
+static const ui_menu_entry menu_keep_clip_entries[] = {{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_KEEP_CLIP}};
+
 static const ui_menu_entry menu_sidebar_entries[] = {
 	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_SIDEBAR_ROWS},
 	{.command = DF_CMD_REFRESH},
@@ -1733,6 +1735,10 @@ static const ui_menu menus_table[] = {
 	 .label = DF_T_MORE,
 	 .entries = menu_item_more_entries,
 	 .entry_count = 2},
+	{.id = DF_MENU_KEEP_CLIP,
+	 .label = DF_T_DUPLICATE_COMBINE,
+	 .entries = menu_keep_clip_entries,
+	 .entry_count = 1},
 	{.id = DF_MENU_TAG_ORDER,
 	 .label = DF_T_SIDEBAR_TAGS_SORT,
 	 .entries = menu_tag_order_entries,
@@ -2061,6 +2067,7 @@ df_command df_commands_task_view_run_command(const df_view_state* s)
 	case DF_VIEW_TYPE_MOVIE:
 	case DF_VIEW_TYPE_EXPLORE:
 	case DF_VIEW_TYPE_FACES:
+	case DF_VIEW_TYPE_DUPLICATES:
 	case DF_VIEW_TYPE_OPTIONS: return DF_CMD_NONE;
 	}
 	return DF_CMD_NONE;

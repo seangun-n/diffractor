@@ -263,6 +263,7 @@ dd_string df_mcp_view_name(df_view_type v)
 	case DF_VIEW_TYPE_TAGS: return df_cs("tags");
 	case DF_VIEW_TYPE_EXPLORE: return df_cs("explore");
 	case DF_VIEW_TYPE_FACES: return df_cs("faces");
+	case DF_VIEW_TYPE_DUPLICATES: return df_cs("duplicates");
 	case DF_VIEW_TYPE_OPTIONS: return df_cs("options");
 	case DF_VIEW_TYPE_NONE: break;
 	}

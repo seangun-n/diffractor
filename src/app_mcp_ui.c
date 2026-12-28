@@ -70,7 +70,8 @@ static bool is_task_view(df_view_type v)
 	case DF_VIEW_TYPE_ITEMS:
 	case DF_VIEW_TYPE_MEDIA:
 	case DF_VIEW_TYPE_EXPLORE:
-	case DF_VIEW_TYPE_FACES: break;
+	case DF_VIEW_TYPE_FACES:
+	case DF_VIEW_TYPE_DUPLICATES: break;
 	}
 	return false;
 }

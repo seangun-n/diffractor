@@ -312,6 +312,7 @@ set(DIFFRACTOR_SOURCES
         src/util_top.c
         src/util_zip.c
         src/view_batch.c
+        src/view_duplicates.c
         src/view_edit.c
         src/view_explore.c
         src/view_faces.c

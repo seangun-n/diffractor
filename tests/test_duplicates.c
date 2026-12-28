@@ -351,12 +351,42 @@ static void should_know_the_same_film_in_two_files(dd_test* t)
 	DD_EXPECT(t, df_av_content_key(path, stop_at_once, NULL) == 0);
 }
 
+// Another program puts its key frames elsewhere, so hardly a frame of the two is of the same moment. In a film that
+// holds still between them the nearest in time are alike, and that is enough; another film's are not.
+static void should_find_a_copy_with_key_frames_at_other_moments(dd_test* t)
+{
+	sets_fixture f;
+	sets_open(&f);
+	df_seen_clip* clips[3];
+	(void)add_clip(&f.seen, "/v/film.mp4", 1, 60, 0, 12, 0);
+	(void)add_clip(&f.seen, "/v/saved-again.mp4", 1, 60, 0, 12, 0);
+	(void)add_clip(&f.seen, "/v/another.mp4", 2, 60, 0, 12, 0);
+	for (size_t i = 0; i < 3; ++i)
+	{
+		clips[i] = (df_seen_clip*)df_array_at(&f.seen, i);
+		for (uint32_t k = 0; k < clips[i]->look.count; ++k)
+		{
+			const df_look_frame scene = film_frame(i < 2 ? 1u : 2u, k / 3u * 1000u, 0, i == 1 ? 2 : 0);
+			clips[i]->look.frames[k] = scene;
+			/* The first is of the same moment in both, as a clip's first always is. */
+			clips[i]->look.frames[k].time_ms = k * 5000u + (i == 1 && k > 0 ? 1200u : 0u);
+		}
+	}
+	sets_find(t, &f);
+	if (DD_EXPECT(t, f.sets.sets.count == 1))
+	{
+		DD_EXPECT(t, set_at(&f, 0)->count == 2);
+	}
+	sets_close(&f);
+}
+
 static const dd_test_case duplicates_cases[] = {
 	{"Should find the same film under other names", should_find_the_same_film_under_other_names},
 	{"Should say exact only of the same video and sound", should_say_exact_only_of_the_same_video_and_sound},
 	{"Should not take dark or black clips for one film", should_not_take_dark_or_black_clips_for_one_film},
 	{"Should compare every clip of a set with its first", should_compare_every_clip_of_a_set_with_its_first},
 	{"Should find a shorter cut only when asked", should_find_a_shorter_cut_only_when_asked},
+	{"Should find a copy with key frames at other moments", should_find_a_copy_with_key_frames_at_other_moments},
 	{"Should compare a whole collection in moments", should_compare_a_whole_collection_in_moments},
 	{"Should keep what is not a duplicate", should_keep_what_is_not_a_duplicate},
 	{"Should know the same film in two files", should_know_the_same_film_in_two_files},

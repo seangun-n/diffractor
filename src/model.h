@@ -233,7 +233,7 @@ void df_history_state_free(df_history_state* self);
 
 static inline bool df_history_state_is_history_view(df_view_type v)
 {
-	return v == DF_VIEW_TYPE_EXPLORE || v == DF_VIEW_TYPE_FACES;
+	return v == DF_VIEW_TYPE_EXPLORE || v == DF_VIEW_TYPE_FACES || v == DF_VIEW_TYPE_DUPLICATES;
 }
 
 static inline bool df_history_state_can_browse_forward(const df_history_state* self)
