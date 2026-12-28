@@ -9165,7 +9165,13 @@ static void should_show_buttons_on_the_suggested_face_pointed_at(dd_test* t)
 			point_at_face_cell(p, settled);
 			settle_faces_page(t, p);
 			df_expect_bool_eq(t, false, press_item_faces(t, p, UI_ROLE_BUTTON, confirm),
-			                  "nothing to say of one settled", __FILE__, __LINE__);
+			                  "one settled is not confirmed again", __FILE__, __LINE__);
+			DD_EXPECT(t, shows_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_FACES_NAME_FACE)));
+			DD_EXPECT(t, shows_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FACE_HIDE)));
+			DD_EXPECT(t, shows_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FACE_NOT_A_FACE)));
+			df_expect_text_eq(t, df_cs("1 confirmed face, 1 suggested"), df_view_faces_faces_detail(),
+			                  "the page counts the faces of each kind", __FILE__, __LINE__);
+			DD_EXPECT(t, shows_named(t, p, UI_ROLE_TEXT, df_cs("1 file")));
 			/* On the file name under it, the bubble says the whole name. */
 			const ld_rectf view = ops->view()->bounds;
 			const ui_input to_name = {.kind = UI_IN_POINTER_MOVE,
@@ -9180,6 +9186,39 @@ static void should_show_buttons_on_the_suggested_face_pointed_at(dd_test* t)
 			DD_EXPECT(t, press_item_faces(t, p, UI_ROLE_BUTTON, confirm));
 			df_expect_bool_eq(t, true, face_cell_of_member(DF_MEMBER_SUGGESTED) < 0, "its Confirm settles it", __FILE__,
 			                  __LINE__);
+		}
+
+		/* An unknown face has the same buttons, and its group's have words, which say how many they are about. */
+		for (int32_t i = 0; i < (int32_t)rows_count; ++i)
+		{
+			if (df_view_faces_rows(&rows_count)[i].what == DF_FACE_ROW_UNKNOWN)
+			{
+				df_view_faces_select_rows(s, (dd_view_i32){&i, 1});
+				break;
+			}
+		}
+		settle_faces_page(t, p);
+		const int32_t unknown = face_cell_of_member(DF_MEMBER_UNKNOWN);
+		if (DD_EXPECT(t, unknown >= 0))
+		{
+			point_at_face_cell(p, unknown);
+			settle_faces_page(t, p);
+			DD_EXPECT(t, shows_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_FACES_NAME_FACE)));
+			df_expect_bool_eq(t, false, shows_named(t, p, UI_ROLE_BUTTON, confirm), "with nobody to confirm it as",
+			                  __FILE__, __LINE__);
+			DD_EXPECT(t, press_item_faces(t, p, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FACE_HIDE)));
+			settle_faces_page(t, p);
+			df_expect_bool_eq(t, true, face_cell_of_member(DF_MEMBER_UNKNOWN) < 0, "its Hide hides it", __FILE__,
+			                  __LINE__);
+			df_view_faces_undo_placement(s);
+			settle_faces_page(t, p);
+			DD_EXPECT(t, face_cell_of_member(DF_MEMBER_UNKNOWN) >= 0);
+			DD_EXPECT(t, press_item_faces(t, p, UI_ROLE_BUTTON, df_cs("Hide all (1)")));
+			settle_faces_page(t, p);
+			df_expect_bool_eq(t, true, face_cell_of_member(DF_MEMBER_UNKNOWN) < 0, "as does the heading's", __FILE__,
+			                  __LINE__);
+			df_expect_bool_eq(t, false, shows_named(t, p, UI_ROLE_BUTTON, df_cs("Hide all (1)")),
+			                  "which goes with the faces under it", __FILE__, __LINE__);
 		}
 		df_faces_view_model_release(model);
 		ops->deactivate(s);

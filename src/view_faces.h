@@ -290,6 +290,7 @@ typedef enum df_face_suggestion_action
 	DF_SUGGESTION_ACTION_CONFIRM = 0,
 	DF_SUGGESTION_ACTION_REJECT,
 	DF_SUGGESTION_ACTION_NAME,
+	DF_SUGGESTION_ACTION_HIDE,
 	DF_SUGGESTION_ACTION_NOT_A_FACE
 } df_face_suggestion_action;
 
@@ -428,8 +429,8 @@ dd_status df_view_faces_cells_under(int32_t heading, df_array* out_indices); /* 
 /* Once a frame: keeps the tiles square, and lays the review buttons over the face the pointer is on. */
 void df_view_faces_tick(ui_window* w);
 
-size_t df_view_faces_shortcuts_of(int32_t cell, df_face_suggestion_action out[4]);
-size_t df_view_faces_suggestion_buttons(int32_t cell, df_face_suggestion_button out[4]);
+size_t df_view_faces_shortcuts_of(int32_t cell, df_face_suggestion_action out[DF_SUGGESTION_ACTION_COUNT]);
+size_t df_view_faces_suggestion_buttons(int32_t cell, df_face_suggestion_button out[DF_SUGGESTION_ACTION_COUNT]);
 ld_rectf df_view_faces_suggestion_button_bounds(int32_t index, df_face_suggestion_action action);
 
 const df_faces_view_model* df_view_faces_model(void);
@@ -579,8 +580,14 @@ void df_view_faces_update_status(const df_view_state* s);
 void df_view_faces_update_selection(const df_view_state* s);
 
 dd_string df_view_faces_heading_action_text(df_face_heading_action action);
+/* What the button over a heading says of the faces it acts on: those selected under it, or with none every one. */
+dd_string df_view_faces_heading_button_text(df_face_heading_action action, size_t count, bool ticked, dd_slice_u8 out);
+df_text_id df_view_faces_heading_button_hint(df_face_heading_action action, bool ticked);
+/* The faces under a heading that are selected, or with none every one; whether it is those selected. */
+bool df_view_faces_heading_targets(int32_t heading, df_array* out_indices);
 df_icon df_view_faces_heading_action_icon(df_face_heading_action action);
-dd_string df_view_faces_suggestion_action_text(df_face_suggestion_action action, dd_slice_u8 out);
+/* suggested: the face is offered as someone, so a name given it is someone else's. */
+dd_string df_view_faces_suggestion_action_text(df_face_suggestion_action action, bool suggested, dd_slice_u8 out);
 
 void df_view_faces_model_arrived_for_tests(df_view_state* s, const df_faces_view_model* model);
 void df_view_faces_click_cell_for_tests(df_view_state* s, int32_t cell, bool shift, bool ctrl);

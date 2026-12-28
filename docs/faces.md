@@ -606,12 +606,13 @@ first, each by date taken**. The section bar beside the faces tints each heading
 blue and purple in turn, the unique faces green, the unclear ones amber, the probably not faces red - and pointing at a
 band names it.
 
-Where the book can be changed, a group's heading ends with a button for **Name all**, naming every face under it as one person
-through the popup **F2** opens ([§9.5](#95-naming-a-face)), and **Hide all**; the unique and unclear headings, of many
-people, have **Hide all** alone. Each acts as selecting the faces and pressing **F2** or **H** does, leaving the same
+Where the book can be changed, a group's heading ends with a button for **Name all (4)**, naming every face under it as one person
+through the popup **F2** opens ([§9.5](#95-naming-a-face)), and **Hide all (4)**; the unique and unclear headings, of many
+people, have **Hide all** alone. With faces selected under a heading its buttons read **Name selected (2)** and **Hide
+selected (2)**, and act on those alone. Each acts as selecting the faces and pressing **F2** or **H** does, leaving the same
 receipt and **Undo**, its bubble saying what it will do to how many faces. **Probably not faces** ends with **Mark all
-as not faces**, as selecting them and pressing **N** does, and pointing at one of its faces shows **Not a face** at its
-bottom right, for that face alone. Until marked, they are Unknown's like any other, in every count and search: nothing is
+as not faces**, as selecting them and pressing **N** does. Pointing at any face shows **Name face**, **Hide** and
+**Not a face** along the bottom of its picture, for that face alone. Until marked, they are Unknown's like any other, in every count and search: nothing is
 hidden automatically.
 
 Groups are only an order: they make no person, assign no name and remove no face. While Unknown stays selected its order
@@ -632,18 +633,20 @@ ellipsis, shown whole on pointing.
 
 ### 9.2 Faces
 
-A person's page lists **Confirmed** then **Suggested**, each under a large title, strongest first, and starts at its top
+A person's page is headed by their name, which a press renames, how many clips they are confirmed in, how many faces are
+confirmed and suggested, and **Their years**; the line under it says how the faces are shown: their order, and **Stack by
+clip**. It lists **Confirmed** then **Suggested**, each under a large title, strongest first, and starts at its top
 whenever another person is chosen; **Confirm all (12)**, at the right of the Suggested heading,
 confirms every suggestion once the user agrees; with suggestions selected it reads **Confirm selected (3)** and
-confirms those at once, with **Undo**. A low score never revokes a name. The list beside
-**Their years** orders each of the two within itself: **Best match first**; **Sorted by filename**, clip 2 before clip
+confirms those at once, with **Undo**. A low score never revokes a name. The **Sort**
+list orders each of the two within itself: **Best match first**; **Sorted by filename**, clip 2 before clip
 10, so clips cut from one video and named alike sit together; or **Similar faces together**, from the best match on,
 each next face the one most like any already listed. Likeness is worked out off the UI thread, the page staying best
-match first until it is. The choice holds for every person until Diffractor closes. Pointing at a suggestion shows four
+match first until it is. The choice holds for every person until Diffractor closes. Pointing at a suggestion shows five
 buttons on its picture, for that face alone: **Not this person** at the top left and **Confirm** at the top right, far
 enough apart that neither is pressed for the other, **Name as someone
-else** at the bottom left ([§9.5](#95-naming-a-face)) and **Not a face** at the bottom right, each saying what it does
-when pointed at. After one is pressed, the face that comes to lie under the pointer shows its own.
+else** at the bottom left ([§9.5](#95-naming-a-face)), **Hide** in the middle and **Not a face** at the bottom right,
+each saying what it does when pointed at; a confirmed face shows the three along the bottom, and a closed stack none. After one is pressed, the face that comes to lie under the pointer shows its own.
 
 **Stack by clip**, beside the order, shows the faces of one file as one stack in each section, wherever the order puts
 its first: that face on top, the edges of the others showing at its top right, and how many there are in its corner. A
@@ -696,7 +699,8 @@ the command says why it cannot: no one picture open or selected, face search off
 window ([§6.4](#64-the-face-database)), no face found, or more than one. It changes the face book, not the file.
 
 Below the one photo or video shown in Items, **Faces** lists every face found in it that is not hidden: its picture, then
-who it is - **Confirmed**, or **Suggested** for an offer - or **Needs a name**. A video's are the faces of its whole
+who it is - **Confirmed**, or **Suggested** for an offer, outlined in dashes with a question mark - or **Needs a name**, outlined in amber.
+A tall picture gives up height, down to half the pane, for the first row of them to be in sight. A video's are the faces of its whole
 length ([§3.3](#33-videos)), whatever frame is shown. Pointing at a face, or coming to it with Tab, shows its buttons over the
 picture: **Name face**, which opens the naming popup, **Hide** and **Not a face** along the bottom, and on a suggestion
 **Not this person** and **Confirm** in the top corners. Each acts on that face alone and leaves the others selected. They

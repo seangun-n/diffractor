@@ -3837,6 +3837,35 @@ dd_string df_view_faces_heading_action_text(df_face_heading_action action)
 	return df_tt(DF_T_FACES_CONFIRM_ALL);
 }
 
+dd_string df_view_faces_heading_button_text(df_face_heading_action action, size_t count, bool ticked, dd_slice_u8 out)
+{
+	df_text_id fmt = ticked ? DF_T_FACES_CONFIRM_TICKED_FMT : DF_T_FACES_CONFIRM_EVERY_FMT;
+	switch (action)
+	{
+	case DF_HEADING_ACTION_NAME: fmt = ticked ? DF_T_FACES_NAME_TICKED_FMT : DF_T_FACES_NAME_EVERY_FMT; break;
+	case DF_HEADING_ACTION_HIDE: fmt = ticked ? DF_T_FACES_HIDE_TICKED_FMT : DF_T_FACES_HIDE_EVERY_FMT; break;
+	case DF_HEADING_ACTION_NOT_FACES:
+		fmt = ticked ? DF_T_FACES_NOT_FACES_TICKED_FMT : DF_T_FACES_NOT_FACES_EVERY_FMT;
+		break;
+	case DF_HEADING_ACTION_CONFIRM_ALL: break;
+	}
+	char number[32];
+	(void)snprintf(number, sizeof number, "%zu", count);
+	return df_format1(df_tt(fmt), dd_string_cstr(number), out);
+}
+
+df_text_id df_view_faces_heading_button_hint(df_face_heading_action action, bool ticked)
+{
+	switch (action)
+	{
+	case DF_HEADING_ACTION_NAME: return ticked ? DF_T_FACES_TIP_NAME_TICKED : DF_T_FACES_NAME_ALL_HINT;
+	case DF_HEADING_ACTION_HIDE: return ticked ? DF_T_FACES_HIDE_TICKED_HINT : DF_T_FACES_HIDE_ALL_HINT;
+	case DF_HEADING_ACTION_NOT_FACES: return ticked ? DF_T_FACES_NOT_FACES_TICKED_HINT : DF_T_FACES_ALL_NOT_FACES_HINT;
+	case DF_HEADING_ACTION_CONFIRM_ALL: break;
+	}
+	return ticked ? DF_T_FACES_TIP_CONFIRM_TICKED : DF_T_FACES_TIP_CONFIRM_EVERY;
+}
+
 df_icon df_view_faces_heading_action_icon(df_face_heading_action action)
 {
 	switch (action)
@@ -3937,7 +3966,7 @@ void df_view_faces_press_heading_button(df_view_state* s, int32_t heading, df_fa
 
 	df_array under;
 	df_array_init(&under, sizeof(int32_t));
-	(void)df_view_faces_cells_under(heading, &under);
+	(void)df_view_faces_heading_targets(heading, &under);
 	df_view_faces_select_cells(s, (dd_view_i32){(const int32_t*)under.p, under.count});
 	df_array_free(&under);
 
@@ -3980,7 +4009,7 @@ void df_view_faces_press_confirm(df_view_state* s)
 	df_array_free(&selected);
 }
 
-dd_string df_view_faces_suggestion_action_text(df_face_suggestion_action action, dd_slice_u8 out)
+dd_string df_view_faces_suggestion_action_text(df_face_suggestion_action action, bool suggested, dd_slice_u8 out)
 {
 	switch (action)
 	{
@@ -3989,7 +4018,12 @@ dd_string df_view_faces_suggestion_action_text(df_face_suggestion_action action,
 	case DF_SUGGESTION_ACTION_REJECT:
 		return df_format1(df_tt(DF_T_FACES_NOT_PERSON_FMT), df_view_faces_faces_title(), out);
 	case DF_SUGGESTION_ACTION_NOT_A_FACE: return df_text_copy(out, df_tt(DF_T_COMMAND_FACE_NOT_A_FACE));
-	case DF_SUGGESTION_ACTION_NAME: return df_text_copy(out, df_tt(DF_T_FACES_NAME_SOMEONE_ELSE));
+	case DF_SUGGESTION_ACTION_HIDE: return df_text_copy(out, df_tt(DF_T_COMMAND_FACE_HIDE));
+	case DF_SUGGESTION_ACTION_NAME: break;
+	}
+	if (!suggested)
+	{
+		return df_text_copy(out, df_tt(DF_T_FACES_NAME_FACE));
 	}
 	return df_text_copy(out, df_tt(DF_T_FACES_NAME_SOMEONE_ELSE));
 }
@@ -4011,12 +4045,21 @@ void df_view_faces_review_suggestion(df_view_state* s, int32_t index, const df_f
 	{
 		return;
 	}
-	if (action == DF_SUGGESTION_ACTION_NOT_A_FACE)
+	if (c->hidden || c->not_a_face)
 	{
-		if (c->probably_not_face || c->member == DF_MEMBER_SUGGESTED)
-		{
-			df_view_faces_apply_placement(s, (dd_view_i32){&index, 1}, DF_FACE_ACTION_NOT_A_FACE, (dd_string){NULL, 0});
-		}
+		return;
+	}
+	if (action == DF_SUGGESTION_ACTION_NOT_A_FACE || action == DF_SUGGESTION_ACTION_HIDE)
+	{
+		df_view_faces_apply_placement(s, (dd_view_i32){&index, 1},
+		                              action == DF_SUGGESTION_ACTION_HIDE ? DF_FACE_ACTION_HIDE
+		                                                                  : DF_FACE_ACTION_NOT_A_FACE,
+		                              (dd_string){NULL, 0});
+		return;
+	}
+	if (action == DF_SUGGESTION_ACTION_NAME && c->member != DF_MEMBER_SUGGESTED)
+	{
+		df_view_faces_name_cells(s, (dd_view_i32){&index, 1}, true);
 		return;
 	}
 	if (!df_text_ieq(df_view_faces_review_person(), person) || c->member != DF_MEMBER_SUGGESTED)

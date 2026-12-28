@@ -38,6 +38,15 @@
 
 /* ---- Control IDs --------------------------------------------------------------------------------------------- */
 
+/* The buttons over the headings in sight. A window shows fewer headings than there are slots. */
+enum
+{
+	HEAD_TOP = 0,    /* the room above */
+	HEAD_BUTTON = 1, /* the first, and the second */
+	HEAD_PARTS = 3,
+	HEAD_SLOTS = 24
+};
+
 enum
 {
 	DF_FACES_ID_SPLIT = 1,
@@ -50,8 +59,10 @@ enum
 	DF_FACES_ID_FACES_COL,
 	DF_FACES_ID_FACES_TITLE_BTN,
 	DF_FACES_ID_FACES_TITLE_LBL,
+	DF_FACES_ID_FACES_CLIPS,
 	DF_FACES_ID_FACES_DETAIL,
 	DF_FACES_ID_HEADER_LINK,
+	DF_FACES_ID_HOW_ROW,
 	DF_FACES_ID_ORDER,
 	DF_FACES_ID_TURN_ON_BOX,
 	DF_FACES_ID_TURN_ON_TEXT,
@@ -75,6 +86,8 @@ enum
 	DF_FACES_ID_CONFIRM_TOP,
 	DF_FACES_ID_ORDER_FIRST = 60, /* and a df_face_order */
 	DF_FACES_ID_PEOPLE_ORDER_FIRST = 70, /* and a df_people_order */
+	DF_FACES_ID_HEAD_FIRST = 200,        /* and HEAD_PARTS for each slot of the buttons over the headings in sight */
+	DF_FACES_ID_HEAD_LAST = DF_FACES_ID_HEAD_FIRST + HEAD_SLOTS * HEAD_PARTS - 1,
 
 	DF_FACES_PANEL_ID_SCROLL = 99,
 	DF_FACES_PANEL_ID_TITLE = 100,
@@ -215,8 +228,14 @@ typedef struct df_faces_view_block
 	ui_button_state faces_title_btn;
 	char faces_title_buf[DF_NAME_CAP];
 	ui_label_state faces_title_lbl;
+	ui_label_state faces_clips;
+	char faces_clips_buf[64];
 	ui_label_state faces_detail;
 	char faces_detail_buf[DF_LINE_CAP];
+	ui_box_state how_row;
+	ui_label_state sort_label;
+	ui_button_state head[HEAD_SLOTS][HEAD_PARTS - HEAD_BUTTON];
+	char head_buf[HEAD_SLOTS][HEAD_PARTS - HEAD_BUTTON][96];
 	ui_button_state header_link;
 	ui_dropdown_state order;
 	char header_link_buf[DF_NAME_CAP];
@@ -290,7 +309,11 @@ typedef struct df_view_faces_state
 	df_faces_scope scope;
 	df_face_order order;
 	char faces_title[DF_NAME_CAP];
+	char faces_clips[64]; /* on a person's page, how many clips they are confirmed in */
 	char faces_detail[DF_LINE_CAP];
+	int32_t head_heading[HEAD_SLOTS]; /* what each slot's buttons are over and do */
+	df_face_heading_action head_action[HEAD_SLOTS][HEAD_PARTS - HEAD_BUTTON];
+	bool head_ticked[HEAD_SLOTS];
 	char review_person[DF_NAME_CAP];
 	char open_person[DF_NAME_CAP];
 	bool has_open_face;
@@ -353,6 +376,7 @@ static df_view_faces_state g_faces;
 static void request_crops(df_view_state* s);
 static void whole_picture_cut(const df_image* image);
 static void settle_stacks(df_view_state* s);
+static void settle_headings(void);
 static void follow_whole_picture(df_view_state* s);
 static ui_def* faces_tiles_def(void);
 static bool crop_queue_idle(void);
@@ -372,6 +396,51 @@ static dd_string format_count_pictures(uint32_t n, dd_slice_u8 out)
 static dd_string format_count_faces(size_t n, dd_slice_u8 out)
 {
 	return df_format_plural(DF_P_FACES_COUNT_FMT, (int64_t)n, 0, out);
+}
+
+/* Orders interned strings by where they lie, which brings equal ones together. */
+static int32_t compare_interned(void* ctx, const void* a, const void* b)
+{
+	(void)ctx;
+	const uintptr_t left = (uintptr_t)((const dd_string*)a)->p;
+	const uintptr_t right = (uintptr_t)((const dd_string*)b)->p;
+	return (left > right) - (left < right);
+}
+
+/* Purpose: how many clips the first count cells are of, or files where some are pictures. */
+static void format_clips_of(size_t count, dd_slice_u8 out)
+{
+	df_array paths;
+	df_array_init(&paths, sizeof(dd_string));
+	const df_face_cell* cells = (const df_face_cell*)g_faces.cells.p;
+	bool all_clips = true;
+	for (size_t i = 0; i < count; ++i)
+	{
+		all_clips = all_clips && cells[i].shown.has_frame_ms;
+		(void)df_array_append(&paths, dd_view_of(&cells[i].shown.path, sizeof(dd_string)));
+	}
+	(void)df_array_sort(&paths, compare_interned, NULL);
+	const dd_string* p = (const dd_string*)paths.p;
+	size_t files = 0;
+	for (size_t i = 0; i < paths.count; ++i)
+	{
+		files += i == 0 || !dd_string_eq(p[i], p[i - 1]);
+	}
+	df_array_free(&paths);
+	(void)df_format_plural(all_clips ? DF_P_FACES_CLIPS_FMT : DF_P_FACES_PICTURES_FMT, (int64_t)files, 0, out);
+}
+
+/* A person's faces: "63 confirmed faces, 12 suggested". */
+static void format_person_faces(size_t confirmed, size_t suggested, dd_slice_u8 out)
+{
+	(void)df_format_plural(DF_P_FACES_CONFIRMED_COUNT_FMT, (int64_t)confirmed, 0, out);
+	if (suggested != 0)
+	{
+		char more[DF_NAME_CAP];
+		(void)df_text_append(out, df_cs(", "));
+		(void)df_text_append(out, df_format_plural(DF_P_FACES_SUGGESTED_COUNT_FMT, (int64_t)suggested, 0,
+		                                           dd_slice_of(more, sizeof more)));
+	}
 }
 
 static dd_string format_count_hidden(size_t faces, size_t not_faces, dd_slice_u8 out)
@@ -3294,12 +3363,6 @@ static void add_face_cell(const df_face_store* store, uint32_t face, df_member_k
 	add_cell(&sh, kind, score, hidden);
 }
 
-/* A heading's button, told from every face and heading by the bits no heading's own key has. */
-static uint64_t heading_action_key(size_t heading, df_face_heading_action action)
-{
-	return UINT64_C(0x4641434500000000) | (uint64_t)heading << 4 | (uint64_t)action;
-}
-
 static void add_heading(dd_string text, dd_string label, size_t before, const df_face_heading_action* actions,
                         size_t action_count, dd_string key)
 {
@@ -3415,6 +3478,7 @@ static void build_cells_internal(df_view_state* s, bool has_focus_face, uint32_t
 	df_array_clear(&g_faces.order_shown);
 	g_faces.faces_title[0] = '\0';
 	g_faces.faces_detail[0] = '\0';
+	g_faces.faces_clips[0] = '\0';
 	g_faces.review_person[0] = '\0';
 	g_faces.header_link_is_years = false;
 
@@ -3503,6 +3567,7 @@ static void build_cells_internal(df_view_state* s, bool has_focus_face, uint32_t
 			const size_t held = g_faces.cells.count;
 			if (held > 0)
 			{
+				format_clips_of(held, dd_slice_of(g_faces.faces_clips, sizeof g_faces.faces_clips));
 				sort_person_cells(0, g_faces.moved.count == 0 && r->overview_people.count <= 1);
 				add_heading(df_tt(DF_T_FACES_CONFIRMED), df_string_empty(), 0, NULL, 0, df_cs("confirmed"));
 			}
@@ -3526,6 +3591,8 @@ static void build_cells_internal(df_view_state* s, bool has_focus_face, uint32_t
 					add_face_cell(store, mv[mi].face, DF_MEMBER_SUGGESTED, mv[mi].score, false);
 				}
 			}
+			format_person_faces(held, g_faces.cells.count - held,
+			                    dd_slice_of(g_faces.faces_detail, sizeof g_faces.faces_detail));
 			if (g_faces.cells.count > held)
 			{
 				df_face_heading_action acts[1] = {DF_HEADING_ACTION_CONFIRM_ALL};
@@ -3781,7 +3848,7 @@ static void build_cells_internal(df_view_state* s, bool has_focus_face, uint32_t
 			format_count_hidden(g_faces.cells.count - not_faces_listed, not_faces_listed,
 			                    dd_slice_of(g_faces.faces_detail, sizeof g_faces.faces_detail));
 		}
-		else
+		else if (!is_named)
 		{
 			format_count_faces(g_faces.cells.count, dd_slice_of(g_faces.faces_detail, sizeof g_faces.faces_detail));
 		}
@@ -3886,18 +3953,7 @@ static void build_cells_internal(df_view_state* s, bool has_focus_face, uint32_t
 					sec->count = show_cells(hp[i].before, next);
 					sec->title = df_text_of(dd_view_of((const uint8_t*)hp[i].text, sizeof hp[i].text));
 					sec->key = (uint64_t)(i + 2);
-					for (uint32_t b = 0; b < hp[i].button_count; ++b)
-					{
-						const df_face_heading_action action = hp[i].buttons[b].action;
-						if (action == DF_HEADING_ACTION_CONFIRM_ALL)
-						{
-							continue; /* a button with words, which the heading cannot hold, lies over it */
-						}
-						sec->actions[b] = (ui_section_action){.key = heading_action_key(i, action),
-						                                      .name = df_view_faces_heading_action_text(action),
-						                                      .icon = (uint32_t)df_view_faces_heading_action_icon(
-																  action)};
-					}
+					/* What it can do is on buttons with words, which the heading cannot hold and lie over it. */
 				}
 			}
 		}
@@ -3976,11 +4032,35 @@ enum
 	REVIEW_ROW_CONFIRM_LEFT = 6,
 	REVIEW_ROW_BETWEEN = 9,
 	REVIEW_ROW_NAME_LEFT = 11,
-	REVIEW_ROW_BLOCK_LEFT = 14,
-	REVIEW_ROWS = 17
+	REVIEW_ROW_HIDE_LEFT = 14,
+	REVIEW_ROW_BLOCK_LEFT = 17,
+	REVIEW_ROWS = 20
 };
 
 /* A button on a ground of its own, since what is under it is a picture: two rows. */
+#define HEAD_BUTTON_DEF(slot, part)                                                                                    \
+	{.kind = UI_BUTTON,                                                                                                \
+	 .id = DF_FACES_ID_HEAD_FIRST + (slot) * HEAD_PARTS + HEAD_BUTTON + (part),                                        \
+	 .height = HEADING_BUTTON,                                                                                         \
+	 .icon = DF_ICON_CANCEL,                                                                                           \
+	 .flags = UI_HIDDEN | UI_TOOLTIP,                                                                                  \
+	 .state = (uint32_t)(offsetof(df_faces_view_block, head) +                                                         \
+	                     sizeof(ui_button_state) * ((slot) * (HEAD_PARTS - HEAD_BUTTON) + (part))),                    \
+	 .buffer = (uint32_t)(offsetof(df_faces_view_block, head_buf) +                                                    \
+	                      sizeof(((df_faces_view_block*)0)->head_buf[0][0]) *                                          \
+	                          ((slot) * (HEAD_PARTS - HEAD_BUTTON) + (part))),                                         \
+	 .capacity = sizeof(((df_faces_view_block*)0)->head_buf[0][0])}
+#define HEAD_SLOT_DEF(slot)                                                                                            \
+	{.kind = UI_SPACER, .id = DF_FACES_ID_HEAD_FIRST + (slot) * HEAD_PARTS + HEAD_TOP},                                \
+		{.kind = UI_ROW, .children = 4, .height = 1, .gap = 6}, {.kind = UI_SPACER, .grow = 1},                        \
+		HEAD_BUTTON_DEF(slot, 0), HEAD_BUTTON_DEF(slot, 1),                                                            \
+	{                                                                                                                  \
+		.kind = UI_SPACER, .width = TILES_BAR                                                                          \
+	}
+#define HEAD_SLOT_DEFS(slot)                                                                                           \
+	HEAD_SLOT_DEF(slot), HEAD_SLOT_DEF((slot) + 1), HEAD_SLOT_DEF((slot) + 2), HEAD_SLOT_DEF((slot) + 3),              \
+		HEAD_SLOT_DEF((slot) + 4), HEAD_SLOT_DEF((slot) + 5)
+
 #define REVIEW_BUTTON_DEF(action, glyph, text_id)                                                                      \
 	{.kind = UI_ROW,                                                                                                   \
 	 .children = 1,                                                                                                    \
@@ -4055,38 +4135,65 @@ static ui_def faces_view_def[] = {
      .flags = UI_DROP | UI_TOOLTIP,
      .state = offsetof(df_faces_view_block, people_list)},
 	{.kind = UI_COLUMN,
-     .children = 6,
+     .children = 5,
      .id = DF_FACES_ID_FACES_COL,
      .grow = 1,
      .pad = 12,
      .gap = 6,
      .state = offsetof(df_faces_view_block, faces_col)},
+	/* Whose faces these are, and how many: a press on a name changes it, by a button over it that draws nothing. */
+	{.kind = UI_ROW, .children = 2, .gap = 10},
+	{.kind = UI_ROW, .children = 3, .grow = 1, .gap = 10, .flags = UI_WRAP},
+	{.kind = UI_DOCK, .children = 2, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_LABEL,
+     .id = DF_FACES_ID_FACES_TITLE_LBL,
+     .dock = UI_FILL,
+     .style = UI_TEXT_HEADING,
+     .state = offsetof(df_faces_view_block, faces_title_lbl),
+     .buffer = offsetof(df_faces_view_block, faces_title_buf),
+     .capacity = sizeof(((df_faces_view_block*)0)->faces_title_buf)},
 	{.kind = UI_BUTTON,
      .id = DF_FACES_ID_FACES_TITLE_BTN,
+     .dock = UI_OVER,
      .style = UI_BUTTON_LINK,
-     .icon = DF_ICON_RENAME,
-     .flags = UI_HIDDEN,
+     .flags = UI_HIDDEN | UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
      .state = offsetof(df_faces_view_block, faces_title_btn),
      .buffer = offsetof(df_faces_view_block, faces_title_buf),
      .capacity = sizeof(((df_faces_view_block*)0)->faces_title_buf)},
 	{.kind = UI_LABEL,
-     .id = DF_FACES_ID_FACES_TITLE_LBL,
-     .state = offsetof(df_faces_view_block, faces_title_lbl),
-     .buffer = offsetof(df_faces_view_block, faces_title_buf),
-     .capacity = sizeof(((df_faces_view_block*)0)->faces_title_buf)},
-	{.kind = UI_ROW, .children = 5, .gap = 8, .align = UI_ALIGN_CENTRE},
+     .id = DF_FACES_ID_FACES_CLIPS,
+     .align = UI_ALIGN_CENTRE,
+     .flags = UI_HIDDEN,
+     .state = offsetof(df_faces_view_block, faces_clips),
+     .buffer = offsetof(df_faces_view_block, faces_clips_buf),
+     .capacity = sizeof(((df_faces_view_block*)0)->faces_clips_buf)},
 	{.kind = UI_LABEL,
      .id = DF_FACES_ID_FACES_DETAIL,
+     .align = UI_ALIGN_CENTRE,
+     .style = UI_TEXT_MUTED,
      .state = offsetof(df_faces_view_block, faces_detail),
      .buffer = offsetof(df_faces_view_block, faces_detail_buf),
      .capacity = sizeof(((df_faces_view_block*)0)->faces_detail_buf)},
 	{.kind = UI_BUTTON,
      .id = DF_FACES_ID_HEADER_LINK,
+     .align = UI_ALIGN_CENTRE,
      .style = UI_BUTTON_LINK,
      .flags = UI_HIDDEN,
      .state = offsetof(df_faces_view_block, header_link),
      .buffer = offsetof(df_faces_view_block, header_link_buf),
      .capacity = sizeof(((df_faces_view_block*)0)->header_link_buf)},
+	/* How they are shown. */
+	{.kind = UI_ROW,
+     .children = 4,
+     .id = DF_FACES_ID_HOW_ROW,
+     .gap = 10,
+     .flags = UI_HIDDEN | UI_WRAP,
+     .state = offsetof(df_faces_view_block, how_row)},
+	{.kind = UI_LABEL,
+     .label = DF_T_FACES_SORT,
+     .align = UI_ALIGN_CENTRE,
+     .style = UI_TEXT_MUTED,
+     .state = offsetof(df_faces_view_block, sort_label)},
 	{.kind = UI_DROPDOWN,
      .id = DF_FACES_ID_ORDER,
      .width = 200,
@@ -4099,10 +4206,12 @@ static ui_def faces_view_def[] = {
 	{.kind = UI_CHECK,
      .id = DF_FACES_ID_STACKED,
      .label = DF_T_FACES_STACK_BY_CLIP,
+     .align = UI_ALIGN_CENTRE,
      .flags = UI_HIDDEN | UI_TOOLTIP,
      .state = offsetof(df_faces_view_block, stacked)},
 	{.kind = UI_BUTTON,
      .id = DF_FACES_ID_STACKS,
+     .align = UI_ALIGN_CENTRE,
      .style = UI_BUTTON_LINK,
      .flags = UI_HIDDEN,
      .state = offsetof(df_faces_view_block, stacks),
@@ -4136,7 +4245,7 @@ static ui_def faces_view_def[] = {
      .grow = 1,
      .state = offsetof(df_faces_view_block, faces_switch)},
 	{.kind = UI_DOCK,
-     .children = 5,
+     .children = 6,
      .id = DF_FACES_ID_FACES_DOCK,
      .grow = 1,
      .state = offsetof(df_faces_view_block, faces_dock)},
@@ -4170,6 +4279,11 @@ static ui_def faces_view_def[] = {
      .buffer = offsetof(df_faces_view_block, confirm_buf),
      .capacity = sizeof(((df_faces_view_block*)0)->confirm_buf)},
 	{.kind = UI_SPACER, .width = TILES_BAR + 6},
+	{.kind = UI_COLUMN, .children = 2 * HEAD_SLOTS, .dock = UI_OVER},
+	HEAD_SLOT_DEFS(0),
+	HEAD_SLOT_DEFS(6),
+	HEAD_SLOT_DEFS(12),
+	HEAD_SLOT_DEFS(18),
 	{.kind = UI_COLUMN, .children = 2, .dock = UI_OVER},
 	{.kind = UI_SPACER, .id = DF_FACES_ID_STACK_TOP},
 	{.kind = UI_ROW, .children = 3, .height = HEADING_BUTTON},
@@ -4191,9 +4305,11 @@ static ui_def faces_view_def[] = {
 	{.kind = UI_SPACER, .width = REVIEW_BUTTON},
 	REVIEW_BUTTON_DEF(DF_SUGGESTION_ACTION_CONFIRM, DF_ICON_CHECK, DF_T_BUTTON_CONFIRM),
 	{.kind = UI_SPACER},
-	{.kind = UI_ROW, .children = 4, .height = REVIEW_BUTTON},
+	{.kind = UI_ROW, .children = 6, .height = REVIEW_BUTTON},
 	{.kind = UI_SPACER},
 	REVIEW_BUTTON_DEF(DF_SUGGESTION_ACTION_NAME, DF_ICON_RENAME, DF_T_FACES_NAME_FACE),
+	{.kind = UI_SPACER},
+	REVIEW_BUTTON_DEF(DF_SUGGESTION_ACTION_HIDE, DF_ICON_CANCEL, DF_T_COMMAND_FACE_HIDE),
 	{.kind = UI_SPACER},
 	REVIEW_BUTTON_DEF(DF_SUGGESTION_ACTION_NOT_A_FACE, DF_ICON_BLOCK, DF_T_COMMAND_FACE_NOT_A_FACE),
 	{.kind = UI_LIST, .id = DF_FACES_ID_REVIEW_LIST, .grow = 1, .state = offsetof(df_faces_view_block, review_list)},
@@ -4433,6 +4549,7 @@ static uint32_t review_button_tip(df_face_suggestion_action action)
 	{
 	case DF_SUGGESTION_ACTION_CONFIRM: return DF_T_FACES_TIP_CONFIRM;
 	case DF_SUGGESTION_ACTION_REJECT: return DF_T_FACES_TIP_REJECT;
+	case DF_SUGGESTION_ACTION_HIDE: return DF_T_FACES_TIP_HIDE;
 	case DF_SUGGESTION_ACTION_NOT_A_FACE: return DF_T_FACES_TIP_NOT_A_FACE;
 	case DF_SUGGESTION_ACTION_NAME:
 	default: return DF_T_FACES_TIP_NAME;
@@ -4452,7 +4569,7 @@ static void place_review_buttons(uint64_t key, ld_rectf bounds)
 	if (cell >= 0)
 	{
 		((df_face_cell*)g_faces.cells.p)[cell].bounds = bounds;
-		df_face_suggestion_button at[4];
+		df_face_suggestion_button at[DF_SUGGESTION_ACTION_COUNT];
 		const size_t count = df_view_faces_suggestion_buttons(cell, at);
 		for (size_t i = 0; i < count; ++i)
 		{
@@ -4462,6 +4579,7 @@ static void place_review_buttons(uint64_t key, ld_rectf bounds)
 		const ld_rectf reject = df_view_faces_suggestion_button_bounds(cell, DF_SUGGESTION_ACTION_REJECT);
 		const ld_rectf confirm = df_view_faces_suggestion_button_bounds(cell, DF_SUGGESTION_ACTION_CONFIRM);
 		const ld_rectf name = df_view_faces_suggestion_button_bounds(cell, DF_SUGGESTION_ACTION_NAME);
+		const ld_rectf hide = df_view_faces_suggestion_button_bounds(cell, DF_SUGGESTION_ACTION_HIDE);
 		const ld_rectf block = df_view_faces_suggestion_button_bounds(cell, DF_SUGGESTION_ACTION_NOT_A_FACE);
 		/* A face scrolled partly out of sight keeps its buttons where they can be seen. */
 		const float lowest = room.height - (float)REVIEW_BUTTON;
@@ -4474,8 +4592,8 @@ static void place_review_buttons(uint64_t key, ld_rectf bounds)
 		rows[REVIEW_ROW_CONFIRM_LEFT].width = spacer_dips(confirm.x - reject.x - (float)REVIEW_BUTTON);
 		rows[REVIEW_ROW_BETWEEN].height = spacer_dips(under - top - (float)REVIEW_BUTTON);
 		rows[REVIEW_ROW_NAME_LEFT].width = spacer_dips(name.x - room.x);
-		rows[REVIEW_ROW_BLOCK_LEFT].width = spacer_dips(
-			block.x - name.x - (offered[DF_SUGGESTION_ACTION_NAME] ? (float)REVIEW_BUTTON : 0.0f));
+		rows[REVIEW_ROW_HIDE_LEFT].width = spacer_dips(hide.x - name.x - (float)REVIEW_BUTTON);
+		rows[REVIEW_ROW_BLOCK_LEFT].width = spacer_dips(block.x - hide.x - (float)REVIEW_BUTTON);
 		ui_update(&g_faces.block.view, DF_FACES_ID_FACES_DOCK);
 	}
 	g_faces.review_key = cell >= 0 ? key : 0;
@@ -4711,7 +4829,13 @@ static void update_bars_and_links(df_view_state* s)
 	df_array_free(&sel_rows);
 
 	ui_show(&g_faces.block.view, DF_FACES_ID_FACES_TITLE_BTN, can_rename_title);
-	ui_show(&g_faces.block.view, DF_FACES_ID_FACES_TITLE_LBL, !can_rename_title);
+	ui_theme theme;
+	df_window_theme(&theme);
+	g_faces.block.faces_title_lbl.color = can_rename_title ? theme.link : 0;
+	df_text_copy(dd_slice_of(g_faces.block.faces_clips_buf, sizeof g_faces.block.faces_clips_buf),
+	             dd_string_cstr(g_faces.faces_clips));
+	ui_show(&g_faces.block.view, DF_FACES_ID_FACES_CLIPS, g_faces.faces_clips[0] != '\0');
+	ui_update(&g_faces.block.view, DF_FACES_ID_FACES_CLIPS);
 	ui_update(&g_faces.block.view, DF_FACES_ID_FACES_TITLE_BTN);
 	ui_update(&g_faces.block.view, DF_FACES_ID_FACES_TITLE_LBL);
 	ui_update(&g_faces.block.view, DF_FACES_ID_FACES_DETAIL);
@@ -4732,6 +4856,7 @@ static void update_bars_and_links(df_view_state* s)
 	g_faces.block.people_order.value = DF_FACES_ID_PEOPLE_ORDER_FIRST + (uint32_t)df_view_faces_people_order();
 	ui_update(&g_faces.block.view, DF_FACES_ID_PEOPLE_ORDER);
 	g_faces.block.order.value = DF_FACES_ID_ORDER_FIRST + (uint32_t)g_faces.order;
+	ui_show(&g_faces.block.view, DF_FACES_ID_HOW_ROW, show_years && g_faces.cells.count > 1);
 	ui_show(&g_faces.block.view, DF_FACES_ID_ORDER, show_years && g_faces.cells.count > 1);
 	ui_update(&g_faces.block.view, DF_FACES_ID_ORDER);
 	const bool stacked = df_setting()->faces.stack_by_clip;
@@ -5229,6 +5354,7 @@ static void settle_stacks(df_view_state* s)
 		}
 	}
 
+	settle_headings();
 	const float gap = 2.0f;
 	const ld_rectf room = t->control.bounds;
 	const int32_t under = g_faces.pointer_over && g_faces.review_key != 0 ? cell_of_key(g_faces.review_key) : -1;
@@ -5287,6 +5413,112 @@ static void settle_stacks(df_view_state* s)
 	if (shown == ((g_faces.block.confirm.control.flags & UI_HIDDEN) != 0))
 	{
 		ui_show(view, DF_FACES_ID_CONFIRM, shown);
+	}
+}
+
+bool df_view_faces_heading_targets(int32_t heading, df_array* out_indices)
+{
+	(void)df_view_faces_cells_under(heading, out_indices);
+	int32_t* at = (int32_t*)out_indices->p;
+	const df_face_cell* cells = (const df_face_cell*)g_faces.cells.p;
+	size_t ticked = 0;
+	for (size_t i = 0; i < out_indices->count; ++i)
+	{
+		ticked += (cells[at[i]].ui_state & UI_ITEM_SELECTED) != 0;
+	}
+	if (ticked == 0)
+	{
+		return false;
+	}
+	size_t kept = 0;
+	for (size_t i = 0; i < out_indices->count; ++i)
+	{
+		if ((cells[at[i]].ui_state & UI_ITEM_SELECTED) != 0)
+		{
+			at[kept++] = at[i];
+		}
+	}
+	out_indices->count = kept;
+	return true;
+}
+
+/* Purpose: keeps the buttons over the headings in sight, saying how many faces each acts on. A heading partly out of
+   sight has none. Invariant: called from the page's tick, since it changes the layout. */
+static void settle_headings(void)
+{
+	ui_view* view = &g_faces.block.view;
+	const ui_tiles_state* t = &g_faces.block.faces_tiles;
+	const ui_section* secs = (const ui_section*)g_faces.sections.p;
+	df_face_heading* headings = (df_face_heading*)g_faces.headings.p;
+	const ld_rectf room = t->control.bounds;
+	const float gap = (float)faces_tiles_def()->gap;
+	const float height = heading_height();
+	float content = gap; /* where the section begins */
+	float end = 0.0f;    /* of the last slot's buttons */
+	uint32_t slot = 0;
+	df_array under;
+	df_array_init(&under, sizeof(int32_t));
+	for (size_t i = 0; t->columns > 0 && i < g_faces.sections.count && slot < HEAD_SLOTS; ++i)
+	{
+		const float top = content - t->items.scroll.offset.y + (height - (float)HEADING_BUTTON) * 0.5f;
+		content += height + (float)rows_of(secs[i].count) * (t->tile.height + gap) + gap;
+		const size_t at = secs[i].key >= 2 ? (size_t)(secs[i].key - 2) : g_faces.headings.count;
+		if (at >= g_faces.headings.count || headings[at].button_count == 0 ||
+		    headings[at].buttons[0].action == DF_HEADING_ACTION_CONFIRM_ALL || top < 0.0f)
+		{
+			continue;
+		}
+		if (top + (float)HEADING_BUTTON > room.height)
+		{
+			break;
+		}
+		const uint32_t first = DF_FACES_ID_HEAD_FIRST + slot * HEAD_PARTS;
+		set_def_size(first + HEAD_TOP, 0, spacer_dips(top - end));
+		(faces_def_of(first + HEAD_TOP) + 1)->height = HEADING_BUTTON; /* their row */
+		end = top + (float)HEADING_BUTTON;
+		const bool ticked = df_view_faces_heading_targets((int32_t)at, &under);
+		g_faces.head_heading[slot] = (int32_t)at;
+		g_faces.head_ticked[slot] = ticked;
+		for (uint32_t b = 0; b < HEAD_PARTS - HEAD_BUTTON; ++b)
+		{
+			ui_button_state* button = &g_faces.block.head[slot][b];
+			const bool shown = b < headings[at].button_count;
+			if (shown)
+			{
+				const df_face_heading_action action = headings[at].buttons[b].action;
+				headings[at].buttons[b].bounds = button->control.bounds;
+				g_faces.head_action[slot][b] = action;
+				button->icon = (uint32_t)df_view_faces_heading_action_icon(action);
+				char text[sizeof g_faces.block.head_buf[0][0]];
+				const dd_string says = df_view_faces_heading_button_text(action, under.count, ticked,
+				                                                         dd_slice_of(text, sizeof text));
+				char* buffer = g_faces.block.head_buf[slot][b];
+				if (!dd_string_eq(says, dd_string_cstr(buffer)))
+				{
+					df_text_copy(dd_slice_of(buffer, sizeof text), says);
+					ui_update(view, first + HEAD_BUTTON + b);
+				}
+			}
+			if (shown == ((button->control.flags & UI_HIDDEN) != 0))
+			{
+				ui_show(view, first + HEAD_BUTTON + b, shown);
+			}
+		}
+		++slot;
+	}
+	df_array_free(&under);
+	for (; slot < HEAD_SLOTS; ++slot)
+	{
+		const uint32_t first = DF_FACES_ID_HEAD_FIRST + slot * HEAD_PARTS;
+		set_def_size(first + HEAD_TOP, 0, 0);
+		(faces_def_of(first + HEAD_TOP) + 1)->height = 1;
+		for (uint32_t b = 0; b < HEAD_PARTS - HEAD_BUTTON; ++b)
+		{
+			if ((g_faces.block.head[slot][b].control.flags & UI_HIDDEN) == 0)
+			{
+				ui_show(view, first + HEAD_BUTTON + b, false);
+			}
+		}
 	}
 }
 
@@ -5474,22 +5706,12 @@ static uint32_t faces_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			}
 			return UI_DONE;
 		}
-		if (e->id == DF_FACES_ID_FACES_TILES)
+		if (e->id >= DF_FACES_ID_HEAD_FIRST && e->id <= DF_FACES_ID_HEAD_LAST)
 		{
-			for (int32_t i = 0; i < (int32_t)g_faces.headings.count; ++i)
-			{
-				const df_face_heading* h = (const df_face_heading*)df_array_at(&g_faces.headings, (size_t)i);
-				for (uint32_t b = 0; b < h->button_count; ++b)
-				{
-					const df_face_heading_action action = h->buttons[b].action;
-					if (heading_action_key((size_t)i, action) == e->item)
-					{
-						df_view_faces_press_heading_button(s, i, action);
-						return UI_DONE;
-					}
-				}
-			}
-			break;
+			const uint32_t slot = (e->id - DF_FACES_ID_HEAD_FIRST) / HEAD_PARTS;
+			const uint32_t button = (e->id - DF_FACES_ID_HEAD_FIRST) % HEAD_PARTS - HEAD_BUTTON;
+			df_view_faces_press_heading_button(s, g_faces.head_heading[slot], g_faces.head_action[slot][button]);
+			return UI_DONE;
 		}
 		if (e->id == DF_FACES_ID_STACKS)
 		{
@@ -5741,8 +5963,24 @@ static uint32_t faces_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			const df_face_suggestion_action action = (df_face_suggestion_action)(e->id - DF_FACES_ID_REVIEW_FIRST);
 			uint8_t what[DF_NAME_CAP + 64];
-			(void)ui_reply_text(reply, df_view_faces_suggestion_action_text(action, dd_slice_of(what, sizeof what)));
+			const int32_t at = cell_of_key(g_faces.review_key);
+			const bool offered = at >= 0 && ((const df_face_cell*)g_faces.cells.p)[at].member == DF_MEMBER_SUGGESTED;
+			(void)ui_reply_text(reply,
+			                    df_view_faces_suggestion_action_text(action, offered, dd_slice_of(what, sizeof what)));
 			(void)ui_reply_detail(reply, df_tt(review_button_tip(action)));
+			return UI_ANSWERED;
+		}
+		if (e->id >= DF_FACES_ID_HEAD_FIRST && e->id <= DF_FACES_ID_HEAD_LAST)
+		{
+			const uint32_t slot = (e->id - DF_FACES_ID_HEAD_FIRST) / HEAD_PARTS;
+			const uint32_t button = (e->id - DF_FACES_ID_HEAD_FIRST) % HEAD_PARTS - HEAD_BUTTON;
+			(void)ui_reply_text(reply, df_tt(df_view_faces_heading_button_hint(g_faces.head_action[slot][button],
+			                                                                   g_faces.head_ticked[slot])));
+			return UI_ANSWERED;
+		}
+		if (e->id == DF_FACES_ID_FACES_TITLE_BTN)
+		{
+			(void)ui_reply_text(reply, df_tt(DF_T_COMMAND_FACE_RENAME_PERSON));
 			return UI_ANSWERED;
 		}
 		if (e->id == DF_FACES_ID_STACKED || e->id == DF_FACES_ID_STACK_CLOSE || e->id == DF_FACES_ID_CONFIRM)
@@ -5786,14 +6024,6 @@ static uint32_t faces_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 				{
 					(void)ui_reply_text(reply, secs[i].title); /* the section bar's band under the pointer */
 					return UI_ANSWERED;
-				}
-				for (size_t a = 0; a < UI_SECTION_ACTIONS; ++a)
-				{
-					if (secs[i].actions[a].key != 0 && secs[i].actions[a].key == e->item)
-					{
-						(void)ui_reply_text(reply, secs[i].actions[a].name);
-						return UI_ANSWERED;
-					}
 				}
 			}
 			const df_face_cell* cells = (const df_face_cell*)g_faces.cells.p;
@@ -6734,7 +6964,7 @@ dd_status df_view_faces_cells_under(int32_t heading, df_array* out_indices)
 	return DD_OK;
 }
 
-size_t df_view_faces_shortcuts_of(int32_t cell, df_face_suggestion_action out[4])
+size_t df_view_faces_shortcuts_of(int32_t cell, df_face_suggestion_action out[DF_SUGGESTION_ACTION_COUNT])
 {
 	const df_view_state* vs = g_faces.state != NULL ? g_faces.state : df_view_state_instance();
 	if (cell < 0 || (size_t)cell >= g_faces.cells.count || !df_view_faces_book_editable(vs))
@@ -6742,25 +6972,26 @@ size_t df_view_faces_shortcuts_of(int32_t cell, df_face_suggestion_action out[4]
 		return 0;
 	}
 	const df_face_cell* c = (const df_face_cell*)df_array_at(&g_faces.cells, (size_t)cell);
+	/* A closed stack opens first: a button on it would take the top face alone. */
+	if (!c->shown.has_face || c->hidden || c->not_a_face || stack_is_closed(c))
+	{
+		return 0;
+	}
+	size_t count = 0;
 	if (c->member == DF_MEMBER_SUGGESTED)
 	{
-		out[0] = DF_SUGGESTION_ACTION_CONFIRM;
-		out[1] = DF_SUGGESTION_ACTION_REJECT;
-		out[2] = DF_SUGGESTION_ACTION_NAME;
-		out[3] = DF_SUGGESTION_ACTION_NOT_A_FACE;
-		return 4;
+		out[count++] = DF_SUGGESTION_ACTION_CONFIRM;
+		out[count++] = DF_SUGGESTION_ACTION_REJECT;
 	}
-	if (c->probably_not_face && c->shown.has_face)
-	{
-		out[0] = DF_SUGGESTION_ACTION_NOT_A_FACE;
-		return 1;
-	}
-	return 0;
+	out[count++] = DF_SUGGESTION_ACTION_NAME;
+	out[count++] = DF_SUGGESTION_ACTION_HIDE;
+	out[count++] = DF_SUGGESTION_ACTION_NOT_A_FACE;
+	return count;
 }
 
-size_t df_view_faces_suggestion_buttons(int32_t cell, df_face_suggestion_button out[4])
+size_t df_view_faces_suggestion_buttons(int32_t cell, df_face_suggestion_button out[DF_SUGGESTION_ACTION_COUNT])
 {
-	df_face_suggestion_action acts[4];
+	df_face_suggestion_action acts[DF_SUGGESTION_ACTION_COUNT];
 	size_t n = df_view_faces_shortcuts_of(cell, acts);
 	for (size_t i = 0; i < n; ++i)
 	{
@@ -6788,6 +7019,7 @@ ld_rectf df_view_faces_suggestion_button_bounds(int32_t index, df_face_suggestio
 	/* On the other side, so that neither is pressed for the other. */
 	case DF_SUGGESTION_ACTION_REJECT: return (ld_rectf){cb.x + inset, cb.y + inset, bw, bw};
 	case DF_SUGGESTION_ACTION_NAME: return (ld_rectf){cb.x + inset, bottom, bw, bw};
+	case DF_SUGGESTION_ACTION_HIDE: return (ld_rectf){cb.x + (cb.width - bw) * 0.5f, bottom, bw, bw};
 	case DF_SUGGESTION_ACTION_NOT_A_FACE: return (ld_rectf){right, bottom, bw, bw};
 	default: return cb;
 	}

@@ -650,7 +650,7 @@ static void write_faces_answer(size_t listed, size_t offset, ui_agent_result* re
 			txt_json_writer_member_boolean(json, df_cs("probably_not_a_face"), c->probably_not_face);
 			write_at(json, df_view_faces_cell_bounds((int32_t)i));
 
-			df_face_suggestion_button shortcuts[4];
+			df_face_suggestion_button shortcuts[DF_SUGGESTION_ACTION_COUNT];
 			const size_t scount = df_view_faces_suggestion_buttons((int32_t)i, shortcuts);
 			if (scount > 0)
 			{
@@ -660,6 +660,7 @@ static void write_faces_answer(size_t listed, size_t offset, ui_agent_result* re
 				{
 					uint8_t sbuf[DF_NAME_CAP];
 					const dd_string slabel = df_view_faces_suggestion_action_text(shortcuts[si].action,
+					                                                              c->member == DF_MEMBER_SUGGESTED,
 					                                                              dd_slice_of(sbuf, sizeof sbuf));
 					txt_json_writer_object(json);
 					txt_json_writer_member_text(json, df_cs("label"), slabel);

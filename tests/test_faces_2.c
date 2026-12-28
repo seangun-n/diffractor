@@ -1588,14 +1588,28 @@ static void should_name_or_hide_a_whole_unknown_group_from_its_heading(dd_test* 
 	                      headings[2].button_count == 1 && headings[2].buttons[0].action == DF_HEADING_ACTION_HIDE,
 	                  "a run can be named or hidden; the unique and unclear faces only hidden", __FILE__, __LINE__);
 
-	/* The headings on the page carry the buttons, and a press of one is heard. */
-	const ui_binding* shown = &faces_page_tiles()->items.binding;
-	uint32_t with_buttons = 0;
-	for (uint32_t i = 0; i < shown->section_count; ++i)
-	{
-		with_buttons += shown->sections[i].actions[0].key != 0 && shown->sections[i].actions[0].icon != 0 ? 1u : 0u;
-	}
-	df_expect_u32_eq(t, 3, with_buttons, "each heading shows its buttons", __FILE__, __LINE__);
+	/* With faces selected under a heading its buttons are about those alone. */
+	df_array targets;
+	df_array_init(&targets, sizeof(int32_t));
+	const int32_t ticked[2] = {0, 2};
+	df_expect_bool_eq(t, false, df_view_faces_heading_targets(0, &targets), "none is selected", __FILE__, __LINE__);
+	df_expect_size_eq(t, 3, targets.count, "so the buttons are about the whole run", __FILE__, __LINE__);
+	df_view_faces_select_cells(&fx->state, (dd_view_i32){ticked, 2});
+	df_expect_bool_eq(t, true, df_view_faces_heading_targets(0, &targets) && i32_array_eq(&targets, ticked, 2),
+	                  "then about the two selected", __FILE__, __LINE__);
+	df_expect_bool_eq(t, false, df_view_faces_heading_targets(2, &targets),
+	                  "which are not under the heading of another group", __FILE__, __LINE__);
+	uint8_t says[96];
+	df_expect_text_eq(t, df_cs("Name selected (2)"),
+	                  df_view_faces_heading_button_text(DF_HEADING_ACTION_NAME, 2, true,
+	                                                    dd_slice_of(says, sizeof says)),
+	                  "and the button says so", __FILE__, __LINE__);
+	df_expect_text_eq(t, df_cs("Hide all (3)"),
+	                  df_view_faces_heading_button_text(DF_HEADING_ACTION_HIDE, 3, false,
+	                                                    dd_slice_of(says, sizeof says)),
+	                  "with words and how many", __FILE__, __LINE__);
+	df_array_free(&targets);
+
 	df_face_book* book = &fx->index.faces->book;
 	df_view_faces_press_heading_button(&fx->state, 2, DF_HEADING_ACTION_HIDE);
 	df_array m_u1;
@@ -1626,13 +1640,8 @@ static void should_name_or_hide_a_whole_unknown_group_from_its_heading(dd_test* 
 	df_array_free(&m_u2);
 	df_array_free(&m_single);
 
-	uint32_t tiles_id = 0;
-	const ui_view* page = df_view_faces_ops.view();
-	for (uint32_t i = 0; i < page->count; ++i)
-	{
-		tiles_id = page->def[i].kind == UI_TILES ? page->def[i].id : tiles_id;
-	}
-	faces_page_event(&fx->state, UI_EV_PRESS, tiles_id, shown->sections[0].actions[0].key, 0);
+	df_view_faces_select_cells(&fx->state, (dd_view_i32){NULL, 0});
+	df_view_faces_press_heading_button(&fx->state, 0, DF_HEADING_ACTION_NAME);
 	df_array sel;
 	df_array_init(&sel, sizeof(int32_t));
 	(void)df_view_faces_selected_cells(&sel);
@@ -2464,13 +2473,15 @@ static void should_list_unknown_faces_like_one_marked_not_a_face_apart_as_probab
 	df_array_free(&m2);
 	df_array_free(&m3);
 
-	df_face_suggestion_button shortcuts[4];
+	df_face_suggestion_button shortcuts[DF_SUGGESTION_ACTION_COUNT];
 	const size_t scount = df_view_faces_suggestion_buttons(faces_view_fixture_cell_of(like), shortcuts);
-	df_face_suggestion_button p_shortcuts[4];
+	df_face_suggestion_button p_shortcuts[DF_SUGGESTION_ACTION_COUNT];
 	const size_t p_scount = df_view_faces_suggestion_buttons(faces_view_fixture_cell_of(person), p_shortcuts);
 	df_expect_bool_eq(t, true,
-	                  scount == 1 && shortcuts[0].action == DF_SUGGESTION_ACTION_NOT_A_FACE && p_scount == 0,
-	                  "each has a shortcut that says it is not a face", __FILE__, __LINE__);
+	                  scount == 3 && shortcuts[0].action == DF_SUGGESTION_ACTION_NAME &&
+	                      shortcuts[1].action == DF_SUGGESTION_ACTION_HIDE &&
+	                      shortcuts[2].action == DF_SUGGESTION_ACTION_NOT_A_FACE && p_scount == 3,
+	                  "each can be named, hidden or said to be no face, as any unknown face can", __FILE__, __LINE__);
 	if (scount > 0)
 	{
 		const df_faces_shown target = like_cell->shown;
