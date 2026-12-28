@@ -2649,6 +2649,11 @@ df_view_type df_view_state_full_screen_leads_back(df_view_state* self)
 	return faces ? DF_VIEW_TYPE_FACES : DF_VIEW_TYPE_ITEMS;
 }
 
+bool df_view_state_full_screen_selects_first(const df_view_state* self)
+{
+	return !self->full_screen_from_faces && self->selected.items.count == 0 && self->display_items.items.count > 0;
+}
+
 void df_view_state_set_view_mode(df_view_state* self, df_view_type m)
 {
 	if (self->view_mode == m)

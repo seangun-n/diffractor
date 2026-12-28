@@ -29,7 +29,7 @@ typedef struct df_tag_chip
 } df_tag_chip;
 
 /* The window's body face, which a label's text is set in: docs of pf_fonts, whose defaults the application keeps. */
-draw_font df_window_body_font(draw_text_cache* cache, float scale)
+draw_font df_window_font(draw_text_cache* cache, float pixels, uint16_t weight)
 {
 	draw_font_desc desc;
 	memset(&desc, 0, sizeof desc);
@@ -42,10 +42,28 @@ draw_font df_window_body_font(draw_text_cache* cache, float scale)
 	{
 		desc.family = dd_string_make(family, length);
 	}
-	desc.size = roundf(16.0f * scale);
-	desc.weight = 400;
+	desc.size = roundf(pixels);
+	desc.weight = weight;
 	draw_font font = 0;
 	return draw_font_make(cache, &desc, &font) == DD_OK ? font : 0;
+}
+
+draw_font df_window_body_font(draw_text_cache* cache, float scale)
+{
+	return df_window_font(cache, 16.0f * scale, 400);
+}
+
+ld_rect df_text_on_capitals(draw_text_cache* cache, draw_font font, ld_rect bounds)
+{
+	draw_font_info info;
+	if (font == 0 || draw_font_metrics(cache, font, &info) != DD_OK)
+	{
+		return bounds;
+	}
+	/* A capital is about a quarter taller than a "0" is wide in the faces this window uses. */
+	const float middle = (float)info.ascent - (float)info.avg_char_width * 0.625f;
+	const int32_t down = (int32_t)lroundf((float)info.height * 0.5f - middle);
+	return (ld_rect){bounds.left, bounds.top + down, bounds.right, bounds.bottom + down};
 }
 
 /* The colors the window is drawn in: the application's where it names them, else the ones that follow the system. */
@@ -194,8 +212,8 @@ void df_tag_chips_paint(df_tag_chips* self, const ui_paint_event* p)
 		draw_list_stroke_rounded_rect(p->rec, box, radius, fmaxf(1.0f, scale), on ? chosen : edge);
 		const ld_rect inner = {box.left + pad, box.top, box.right - pad + 1, box.bottom};
 		draw_list_clip_push(p->rec, inner);
-		df_monitor_draw_text(p, font, DRAW_TEXT_SINGLE_LINE, chip->text, inner, on ? chosen_text : text,
-		                     (draw_highlight_view){NULL, 0});
+		df_monitor_draw_text(p, font, DRAW_TEXT_SINGLE_LINE, chip->text, df_text_on_capitals(p->text, font, inner),
+		                     on ? chosen_text : text, (draw_highlight_view){NULL, 0});
 		draw_list_clip_pop(p->rec);
 	}
 }

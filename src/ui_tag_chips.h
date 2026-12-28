@@ -19,6 +19,10 @@
 
 /* The window's body font and colors, for what is painted into a canvas in it. */
 draw_font df_window_body_font(draw_text_cache* cache, float scale);
+draw_font df_window_font(draw_text_cache* cache, float pixels, uint16_t weight);
+/* The box a single line is drawn in for its capitals to be in the middle of bounds: a line's own middle is above that,
+   for the room it keeps below for a "g". */
+ld_rect df_text_on_capitals(draw_text_cache* cache, draw_font font, ld_rect bounds);
 void df_window_theme(ui_theme* out);
 /* The edge between two panes, dragged anywhere along it: a line, with no grip to be taken for a scroll bar. */
 void df_paint_edge(const ui_paint_event* p);

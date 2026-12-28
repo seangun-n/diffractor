@@ -9296,6 +9296,70 @@ static void should_select_faces_with_shift_and_show_buttons_under_the_pointer(dd
 	item_faces_end(t, &f);
 }
 
+// A suggestion stands out below an item from what is confirmed: in dashes with a question mark, which gives its corner to
+// Not this person under the pointer. What needs a name and what is selected are marked as they were.
+static void should_mark_a_suggested_face_apart_from_a_confirmed_one(dd_test* t)
+{
+	item_faces_test f;
+	if (!item_faces_begin(t, &f))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	df_view_state* s = &p->fx->state;
+	show_tile_item(p, 0);
+	df_face_search_configure(p->fx->index.faces, true, true, true);
+	df_view_items_faces_changed(s);
+	ui_frame frame = {0};
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	df_expect_u32_eq(t, DF_ITEM_FACE_MARK_UNNAMED, df_view_items_face_marks_for_tests(0), "one with no name is amber",
+	                 __FILE__, __LINE__);
+	df_expect_u32_eq(t, DF_ITEM_FACE_MARK_DASHES | DF_ITEM_FACE_MARK_QUESTION, df_view_items_face_marks_for_tests(1),
+	                 "a suggestion has dashes and a question mark", __FILE__, __LINE__);
+	DD_EXPECT(t, press_item_faces(t, p, UI_ROLE_LINK, df_cs("Robin")));
+	df_view_items_sync_face_hover();
+	df_expect_u32_eq(t, DF_ITEM_FACE_MARK_PICKED, df_view_items_face_marks_for_tests(1),
+	                 "selected and under the pointer it has the accent, and its button that corner", __FILE__,
+	                 __LINE__);
+	show_tile_item(p, 1);
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	df_expect_u32_eq(t, 0, df_view_items_face_marks_for_tests(0), "one confirmed has none", __FILE__, __LINE__);
+	item_faces_end(t, &f);
+}
+
+// A tall video gives up height for the heading and the first row of faces below it, but never more than half the pane.
+static void should_leave_the_first_row_of_faces_in_sight_below_a_tall_video(dd_test* t)
+{
+	df_expect_f64_eq(t, 584.0, (double)df_view_items_media_most(1000.0f, 200.0f, 200.0f),
+	                 "what is left over what is below", __FILE__, __LINE__);
+	df_expect_f64_eq(t, 300.0, (double)df_view_items_media_most(600.0f, 200.0f, 200.0f),
+	                 "half the pane in a low window", __FILE__, __LINE__);
+}
+
+// A face opens its clip in full screen before the clip's folder is listed, so nothing is selected yet. Taking the first
+// item for it, and letting go of that on leaving, left the clip playing with nothing selected and no faces below it.
+static void should_keep_the_clip_a_face_opened_selected(dd_test* t)
+{
+	tile_paint_fixture* p = tile_paint_open(t, "fromfaces");
+	if (p == NULL)
+	{
+		return;
+	}
+	df_view_state* s = &p->fx->state;
+	df_view_state_select_nothing(s);
+	DD_EXPECT_OK(t, df_item_set_add(&s->display_items, df_listing_at_order(&s->listing, 0)));
+	df_expect_bool_eq(t, true, df_view_state_full_screen_selects_first(s), "with nothing selected the first item opens",
+	                  __FILE__, __LINE__);
+	s->full_screen_from_faces = true;
+	df_expect_bool_eq(t, false, df_view_state_full_screen_selects_first(s), "but a face's clip is on its way", __FILE__,
+	                  __LINE__);
+	s->full_screen_from_faces = false;
+	show_tile_item(p, 0);
+	df_expect_bool_eq(t, false, df_view_state_full_screen_selects_first(s), "and what is selected opens itself",
+	                  __FILE__, __LINE__);
+	tile_paint_close(t, p);
+}
+
 // One press confirms every suggestion below an item.
 static void should_confirm_every_suggestion_below_an_item(dd_test* t)
 {
@@ -10973,6 +11037,11 @@ static const dd_test_case view_2_cases[] = {
 	{"Should list the faces of the shown item", should_list_the_faces_of_the_shown_item},
 	{"Should select faces with Shift and show buttons under the pointer",
      should_select_faces_with_shift_and_show_buttons_under_the_pointer},
+	{"Should mark a suggested face apart from a confirmed one",
+     should_mark_a_suggested_face_apart_from_a_confirmed_one},
+	{"Should leave the first row of faces in sight below a tall video",
+     should_leave_the_first_row_of_faces_in_sight_below_a_tall_video},
+	{"Should keep the clip a face opened selected", should_keep_the_clip_a_face_opened_selected},
 	{"Should name several faces of the shown item at once", should_name_several_faces_of_the_shown_item_at_once},
 	{"Should show buttons on the suggested face pointed at", should_show_buttons_on_the_suggested_face_pointed_at},
 	{"Should confirm every suggestion below an item", should_confirm_every_suggestion_below_an_item},

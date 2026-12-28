@@ -1865,7 +1865,8 @@ void df_frame_toggle_full_screen(void)
 
 	if (vs->is_full_screen)
 	{
-		if (vs->selected.items.count == 0 && vs->display_items.items.count > 0)
+		state.full_screen_auto_selected = 0;
+		if (df_view_state_full_screen_selects_first(vs))
 		{
 			df_view_state_select_next(vs, true, false, false);
 			state.full_screen_auto_selected = vs->focus_key;

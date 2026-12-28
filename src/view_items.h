@@ -207,6 +207,19 @@ void df_view_items_hold_shift_for_test(bool held);
 /* Shows the buttons of the face the pointer is on, or a key brought the keyboard to, and hides the others'. The playback
    tick calls it, since nothing tells the view what is pointed at. UI thread. */
 void df_view_items_sync_face_hover(void);
+/* Keeps the first row of faces in sight below a tall picture. The view's tick calls it. */
+void df_view_items_settle_faces_room(void);
+/* The most height the media above the faces takes: what the pane has over what is between them and the first row. */
+float df_view_items_media_most(float viewport, float between, float first_row);
+/* What marks the face at i, of those below the item. */
+enum
+{
+	DF_ITEM_FACE_MARK_UNNAMED = 1, /* amber */
+	DF_ITEM_FACE_MARK_PICKED = 2,
+	DF_ITEM_FACE_MARK_DASHES = 4, /* a suggestion */
+	DF_ITEM_FACE_MARK_QUESTION = 8
+};
+uint32_t df_view_items_face_marks_for_tests(uint32_t i);
 /* Paints where the clip shown matches the starting clip over the timeline it plays on (docs/looks.md#playing). */
 void df_media_timeline_paint_look(const df_view_state* s, const ui_paint_event* p);
 

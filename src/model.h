@@ -888,6 +888,9 @@ void df_view_state_set_view_mode(df_view_state* self, df_view_type m);
 /* The view that leaving full screen returns to: Faces where a face opened it, otherwise Items. Asked once, as it is
    left. */
 df_view_type df_view_state_full_screen_leads_back(df_view_state* self);
+/* Whether full screen, as it opens, selects the first item and lets go of it on leaving: nothing is selected, and it is
+   not a face's clip that is opening, whose own selection follows its listing. */
+bool df_view_state_full_screen_selects_first(const df_view_state* self);
 void df_view_state_play(df_view_state* self);
 /* Plays the item just opened, at once or as soon as it is ready. Autoplay stays as the user left it. */
 void df_view_state_play_opened(df_view_state* self, uint64_t item_key);

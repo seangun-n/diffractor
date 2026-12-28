@@ -6130,6 +6130,52 @@ static void clear_face_cells(df_view_state* s)
 	state.block.faces.count = 0;
 }
 
+static ui_def* items_def_of(uint32_t id)
+{
+	for (size_t i = 0; i < sizeof items_def / sizeof items_def[0]; ++i)
+	{
+		if (items_def[i].id == id)
+		{
+			return &items_def[i];
+		}
+	}
+	return NULL;
+}
+
+float df_view_items_media_most(float viewport, float between, float first_row)
+{
+	return fmaxf(viewport - 16.0f - between - first_row, viewport * 0.5f); /* 16: the column's edges */
+}
+
+/* Purpose: leaves the heading and the first row of the faces in sight below a tall picture, which gives up height for
+   them as it does for the panels between, down to half the pane. The rows after the first scroll.
+   Invariant: called from the view's tick, since it reads the last layout and changes the next. */
+void df_view_items_settle_faces_room(void)
+{
+	const df_items_view_block* b = &state.block;
+	const float viewport = b->media_scroll.scroll.viewport.height;
+	const ld_rectf faces = b->faces_section.control.bounds;
+	int16_t height = 0;
+	if (b->root_switch.shown == 0u && viewport > 0.0f && faces.height > 0.0f)
+	{
+		float first = faces.height;
+		if (b->faces.count != 0 && b->face_cells[0].box.control.bounds.height > 0.0f)
+		{
+			const ld_rectf cell = b->face_cells[0].box.control.bounds;
+			first = fminf(first, cell.y + cell.height + 8.0f - faces.y);
+		}
+		const ld_rectf media = b->media_switch.control.bounds;
+		const float between = faces.y - (media.y + media.height);
+		height = (int16_t)df_clamp_f64((double)df_view_items_media_most(viewport, between, first), 1.0, 32000.0);
+	}
+	ui_def* media = items_def_of(ID_MEDIA_SWITCH);
+	if (abs(media->max_height - height) > 1)
+	{
+		media->max_height = height;
+		ui_update(&state.block.view, ID_MEDIA_SCROLL);
+	}
+}
+
 /* Purpose: puts tiles into their cells. ctx packs the turn they were asked in above the first tile's cell. */
 static void show_face_tiles(void* ctx, const df_image* const* tiles, size_t count)
 {
@@ -6319,18 +6365,56 @@ static void sync_faces_button(uint32_t id, ui_button_state* button, dd_slice_u8 
 	ui_update(&state.block.view, id);
 }
 
-/* Purpose: outlines a face that needs a name in amber, so that it stands out from those that have one, and marks one
-   selected with the accent's outline and a tick in its corner. origin is the marks' own place in the view. */
+/* Purpose: a rectangle's outline in dashes, from its corners inward, so that every corner is drawn. */
+static void paint_dashed_rect(draw_recorder* rec, ld_rect r, int32_t line, draw_color color)
+{
+	const int32_t dash = line * 2;
+	for (int32_t axis = 0; axis < 2; ++axis)
+	{
+		const int32_t from = axis == 0 ? r.left : r.top;
+		const int32_t length = (axis == 0 ? r.right : r.bottom) - from;
+		/* An odd number of equal parts: a dash at each end and a gap between every two. */
+		const int32_t parts = df_max_i32(1, ((length / dash) - 1) | 1);
+		for (int32_t i = 0; i < parts; i += 2)
+		{
+			const int32_t a = from + (int32_t)((int64_t)length * i / parts);
+			const int32_t b = from + (int32_t)((int64_t)length * (i + 1) / parts);
+			const ld_rect first = axis == 0 ? (ld_rect){a, r.top, b, r.top + line}
+			                                : (ld_rect){r.left, a, r.left + line, b};
+			const ld_rect last = axis == 0 ? (ld_rect){a, r.bottom - line, b, r.bottom}
+			                               : (ld_rect){r.right - line, a, r.right, b};
+			draw_list_fill_rect(rec, first, color);
+			draw_list_fill_rect(rec, last, color);
+		}
+	}
+}
+
+/* Purpose: how a face below the item stands out: one that needs a name in amber, a suggestion by dashes and a question
+   mark, one selected by the accent's outline and a tick, and one confirmed by nothing. */
+uint32_t df_view_items_face_marks_for_tests(uint32_t i)
+{
+	const df_item_face_cell* cell = &state.block.face_cells[i];
+	const bool picked = cell->pick.checked != 0;
+	return (picked ? (uint32_t)DF_ITEM_FACE_MARK_PICKED : 0u) |
+	       (!picked && !cell->named ? (uint32_t)DF_ITEM_FACE_MARK_UNNAMED : 0u) |
+	       (!picked && cell->offered ? (uint32_t)DF_ITEM_FACE_MARK_DASHES : 0u) |
+	       (cell->offered && !cell->over ? (uint32_t)DF_ITEM_FACE_MARK_QUESTION : 0u); /* else a button is there */
+}
+
+/* Purpose: paints the marks of each face. origin is the marks' own place in the view. */
 static void paint_face_marks(const ui_paint_event* p, ld_rectf origin)
 {
 	ui_theme theme;
 	ui_theme_defaults(true, &theme);
+	ui_theme window;
+	df_window_theme(&window);
 	for (uint32_t i = 0; i < state.block.faces.count; ++i)
 	{
 		const df_item_face_cell* cell = &state.block.face_cells[i];
-		const bool picked = cell->pick.checked != 0;
+		const uint32_t marks = df_view_items_face_marks_for_tests(i);
+		const bool picked = (marks & DF_ITEM_FACE_MARK_PICKED) != 0;
 		const ld_rectf b = cell->picture.control.bounds;
-		if ((cell->named && !picked) || b.width <= 0.0f)
+		if (marks == 0 || b.width <= 0.0f)
 		{
 			continue;
 		}
@@ -6340,7 +6424,25 @@ static void paint_face_marks(const ui_paint_event* p, ld_rectf origin)
 		const ld_rect edge = {(int32_t)lroundf(left) - line, (int32_t)lroundf(top) - line,
 		                      (int32_t)lroundf(left + b.width * p->scale) + line,
 		                      (int32_t)lroundf(top + b.height * p->scale) + line};
-		draw_list_stroke_rect(p->rec, edge, line, ui_color_draw(picked ? theme.accent : needs_name_color));
+		if ((marks & DF_ITEM_FACE_MARK_DASHES) != 0)
+		{
+			paint_dashed_rect(p->rec, edge, line, ui_color_draw(window.text));
+		}
+		else
+		{
+			draw_list_stroke_rect(p->rec, edge, line, ui_color_draw(picked ? theme.accent : needs_name_color));
+		}
+		if ((marks & DF_ITEM_FACE_MARK_QUESTION) != 0)
+		{
+			const int32_t mark = (int32_t)lroundf(22.0f * p->scale);
+			const int32_t in = picked ? line : 0;
+			const ld_rect ground = {edge.left + in, edge.top + in, edge.left + in + mark, edge.top + in + mark};
+			draw_list_fill_rect(p->rec, ground, ui_color_draw(window.text));
+			const draw_font font = df_window_font(p->text, 17.0f * p->scale, 700);
+			df_monitor_draw_text(p, font, DRAW_TEXT_SINGLE_LINE_CENTRE, df_cs("?"),
+			                     df_text_on_capitals(p->text, font, ground), ui_color_draw(window.ground),
+			                     (draw_highlight_view){NULL, 0});
+		}
 		if (picked && !cell->over) /* a button is in that corner then */
 		{
 			const float mark = 22.0f * p->scale;
@@ -7315,18 +7417,6 @@ static bool timeline_key(ui_view* view, const ui_input* in)
 	return true;
 }
 
-static ui_def* items_def_of(uint32_t id)
-{
-	for (size_t i = 0; i < sizeof items_def / sizeof items_def[0]; ++i)
-	{
-		if (items_def[i].id == id)
-		{
-			return &items_def[i];
-		}
-	}
-	return NULL;
-}
-
 /* Keeps what covers the bar between the panes over it. Invariant: called from a tick, since it changes the layout. */
 static void place_edge_cover(void)
 {
@@ -7517,6 +7607,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			df_tag_chips_settle(&state.tag_chips, view, ID_SELECTION_TAG_TEXT, &state.block.selection_tag_text);
 			df_view_items_sync_face_hover();
+			df_view_items_settle_faces_room();
 			if (s != NULL && state.block.root_switch.shown == 1u)
 			{
 				df_zoom_nav_tick(&state.zoom_nav, &state.block.view, ID_ZOOM_VIEWER, &state.block.zoom_viewer, s);
