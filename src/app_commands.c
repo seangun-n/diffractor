@@ -1363,6 +1363,8 @@ static const ui_menu_entry menu_media_details_entries[] = {
 	{.command = DF_CMD_TOOL_FILE_PROPERTIES},
 };
 
+static const ui_menu_entry menu_tag_order_entries[] = {{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_TAG_ORDER}};
+
 static const ui_menu_entry menu_sidebar_entries[] = {
 	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_SIDEBAR_ROWS},
 	{.command = DF_CMD_REFRESH},
@@ -1731,6 +1733,10 @@ static const ui_menu menus_table[] = {
 	 .label = DF_T_MORE,
 	 .entries = menu_item_more_entries,
 	 .entry_count = 2},
+	{.id = DF_MENU_TAG_ORDER,
+	 .label = DF_T_SIDEBAR_TAGS_SORT,
+	 .entries = menu_tag_order_entries,
+	 .entry_count = 1},
 };
 
 static ui_app_def app_def = {

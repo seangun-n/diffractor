@@ -225,6 +225,7 @@ dd_string df_sidebar_globe_hint_for_test(ld_rectf bounds, ld_pointf pt, dd_slice
 ld_pointf df_sidebar_globe_expand_center_for_test(ld_rectf bounds);
 dd_string df_sidebar_face_row_hint_for_test(ld_rectf bounds, ld_pointf pt, dd_slice_u8 out);
 size_t df_sidebar_row_count_for_test(void);
+void df_sidebar_choose_tag_order_for_test(int32_t order);
 dd_string df_sidebar_row_key_for_test(size_t i);
 uint64_t df_sidebar_row_files_for_test(size_t i);
 /* The search row i opens; NULL past the rows. */

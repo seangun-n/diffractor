@@ -4269,17 +4269,6 @@ static void should_count_sidebar_rows_from_the_search_index(dd_test* t)
 }
 
 /* Purpose: chooses what the line above the tags offers next, as Enter on it does. */
-static void press_sidebar_tag_order(df_view_state* s)
-{
-	const ui_view* view = df_sidebar_view();
-	ui_event e = {.type = UI_EV_OPEN, .via = UI_VIA_KEY, .item = df_hash_string_nocase(df_cs("s:tags"))};
-	for (uint32_t i = 0; i < view->count; ++i)
-	{
-		e.id = view->def[i].kind == UI_LIST ? view->def[i].id : e.id;
-	}
-	(void)df_sidebar_fn(s, df_sidebar_view(), &e, NULL);
-}
-
 static bool is_tag_key(dd_string key)
 {
 	return key.len > 2 && key.p[0] == 't' && key.p[1] == ':';
@@ -4337,7 +4326,7 @@ static void should_order_the_sidebars_tags(dd_test* t)
 			                  dd_string_eq(df_sidebar_row_key_for_test(line), df_cs("s:tags")) &&
 			                      (line == 0 || dd_string_eq(before, df_sidebar_row_key_for_test(line - 1))),
 			                  "and nothing else moved", __FILE__, __LINE__);
-			press_sidebar_tag_order(s);
+			df_sidebar_choose_tag_order_for_test((order + 1) % DF_TAG_ORDER_COUNT);
 		}
 	}
 	df_sidebar_reset();

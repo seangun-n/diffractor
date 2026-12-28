@@ -94,7 +94,6 @@ enum
 	DF_SIDEBAR_VIS_SIZE = 220,
 	DF_SIDEBAR_MIN_WIDTH = 64,
 	DF_SIDEBAR_EDGE = 5,
-	DF_SIDEBAR_SORT_W = 72,
 	DF_SIDEBAR_VISUAL_MARGIN = 7,
 	DF_SIDEBAR_TEXT_ROW_H = 22,
 	DF_SIDEBAR_DRIVE_ROW_H = 32,
@@ -124,7 +123,8 @@ enum
 	DF_SIDE_MENU_COPY_PATH,
 	DF_SIDE_MENU_PROPERTIES,
 	DF_SIDE_MENU_TAG_RENAME,
-	DF_SIDE_MENU_TAG_REMOVE
+	DF_SIDE_MENU_TAG_REMOVE,
+	DF_SIDE_MENU_TAG_ORDER /* its item: the order, from 1 */
 };
 
 #define DF_PIE_SQUASH 0.72
@@ -485,26 +485,20 @@ static const ui_def sidebar_drive_def[] = {
 	{.kind = UI_LABEL, .align = UI_JUSTIFY_END, .field = ROW_BADGE},
 	{.kind = UI_PROGRESS, .height = 8, .field = ROW_DRIVE_USAGE},
 };
-/* The line above the tags: the two ways to order them, the one in use in plain text. sort_row_press tells them apart. */
-static const ui_def sidebar_by_name_def[] = {
-	{.kind = UI_ROW, .children = 2, .pad_x = 4, .gap = 4, .align = UI_ALIGN_CENTRE},
-	{.kind = UI_LABEL, .width = DF_SIDEBAR_SORT_W, .style = UI_TEXT_STRONG, .field = ROW_TITLE},
+/* The line above the tags: how they are sorted, which opens the list of ways to. */
+static const ui_def sidebar_sort_def[] = {
+	{.kind = UI_ROW, .children = 3, .pad_x = 4, .gap = 6, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_LABEL, .style = UI_TEXT_STRONG, .field = ROW_TITLE},
 	{.kind = UI_LABEL, .grow = 1, .style = UI_TEXT_LINK, .field = ROW_BADGE},
+	{.kind = UI_ICON, .icon = DF_ICON_DOWN},
 };
-static const ui_def sidebar_by_count_def[] = {
-	{.kind = UI_ROW, .children = 2, .pad_x = 4, .gap = 4, .align = UI_ALIGN_CENTRE},
-	{.kind = UI_LABEL, .width = DF_SIDEBAR_SORT_W, .style = UI_TEXT_LINK, .field = ROW_TITLE},
-	{.kind = UI_LABEL, .grow = 1, .style = UI_TEXT_STRONG, .field = ROW_BADGE},
-};
-enum { ROW_TEMPLATE_BY_NAME = 2, ROW_TEMPLATE_BY_COUNT = 3 };
+enum { ROW_TEMPLATE_SORT = 2 };
 static const ui_template sidebar_templates[] = {
 	{.def = sidebar_row_def, .count = sizeof sidebar_row_def / sizeof sidebar_row_def[0],
 	 .height = DF_SIDEBAR_TEXT_ROW_H},
 	{.def = sidebar_drive_def, .count = sizeof sidebar_drive_def / sizeof sidebar_drive_def[0],
 	 .height = DF_SIDEBAR_DRIVE_ROW_H},
-	{.def = sidebar_by_name_def, .count = sizeof sidebar_by_name_def / sizeof sidebar_by_name_def[0],
-	 .height = DF_SIDEBAR_TEXT_ROW_H},
-	{.def = sidebar_by_count_def, .count = sizeof sidebar_by_count_def / sizeof sidebar_by_count_def[0],
+	{.def = sidebar_sort_def, .count = sizeof sidebar_sort_def / sizeof sidebar_sort_def[0],
 	 .height = DF_SIDEBAR_TEXT_ROW_H},
 };
 // clang-format on
@@ -2688,7 +2682,7 @@ void df_app_logo_free_graphics_resources(df_app_logo* self)
 
 static bool is_sort_row(const df_sidebar_row* r)
 {
-	return r->template_index == ROW_TEMPLATE_BY_NAME || r->template_index == ROW_TEMPLATE_BY_COUNT;
+	return r->template_index == ROW_TEMPLATE_SORT;
 }
 
 static bool is_tag_row(const df_sidebar_row* r)
@@ -2866,6 +2860,14 @@ static int compare_tag_rows_fewest(const void* a, const void* b)
 	return compare_tag_rows(a, b, DF_TAG_ORDER_FEWEST_FILES);
 }
 
+static dd_string tag_order_text(int32_t order)
+{
+	return df_tt(order == DF_TAG_ORDER_Z_TO_A         ? DF_T_SIDEBAR_TAGS_Z_TO_A
+	             : order == DF_TAG_ORDER_MOST_FILES   ? DF_T_SIDEBAR_TAGS_MOST
+	             : order == DF_TAG_ORDER_FEWEST_FILES ? DF_T_SIDEBAR_TAGS_FEWEST
+	                                                  : DF_T_SIDEBAR_TAGS_A_TO_Z);
+}
+
 /* Purpose: puts the tags in order among the rows, which other rows come before and after, and says so on the line above
    them. Returns whether any moved. */
 static bool order_tag_rows(df_array* rows, int32_t order)
@@ -2876,12 +2878,8 @@ static bool order_tag_rows(df_array* rows, int32_t order)
 	{
 		if (is_sort_row(&all[first]))
 		{
-			const bool by_name = order == DF_TAG_ORDER_A_TO_Z || order == DF_TAG_ORDER_Z_TO_A;
-			all[first].template_index = by_name ? ROW_TEMPLATE_BY_NAME : ROW_TEMPLATE_BY_COUNT;
-			all[first].title = df_tt(order == DF_TAG_ORDER_Z_TO_A ? DF_T_SIDEBAR_TAGS_Z_TO_A
-			                                                      : DF_T_SIDEBAR_TAGS_A_TO_Z);
-			all[first].badge = df_tt(order == DF_TAG_ORDER_FEWEST_FILES ? DF_T_SIDEBAR_TAGS_FEWEST
-			                                                            : DF_T_SIDEBAR_TAGS_MOST);
+			all[first].title = df_tt(DF_T_SIDEBAR_TAGS_SORT);
+			all[first].badge = tag_order_text(order);
 		}
 		++first;
 	}
@@ -3389,9 +3387,9 @@ static void sidebar_rebuild_worker(void* block)
 		{
 			df_sidebar_row r;
 			init_sidebar_row(&r, df_cs("s:tags"), &job->existing);
-			r.template_index = ROW_TEMPLATE_BY_NAME;
+			r.template_index = ROW_TEMPLATE_SORT;
 			r.summary_known = true;
-			r.tooltip_text = df_tt(DF_T_SIDEBAR_TAGS_SORT_HINT);
+			r.tooltip_text = df_tt(DF_T_SIDEBAR_TAGS_SORT_CHOOSE);
 			(void)df_array_append(&job->rows, dd_view_of(&r, sizeof r));
 		}
 
@@ -4339,28 +4337,45 @@ static void show_tags_in_order(void)
 	ui_changed(&state.view.view, ID_SIDE_ROWS, 0);
 }
 
-/* Purpose: orders the tags as the user chose on the line above them; choosing the one in use again turns it around.
-   Invariant: a press by the keyboard, which is on neither, goes on to the next of the four. */
-static void press_sort_row(const ui_event* e)
+/* Opens the ways to sort the tags under their line, which shows the one in use. Nothing changes until one is chosen. */
+static void open_sort_menu(ui_view* view, const df_sidebar_row* line)
 {
-	int32_t* order = &df_setting()->sidebar.tag_order;
-	if (e->via == UI_VIA_POINTER && pointer_on_rows >= 0.0f)
+	const ui_list_state* rows = &state.view.rows;
+	float y = rows->control.bounds.y - rows->items.scroll.offset.y;
+	for (const df_sidebar_row* r = (const df_sidebar_row*)state.rows.p; r <= line; ++r)
 	{
-		const int32_t chosen = pointer_on_rows < (float)DF_SIDEBAR_SORT_W + 8.0f ? DF_TAG_ORDER_A_TO_Z
-		                                                                         : DF_TAG_ORDER_MOST_FILES;
-		*order = *order == chosen ? chosen + 1 : chosen;
-		/* The keyboard stays on what is listed, so that no outline is left on this line. */
-		ui_items* items = &state.view.rows.items;
-		items->focus = 0;
-		for (size_t i = 0; i < state.rows.count && items->focus == 0; ++i)
+		y += r->is_drive ? (float)DF_SIDEBAR_DRIVE_ROW_H : (float)DF_SIDEBAR_TEXT_ROW_H;
+	}
+	/* The list's own headings: a rule with no title, or the title's line. */
+	ui_theme theme;
+	df_window_theme(&theme);
+	const uint32_t at = (uint32_t)(line - (const df_sidebar_row*)state.rows.p);
+	for (size_t i = 0; i < state.sections.count; ++i)
+	{
+		const ui_section* s = (const ui_section*)df_array_at(&state.sections, i);
+		if (s->first <= at && (s->flags & UI_SECTION_NO_HEADING) == 0)
 		{
-			const df_sidebar_row* r = (const df_sidebar_row*)df_array_at(&state.rows, i);
-			items->focus = (r->ui_state & UI_ITEM_SELECTED) != 0 ? r->key : 0;
+			y += s->title.len != 0 ? (float)theme.metrics.section : 8.0f;
 		}
 	}
-	else
+	const dd_status st = ui_menu_show(view, DF_MENU_TAG_ORDER, ID_SIDE_ROWS, line->key,
+	                                  (ld_pointf){rows->control.bounds.x, y});
+	if (st != DD_OK)
 	{
-		*order = (*order + 1) % DF_TAG_ORDER_COUNT;
+		df_log(df_cs("tag order menu"), dd_status_name(st));
+	}
+}
+
+static void choose_tag_order(int32_t order)
+{
+	df_setting()->sidebar.tag_order = order;
+	/* The keyboard stays on what is listed, so that no outline is left on this line. */
+	ui_items* items = &state.view.rows.items;
+	items->focus = 0;
+	for (size_t i = 0; i < state.rows.count && items->focus == 0; ++i)
+	{
+		const df_sidebar_row* r = (const df_sidebar_row*)df_array_at(&state.rows, i);
+		items->focus = (r->ui_state & UI_ITEM_SELECTED) != 0 ? r->key : 0;
 	}
 	show_tags_in_order();
 	df_frame_invalidate_view(DF_VIEW_INVALID_OPTIONS_SAVE);
@@ -4466,7 +4481,7 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 			{
 				if (is_sort_row(r))
 				{
-					press_sort_row(e);
+					open_sort_menu(view, r);
 					return UI_DONE;
 				}
 				df_view_state_open(state.vs, &r->search, (dd_view_string){NULL, 0});
@@ -4483,6 +4498,19 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 	}
 
 	case UI_Q_MENU:
+		if (e->id == DF_MENU_TAG_ORDER && e->in.value == DF_DYN_MENU_TAG_ORDER)
+		{
+			for (int32_t order = DF_TAG_ORDER_A_TO_Z; order < DF_TAG_ORDER_COUNT; ++order)
+			{
+				const ui_choice c = {.text = tag_order_text(order),
+				                     .item = (uint64_t)order + 1,
+				                     .command = DF_SIDE_MENU_TAG_ORDER,
+				                     .flags = UI_CHOICE_RADIO |
+				                              (order == df_setting()->sidebar.tag_order ? UI_CHOICE_CHECKED : 0u)};
+				(void)ui_reply_choice(reply, &c);
+			}
+			return UI_ANSWERED;
+		}
 		if (e->id == DF_MENU_SIDEBAR && e->in.value == DF_DYN_MENU_SIDEBAR_ROWS)
 		{
 			const df_sidebar_row* r = find_row_by_key(e->item);
@@ -4567,6 +4595,11 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 		break;
 
 	case UI_EV_COMMAND:
+		if (e->id == DF_SIDE_MENU_TAG_ORDER && e->item >= 1 && e->item <= DF_TAG_ORDER_COUNT)
+		{
+			choose_tag_order((int32_t)(e->item - 1));
+			return UI_DONE;
+		}
 		if (e->id >= DF_SIDE_MENU_OPEN && e->id <= DF_SIDE_MENU_TAG_REMOVE)
 		{
 			const df_sidebar_row* r = find_row_by_key(e->item);
@@ -6555,6 +6588,11 @@ dd_string df_sidebar_face_row_hint_for_test(ld_rectf bounds, ld_pointf pt, dd_sl
 		return sidebar_command_hint(DF_CMD_FACES, out);
 	}
 	return df_string_empty();
+}
+
+void df_sidebar_choose_tag_order_for_test(int32_t order)
+{
+	choose_tag_order(order);
 }
 
 size_t df_sidebar_row_count_for_test(void)

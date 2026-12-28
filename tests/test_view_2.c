@@ -556,6 +556,89 @@ static void should_open_the_live_sidebar_row_menu(dd_test* t)
 	df_settings_reset();
 }
 
+/* The line above the sidebar's tags opens all four ways to sort them, and only choosing one changes it. */
+static void should_choose_how_the_sidebars_tags_are_sorted(dd_test* t)
+{
+	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_INLINE);
+	test_ui_host_ctx hc;
+	ui_host host;
+	if (!DD_EXPECT(t, fx != NULL && test_ui_host_create(t, &hc, &host)))
+	{
+		return;
+	}
+	df_settings_reset();
+	df_setting()->sidebar.show_total_items = false;
+	df_setting()->sidebar.show_world_map = false;
+	df_setting()->sidebar.show_history = false;
+	df_setting()->sidebar.show_drives = false;
+	df_setting()->sidebar.show_tags = true;
+	df_setting()->sidebar.show_favorite_tags_only = true;
+	(void)snprintf(df_setting()->favorite_tags, sizeof df_setting()->favorite_tags, "apple pear zebra");
+	const ui_window_config cfg = {.host = &host, .tables = df_ui_app(), .scratch = &hc.scratch, .size = {300, 640}};
+	const size_t wsize = ui_window_size(&cfg);
+	void* mem = dd_alloc(t->alloc, wsize);
+	ui_window* w = NULL;
+	if (DD_EXPECT_OK(t, ui_window_init(dd_slice_of(mem, wsize), &cfg, &w)))
+	{
+		const ui_slot slots[] = {{.slot = 1, .dock = UI_FILL}};
+		ui_window_set_slots(w, (ui_slot_list){slots, 1});
+		df_sidebar_init(&fx->state);
+		DD_EXPECT_OK(t, ui_window_set_view(w, 1, df_sidebar_view(), df_sidebar_fn, &fx->state));
+		df_sidebar_populate(&fx->state);
+		ui_frame frame;
+		dd_pack pack = {.alloc = t->alloc};
+		static const uint32_t names[] = {DF_T_SIDEBAR_TAGS_A_TO_Z, DF_T_SIDEBAR_TAGS_Z_TO_A, DF_T_SIDEBAR_TAGS_MOST,
+		                                 DF_T_SIDEBAR_TAGS_FEWEST};
+		static const int32_t chosen[] = {DF_TAG_ORDER_FEWEST_FILES, DF_TAG_ORDER_Z_TO_A, DF_TAG_ORDER_Z_TO_A};
+		for (size_t pass = 0; pass < sizeof chosen / sizeof chosen[0]; ++pass)
+		{
+			const int32_t was = df_setting()->sidebar.tag_order;
+			(void)ui_window_frame(w, &hc.scratch, &frame);
+			const ui_snapshot* snap = NULL;
+			if (!DD_EXPECT_OK(t, ui_window_snapshot(w, &pack, &snap)))
+			{
+				break;
+			}
+			const ui_snapshot_node* line = sidebar_named_node(snap, UI_ROLE_LIST_ITEM, df_tt(DF_T_SIDEBAR_TAGS_SORT));
+			if (DD_EXPECT(t, line != NULL))
+			{
+				left_click(w, line, 1);
+				(void)ui_window_frame(w, &hc.scratch, &frame);
+				df_expect_i32_eq(t, was, df_setting()->sidebar.tag_order, "opening the list sorts nothing", __FILE__,
+				                 __LINE__);
+				const ui_snapshot* menu = NULL;
+				if (DD_EXPECT_OK(t, ui_window_snapshot(w, &pack, &menu)))
+				{
+					for (int32_t i = 0; i < DF_TAG_ORDER_COUNT; ++i)
+					{
+						const ui_snapshot_node* row = sidebar_named_node(menu, UI_ROLE_MENU_ITEM, df_tt(names[i]));
+						if (DD_EXPECT(t, row != NULL))
+						{
+							DD_EXPECT(t, ((row->state & UI_STATE_CHECKED) != 0) == (i == was));
+						}
+					}
+					const ui_snapshot_node* pick = sidebar_named_node(menu, UI_ROLE_MENU_ITEM,
+					                                                  df_tt(names[chosen[pass]]));
+					if (pick != NULL)
+					{
+						left_click(w, pick, 1);
+					}
+					dd_block_free(&menu->block, t->alloc);
+				}
+				df_expect_i32_eq(t, chosen[pass], df_setting()->sidebar.tag_order,
+				                 "the one chosen, even when it was in use", __FILE__, __LINE__);
+			}
+			dd_block_free(&snap->block, t->alloc);
+		}
+		ui_window_close(w);
+		df_sidebar_reset();
+	}
+	dd_free(t->alloc, mem, wsize);
+	test_ui_host_destroy(t, &hc);
+	df_test_fixture_destroy(fx);
+	df_settings_reset();
+}
+
 static void drag_across(ui_window* w, dd_arena* scratch, ld_pointf from, float by)
 {
 	ui_frame frame;
@@ -11320,6 +11403,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should keep the unsaved decision outside the scrolling dialog body",
      should_keep_the_unsaved_decision_outside_the_scrolling_body},
 	{"Should open the live sidebar row menu", should_open_the_live_sidebar_row_menu},
+	{"Should choose how the sidebar's tags are sorted", should_choose_how_the_sidebars_tags_are_sorted},
 	{"Should scroll the sidebar as one pane", should_scroll_the_sidebar_as_one_pane},
 	{"Should drag the panes by edges apart from their scroll bars",
      should_drag_the_panes_by_edges_apart_from_their_scroll_bars},
