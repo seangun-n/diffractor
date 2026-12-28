@@ -15,8 +15,8 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 30
     env:
-      ARTIFACT: "17715654009"
-      SHA256: "fc71ee5bcb04bc4e0e72f60d38779fc70655f34fe6949ba89c3ae1d95e9e9129"
+      ARTIFACT: "18076888991"
+      SHA256: "17ed5b6c1f020b7f3381b038392f263bd5a8402ac16c77440477620e399e7a4b"
       GH_TOKEN: ${{ github.token }}
 
     steps:
