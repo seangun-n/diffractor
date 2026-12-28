@@ -5658,8 +5658,27 @@ bool df_frame_test_top_chrome(void)
 			           ui_window_hit(w, frame_test_chrome_centre(quit)) == UI_HIT_CLOSE &&
 			           frame_test_chrome_node(snap, title, DF_TITLE_CLOSE_VIEW) == NULL &&
 			           ui_window_hit(w, (ld_point){address->x - 4, address->y + address->height / 2}) == UI_HIT_CAPTION;
+			items_ok &= frame_test_chrome_node(snap, title, DF_TITLE_CLOSE_LOOKS) == NULL;
 			dd_block_free(&snap->block, alloc);
 		}
+		/* Similar looks are left from where Faces is, beside Minimize, and the address box makes room. */
+		const df_search saved_search = vs->search;
+		df_search_init(&vs->search);
+		vs->search.related.path = df_intern(df_cs("C:\\clips\\start.mp4"));
+		vs->search.related.look = true;
+		df_toolbar_sync(vs);
+		(void)ui_window_frame(w, &hc.scratch, &frame);
+		if (items_ok && ui_window_snapshot(w, &pack, &snap) == DD_OK)
+		{
+			const ui_snapshot_node* address = frame_test_chrome_node(snap, title, DF_TITLE_ADDRESS);
+			const ui_snapshot_node* close = frame_test_chrome_node(snap, title, DF_TITLE_CLOSE_LOOKS);
+			const ui_snapshot_node* minimise = frame_test_chrome_node(snap, title, DF_TITLE_MINIMISE);
+			items_ok = address != NULL && close != NULL && minimise != NULL && address->x + address->width < close->x &&
+			           close->x + close->width <= minimise->x &&
+			           ui_window_hit(w, frame_test_chrome_centre(close)) == UI_HIT_CLIENT;
+			dd_block_free(&snap->block, alloc);
+		}
+		vs->search = saved_search;
 
 		const ld_size narrow = {480, 900};
 		ui_window_resize(w, narrow, 1.5f);

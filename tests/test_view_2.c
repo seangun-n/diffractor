@@ -9,6 +9,7 @@
 // presentation tests (part 2 of test_view.cpp, lines 3948-7926).
 
 #include "app.h"
+#include "app_toolbar.h"
 #include "app_command_status.h"
 #include "app_commands.h"
 #include "app_dialogs.h"
@@ -8976,7 +8977,8 @@ static void should_find_similar_looks_by_the_strips_controls(dd_test* t)
 	DD_EXPECT(t, df_looks_options(df_index_state_looks(index)).layout);
 	looks_settle(p, &now);
 
-	DD_EXPECT(t, press_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_LOOKS_CLOSE)));
+	const ui_event close = {.type = UI_EV_PRESS, .id = DF_TITLE_CLOSE_LOOKS}; /* on the title bar */
+	DD_EXPECT_EQ_U64(t, UI_DONE, df_toolbar_title_fn(s, df_toolbar_title_view(), &close, NULL));
 	looks_settle(p, &now);
 	df_expect_u64_eq(t, 3, s->listing.items.count, "the folder again", __FILE__, __LINE__);
 	DD_EXPECT(t, !shows_text(t, p, df_tt(DF_T_LOOKS_TITLE)));

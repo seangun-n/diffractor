@@ -51,6 +51,7 @@ typedef enum df_title_control_id
 	DF_TITLE_MINIMISE,
 	DF_TITLE_MAXIMISE,
 	DF_TITLE_CLOSE_VIEW,
+	DF_TITLE_CLOSE_LOOKS,
 	DF_TITLE_CLOSE
 } df_title_control_id;
 

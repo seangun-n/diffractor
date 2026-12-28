@@ -215,7 +215,6 @@ enum
 	ID_LOOKS_WHOLE_CLIP,
 	ID_LOOKS_MATCHING_MOMENT, /* and of Start at */
 	ID_LOOKS_BEGINNING,
-	ID_LOOKS_CLOSE,
 	ID_SORT_ROW,
 	ID_SORT_FLIP,
 	ID_SORT_FLIP_GROUND,
@@ -548,7 +547,6 @@ typedef struct df_items_view_block
 	ui_check_state looks_colors;
 	ui_check_state looks_contrast;
 	ui_check_state looks_layout;
-	ui_button_state looks_close;
 	ui_radio_state looks_compare;
 	ui_radio_state looks_start_at;
 
@@ -1353,7 +1351,7 @@ static ui_def items_def[] =
       .gap = 6,
       .flags = UI_HIDDEN,
       .state = offsetof(df_items_view_block, looks_strip)},
-     {.kind = UI_ROW, .children = 3, .gap = 12},
+     {.kind = UI_ROW, .children = 2, .gap = 12},
      {.kind = UI_LABEL,
       .label = DF_T_LOOKS_TITLE,
       .style = UI_TEXT_HEADING,
@@ -1364,12 +1362,6 @@ static ui_def items_def[] =
       .state = offsetof(df_items_view_block, looks_count),
       .buffer = offsetof(df_items_view_block, looks_count_buf),
       .capacity = sizeof(((df_items_view_block*)0)->looks_count_buf)},
-     {.kind = UI_BUTTON,
-      .id = ID_LOOKS_CLOSE,
-      .icon = DF_ICON_CLOSE,
-      .label = DF_T_LOOKS_CLOSE,
-      .flags = UI_TOOLTIP,
-      .state = offsetof(df_items_view_block, looks_close)},
      {.kind = UI_LABEL,
       .id = ID_LOOKS_STATUS,
       .style = UI_TEXT_MUTED,
@@ -8488,10 +8480,9 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			(void)ui_reply_text(reply, df_tt(DF_T_BACK_TO_PLAYING_HINT));
 			return UI_ANSWERED;
 		}
-		if (e->id == ID_LOOKS_LAYOUT || e->id == ID_LOOKS_CLOSE)
+		if (e->id == ID_LOOKS_LAYOUT)
 		{
-			(void)ui_reply_text(reply,
-			                    df_tt(e->id == ID_LOOKS_LAYOUT ? DF_T_LOOKS_TOOLTIP_LAYOUT : DF_T_LOOKS_TOOLTIP_CLOSE));
+			(void)ui_reply_text(reply, df_tt(DF_T_LOOKS_TOOLTIP_LAYOUT));
 			return UI_ANSWERED;
 		}
 		if (e->id == ID_VIDEO_OPTIONS)
@@ -8795,14 +8786,6 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			if (s != NULL)
 			{
 				df_view_state_choose_sort(s, s->sort_order);
-			}
-			return UI_DONE;
-		}
-		if (e->id == ID_LOOKS_CLOSE)
-		{
-			if (s != NULL)
-			{
-				df_view_state_leave_looks(s);
 			}
 			return UI_DONE;
 		}

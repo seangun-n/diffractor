@@ -107,6 +107,7 @@ typedef struct df_title_view
 	ui_button_state maximise;
 	ui_button_state close;
 	ui_button_state close_view;
+	ui_button_state close_looks;
 	bool address_focused;
 	char address_original[DF_PATH_CAP];
 	char address_search[DF_PATH_CAP]; /* the search the bar was last given */
@@ -227,7 +228,7 @@ static const ui_def title_def[] = {
 	{.kind = UI_LABEL, .id = DF_TITLE_VIEW_TITLE, .grow = 1, .state = offsetof(df_title_view, view_title),
 	 .buffer = offsetof(df_title_view, view_title_text),
 	 .capacity = sizeof(((df_title_view*)0)->view_title_text), .style = UI_TEXT_STRONG, .flags = UI_HIDDEN},
-	{.kind = UI_ROW, .children = 5, .min_width = DF_TITLE_SIDE_WIDTH, .gap = 2,
+	{.kind = UI_ROW, .children = 6, .min_width = DF_TITLE_SIDE_WIDTH, .gap = 2,
 	 .align = UI_ALIGN_CENTRE | UI_JUSTIFY_END},
 	{.kind = UI_REPEAT, .children = 1, .id = DF_TITLE_TOP_REPEAT, .gap = 0,
 	 .state = offsetof(df_title_view, top_repeat), .extra = offsetof(df_title_view, top_items),
@@ -243,6 +244,9 @@ static const ui_def title_def[] = {
 	 .buffer = offsetof(df_title_view, close_view_text), .capacity = sizeof(((df_title_view*)0)->close_view_text),
 	 .command = DF_CMD_VIEW_CLOSE, .style = UI_BUTTON_FLAT,
 	 .flags = UI_NO_FOCUS | UI_HIDDEN},
+	{.kind = UI_BUTTON, .id = DF_TITLE_CLOSE_LOOKS, .height = DF_TITLE_BUTTON_HEIGHT,
+	 .state = offsetof(df_title_view, close_looks), .icon = DF_ICON_CLOSE, .label = DF_T_LOOKS_CLOSE,
+	 .style = UI_BUTTON_FLAT, .flags = UI_NO_FOCUS | UI_TOOLTIP | UI_HIDDEN},
 	{.kind = UI_BUTTON, .id = DF_TITLE_MINIMISE, .width = DF_TITLE_CAPTION_BUTTON, .height = DF_TITLE_BUTTON_HEIGHT,
 	 .state = offsetof(df_title_view, minimise),
 	 .icon = DF_ICON_MINIMIZE, .command = UI_CMD_MINIMISE, .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS},
@@ -705,6 +709,8 @@ void df_toolbar_sync(df_view_state* s)
 	{
 		title_navigation(title_state.view.bounds.width);
 		ui_show(&title_state.view, DF_TITLE_VIEW_TITLE, !nav);
+		/* Results of a search for looks are left where Faces is. */
+		ui_show(&title_state.view, DF_TITLE_CLOSE_LOOKS, nav && df_search_is_look(&s->search));
 		ui_show(&title_state.view, DF_TITLE_TOP_REPEAT, !nav && title_state.top_repeat.count > 0);
 		const ui_line line = title_state.address.line;
 		ui_update(&title_state.view, 0);
@@ -913,7 +919,20 @@ uint32_t df_toolbar_title_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 		}
 		break;
 
+	case UI_Q_TOOLTIP:
+		if (e->id == DF_TITLE_CLOSE_LOOKS)
+		{
+			(void)ui_reply_text(reply, df_tt(DF_T_LOOKS_TOOLTIP_CLOSE));
+			return UI_ANSWERED;
+		}
+		break;
+
 	case UI_EV_PRESS:
+		if (e->id == DF_TITLE_CLOSE_LOOKS && app != NULL)
+		{
+			df_view_state_leave_looks((df_view_state*)app);
+			return UI_DONE;
+		}
 		if (e->id == DF_TITLE_TOP_BUTTON && (size_t)e->item < title_state.top_repeat.count)
 		{
 			const df_command cmd = (df_command)title_state.top_items[e->item].command;

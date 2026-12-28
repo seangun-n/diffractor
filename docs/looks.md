@@ -18,7 +18,8 @@ its interface.
 - **Compare** chooses **Best moments**, the closest pair of frames of the two clips, or **Whole clips**, where every look
   of either clip must have its like in the other, in any order.
   A search that began with one moment has only that to compare, so it goes by best moments.
-- The options hold until the program closes. **Close similar looks**, on the strip, goes back in one step to what was
+- The options hold until the program closes. **Close similar looks**, at the top right of the window where
+  **Close Faces** is in Faces, goes back in one step to what was
   listed before the first search for looks. Back leaves the search as it leaves any other, and the strip goes with it.
 - As text, the search is `looks:` and the clip's path, and `moment:` and its milliseconds where it began with one.
 

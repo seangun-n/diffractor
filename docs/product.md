@@ -202,7 +202,8 @@ mode and inspect zoom hide both, and the sidebar with them ([zoom](zoom.md#magni
 title bar is the navigation bar, the address box between the history and folder buttons. Empty title-bar space
 drags the window, while the address and buttons take clicks.
 Other views use the title bar to name the view and put one Back-icon **Back** at the top right, before
-Minimize, Maximize/Restore and Exit, which every view shows. In Faces it is **Close Faces**, with a cross. The title gives way before the Back label when space is
+Minimize, Maximize/Restore and Exit, which every view shows. In Faces it is **Close Faces**, with a cross, and Items has
+**Close similar looks** there while it lists them, the address box making room. The title gives way before the Back label when space is
 short. Back returns to Items, with the view's normal confirmation for unsaved or running work. Exit, and the window
 manager's close request, exit from Items, Faces and Explore; from a task or Fullscreen they go back to Items. The status
 bar states the view's status and ends, right-aligned, with the view's own commands: the item list's
