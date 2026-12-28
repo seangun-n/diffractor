@@ -9109,6 +9109,14 @@ static void should_settle_a_set_of_duplicate_clips(dd_test* t)
 			                                   false));
 		}
 
+		/* The page keeps no key it has no use for, so the window's Escape leaves it. */
+		const ui_input escape = {.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .key = UI_KEY_ESCAPE};
+		(void)ui_window_input(p->w, &escape);
+		df_expect_i32_eq(t, DF_VIEW_TYPE_ITEMS, (int32_t)s->view_mode, "Escape leaves", __FILE__, __LINE__);
+		df_duplicates_open(s);
+		df_view_duplicates_ops.activate(s, (ld_size){900, 600});
+		duplicates_settle(p);
+
 		DD_EXPECT(t, press_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_DUPLICATE_COMPARE)));
 		(void)df_async_drain(1024);
 		df_view_state_update_item_groups(s);

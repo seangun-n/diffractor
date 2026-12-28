@@ -1267,7 +1267,7 @@ static uint32_t duplicates_fn(void* app, ui_view* view, const ui_event* e, ui_re
 
 	default: break;
 	}
-	return UI_DEFAULT;
+	return df_frame_common_event(view, e, reply);
 }
 
 static ui_view* duplicates_view(void)
@@ -1307,12 +1307,12 @@ static void duplicates_activate(df_view_state* s, ld_size extent)
 
 static void duplicates_deactivate(df_view_state* s)
 {
-	(void)s;
 	state.active = false;
 	state.find_due = false;
 	(void)df_cancel_begin(&state.check_cancel);
 	save_memory();
 	forget_pictures(df_ui_textures());
+	df_sidebar_update_current_search(s);
 }
 
 static void duplicates_refresh(df_view_state* s)
