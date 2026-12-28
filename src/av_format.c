@@ -3412,6 +3412,57 @@ df_av_packet* df_av_format_decoder_read_packet(df_av_format_decoder* self)
 	return result;
 }
 
+uint64_t df_av_content_key(dd_string path, df_av_go_on_fn* may_go_on, void* ctx)
+{
+	enum
+	{
+		MAX_STREAMS = 16,
+		ASK_EVERY = 64 /* packets */
+	};
+	df_av_format_decoder* decoder = df_av_format_decoder_create();
+	if (decoder == NULL)
+	{
+		return 0;
+	}
+	/* Each stream is hashed by itself, as saving the tags anew may weave them together otherwise. */
+	uint64_t of_stream[MAX_STREAMS];
+	uint64_t packets = 0;
+	bool whole = false;
+	for (size_t i = 0; i < MAX_STREAMS; ++i)
+	{
+		of_stream[i] = UINT64_C(0xcbf29ce484222325);
+	}
+	bool going = df_av_format_decoder_open_path(decoder, path, DF_MEDIA_INTENT_METADATA);
+	while (going)
+	{
+		if (packets % ASK_EVERY == 0 && may_go_on != NULL && !may_go_on(ctx))
+		{
+			break;
+		}
+		++packets;
+		df_av_packet* packet = df_av_format_decoder_read_packet(decoder);
+		whole = packet != NULL && packet->eof;
+		going = packet != NULL && !packet->eof;
+		const int32_t index = going ? packet->pkt->stream_index : -1;
+		if (index >= 0 && index < MAX_STREAMS && (uint32_t)index < decoder->format_context->nb_streams)
+		{
+			const AVStream* stream = decoder->format_context->streams[index];
+			const enum AVMediaType kind = stream->codecpar->codec_type;
+			if ((kind == AVMEDIA_TYPE_VIDEO && (stream->disposition & AV_DISPOSITION_ATTACHED_PIC) == 0) ||
+			    kind == AVMEDIA_TYPE_AUDIO)
+			{
+				const dd_view_u8 bytes = {packet->pkt->data, packet->pkt->size > 0 ? (size_t)packet->pkt->size : 0u};
+				const uint64_t piece = ((uint64_t)bytes.len << 32) ^ df_crc32c(bytes);
+				of_stream[index] = (of_stream[index] ^ piece) * UINT64_C(0x100000001b3);
+				of_stream[index] ^= of_stream[index] >> 29;
+			}
+		}
+		df_av_packet_release(packet);
+	}
+	df_av_format_decoder_destroy(decoder);
+	return whole && packets > 1 ? df_hash_bytes(dd_view_of(of_stream, sizeof of_stream)) : 0;
+}
+
 bool df_av_format_decoder_read_failed(const df_av_format_decoder* self)
 {
 	return self != NULL && self->read_failed;

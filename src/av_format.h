@@ -562,6 +562,12 @@ dd_string df_av_format_decoder_path(const df_av_format_decoder* self);
    The end of the stream and a failure are told apart by df_av_format_decoder_read_failed. */
 df_av_packet* df_av_format_decoder_read_packet(df_av_format_decoder* self);
 /* True when the last audio extraction stopped because a read failed, rather than at the end of the stream. */
+/* Names the video and sound the file at path holds, whatever its name, its tags, its cover picture and the order they are
+   stored in: two files of one answer hold the same film. It reads the whole file, asking may_go_on(ctx) as it goes. 0
+   where it was stopped or the file cannot be read to its end. Any thread. */
+typedef bool df_av_go_on_fn(void* ctx);
+uint64_t df_av_content_key(dd_string path, df_av_go_on_fn* may_go_on, void* ctx);
+
 bool df_av_format_decoder_read_failed(const df_av_format_decoder* self);
 bool df_av_format_decoder_seek(df_av_format_decoder* self, double wanted);
 /* The time of the key frame a seek to wanted reads from, or a negative one where the file's index does not say. */

@@ -52,6 +52,7 @@ route a task by this table, then by that comment.
 | `model_location.c`, `model_locations.c`, `model_visits.c`, `model_explore.c` | GPS values, the gazetteer, visits, Explore ([locations.md](locations.md)) |
 | `model_faces*.c`, `model_face_pictures.c` | Faces ([faces.md](faces.md)) |
 | `model_looks.c` | Similar looks ([looks.md](looks.md)) |
+| `model_duplicates.c` | The sets of duplicate clips, and which are said not to be ([collections.md](collections.md#75-duplicate-clips)) |
 | `model_movie.c`, `model_zoom.c`, `model_bulk_change.c`, `model_document.c` | The Movie document ([movie.md](movie.md)); zoom's maths ([zoom.md](zoom.md)); bulk changes, for Undo; the read-only text or hex document of a file no viewer shows |
 | `view_*.c` | A view each: Items (`view_items.c`), the media view and its presentation on another screen (`view_media.c`), the strip (`view_selector.c`), the task views' row list (`view_list.c`), and the batch, edit, explore, faces, import, locate, map, movie, options, rename, sync, tag review and tags views |
 | `ui_view.c`, `ui_view.h` | `df_view_ops`, the invalidation flags, bars and menus |

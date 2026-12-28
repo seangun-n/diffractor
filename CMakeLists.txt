@@ -260,6 +260,7 @@ set(DIFFRACTOR_SOURCES
         src/model_db_pack.c
         src/model_display.c
         src/model_document.c
+        src/model_duplicates.c
         src/model_explore.c
         src/model_faces.c
         src/model_face_pictures.c
@@ -339,6 +340,7 @@ set(DIFFRACTOR_TEST_SOURCES
         tests/test_app_3.c
         tests/test_av.c
         tests/test_av_2.c
+        tests/test_duplicates.c
         tests/test_faces.c
         tests/test_faces_2.c
         tests/test_files.c
