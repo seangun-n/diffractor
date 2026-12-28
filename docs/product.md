@@ -243,6 +243,11 @@ a faint dark band across the map where it starts, and a framed window over the p
 replaces the thumb. Hovering over a band names the group and shows a representative thumbnail, up to
 80 points across or tall, when one is available. The group name appears even if the thumbnail is still
 loading. Pressing the map scrolls there, as on any bar.
+The clip in the player has marks of its own, in orange: a thick outline with "Playing" at the corner of its
+thumbnail, and an arrow with a line across the map at its place, the same size however long the list is. A
+press on the arrow brings the clip to the middle of the list, and so does Back to playing clip, a button
+that shows only while the clip is out of sight, at the edge it lies beyond. In a closed group they stand for
+its heading; a clip the list leaves out has none.
 The selector strip maps each thumbnail to one pixel on its track, nearby thumbnails sharing a pixel when
 the map cannot separate them. The window resizes from a narrow, invisible band at the edge; the scroll
 track remains grabbable inside it.

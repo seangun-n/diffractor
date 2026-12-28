@@ -2571,6 +2571,123 @@ static void should_head_one_group_above_the_listing(dd_test* t)
 	                      check_one_gallery_heading, NULL);
 }
 
+/* Runs the tick that places the playing clip's marks, then answers the button that goes back to the clip and the tile of
+   the clip, each with no size where it does not show. */
+static void playing_marks_shown(dd_test* t, ui_window* window, test_ui_host_ctx* host, df_view_state* state,
+                                uint64_t key, ui_snapshot_node* button, ui_snapshot_node* tile)
+{
+	*button = (ui_snapshot_node){0};
+	*tile = (ui_snapshot_node){0};
+	for (int pass = 0; pass < 2; ++pass)
+	{
+		const dd_arena_mark mark = dd_arena_save(&host->scratch);
+		ui_frame frame = {0};
+		(void)ui_window_frame(window, &host->scratch, &frame);
+		dd_arena_restore(&host->scratch, mark);
+		const ui_event tick = {.type = UI_EV_TIMER, .id = 3}; /* the playback tick */
+		(void)df_view_items_ops.fn(state, df_view_items_ops.view(), &tick, NULL);
+	}
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	if (DD_EXPECT_OK(t, ui_window_snapshot(window, &pack, &shown)))
+	{
+		const ui_snapshot_node_list nodes = ui_snapshot_nodes(shown);
+		for (size_t i = 0; i < nodes.len; ++i)
+		{
+			const ui_snapshot_node* node = &nodes.p[i];
+			if (node->role == UI_ROLE_LINK && node->width > 100 &&
+			    df_text_ieq(ui_snapshot_string(shown, node->name), df_tt(DF_T_BACK_TO_PLAYING)))
+			{
+				*button = *node;
+			}
+			if (node->key == key && node->id == df_view_items_tiles_id_for_tests())
+			{
+				*tile = *node;
+			}
+		}
+		dd_block_free(&shown->block, t->alloc);
+	}
+}
+
+static void check_playing_marks(dd_test* t, ui_window* window, test_ui_host_ctx* host, df_view_state* state,
+                                const void* ctx)
+{
+	(void)ctx;
+	state->sort_order = DF_SORT_BY_NAME;
+	state->group_order = DF_GROUP_BY_FILE_TYPE;
+	df_view_state_update_item_groups(state);
+	df_view_items_ops.items_changed(state, false);
+	const uint64_t key = df_listing_at_order(&state->listing, 30)->key;
+	ui_tiles_state* tiles = ui_state(df_view_items_ops.view(), df_view_items_tiles_id_for_tests());
+	ui_snapshot_node button;
+	ui_snapshot_node tile;
+	playing_marks_shown(t, window, host, state, key, &button, &tile);
+	DD_EXPECT(t, button.width == 0 && tile.width == 0);
+
+	df_common_display_state common;
+	df_common_display_state_init(&common);
+	df_display_state* display = df_display_state_create(&common);
+	df_av_session* session = df_make_test_session(NULL, NULL, NULL, NULL);
+	if (DD_EXPECT(t, display != NULL && session != NULL))
+	{
+		df_display_state* const was = state->display;
+		display->is_one = true;
+		display->item1_key = key;
+		display->player_media_info.has_video = true;
+		display->session = session;
+		state->display = display;
+
+		playing_marks_shown(t, window, host, state, key, &button, &tile);
+		const float middle = tiles->control.bounds.y + tiles->control.bounds.height * 0.5f;
+		DD_EXPECT(t, button.width != 0 && (float)button.y > middle); /* the clip is further down */
+		DD_EXPECT(t, tile.width == 0);
+		/* What lies over the tiles leaves them the pointer. */
+		const ui_input over = {.kind = UI_IN_POINTER_MOVE,
+		                       .surface = button.surface,
+		                       .at = {tiles->control.bounds.x + 60.0f, tiles->control.bounds.y + 60.0f}};
+		(void)ui_window_input(window, &over);
+		DD_EXPECT(t, tiles->items.hot != 0);
+
+		if (button.width != 0)
+		{
+			left_click(window, &button, 1);
+			playing_marks_shown(t, window, host, state, key, &button, &tile);
+			DD_EXPECT(t, button.width == 0);
+			const float centre = (float)tile.y + (float)tile.height * 0.5f;
+			DD_EXPECT(t, tile.width != 0 && fabsf(centre - middle) < 3.0f);
+		}
+		/* Another clip, above what shows now. */
+		display->item1_key = df_listing_at_order(&state->listing, 0)->key;
+		playing_marks_shown(t, window, host, state, key, &button, &tile);
+		DD_EXPECT(t, button.width != 0 && (float)button.y < middle);
+		/* One the list leaves out has no marks. */
+		display->item1_key = UINT64_C(0x123456789);
+		playing_marks_shown(t, window, host, state, key, &button, &tile);
+		DD_EXPECT(t, button.width == 0);
+
+		(void)df_async_drain(256); /* the hovered tile's preview, while there is a state for it */
+		state->display = was;
+		display->session = NULL;
+	}
+	tiles->items.scroll.offset.y = 0.0f; /* the view outlives the test */
+	df_av_session_release(session);
+	df_display_state_release(display);
+	df_common_display_state_free(&common);
+}
+
+static void should_mark_the_playing_clip_in_the_listing(dd_test* t)
+{
+	char names[60][48];
+	dd_string paths[60];
+	for (size_t i = 0; i < sizeof paths / sizeof paths[0]; ++i)
+	{
+		(void)snprintf(names[i], sizeof names[i], "C:\\clips\\clip-%02u.mp4", (unsigned)i);
+		paths[i] = df_cs(names[i]);
+	}
+	with_detached_gallery(t, (dd_view_string){paths, sizeof paths / sizeof paths[0]}, false, DF_ITEM_SPLITTER_MAX / 2,
+	                      check_playing_marks, NULL);
+}
+
 static void should_sort_and_resize_each_details_group_independently(dd_test* t)
 {
 	char names[32][48];
@@ -11076,6 +11193,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should show a file icon until Details can paint its thumbnail",
      should_show_a_file_icon_until_details_can_paint_its_thumbnail},
 	{"Should head one group above the listing", should_head_one_group_above_the_listing},
+	{"Should mark the playing clip in the listing", should_mark_the_playing_clip_in_the_listing},
 	{"Should sort and resize each Details group independently",
      should_sort_and_resize_each_details_group_independently},
 	{"Should show the current date group and thumbnail on the minimap",

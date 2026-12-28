@@ -160,6 +160,15 @@ enum
 	ID_PLACES_CHIP_BTN,
 	ID_PLACES_HEADER,
 	ID_ITEMS_TILES,
+	ID_PLAYING_MARKS,
+	ID_PLAYING_MARK_BEFORE,
+	ID_PLAYING_MARK,
+	ID_PLAYING_BACK_PLACE,
+	ID_PLAYING_BACK_ABOVE,
+	ID_PLAYING_BACK_GROUND,
+	ID_PLAYING_BACK_ICON,
+	ID_PLAYING_BACK,
+	ID_PLAYING_BACK_MAP,
 	ID_FOOTER_COL,
 	ID_FOOTER_SEP,
 	ID_FOOTER_STATUS,
@@ -551,6 +560,13 @@ typedef struct df_items_view_block
 	ui_label_state sort_where;
 	char sort_where_buf[DF_PATH_CAP];
 	ui_button_state sort_where_link;
+	ui_canvas_state playing_marks;
+	ui_button_state playing_mark;
+	ui_box_state playing_back_place;
+	ui_canvas_state playing_back_ground;
+	ui_icon_state playing_back_icon;
+	ui_label_state playing_back_text;
+	ui_button_state playing_back;
 	ui_canvas_state sort_flip_ground;
 	ui_label_state sort_flip_text;
 	ui_icon_state sort_flip_icon;
@@ -584,12 +600,37 @@ typedef struct df_items_view_block
 	ui_viewer_state zoom_viewer;
 } df_items_view_block;
 
+enum
+{
+	PLAYING_MARK_HEIGHT = 18, /* dips: what a press on the map's mark takes */
+	PLAYING_MARK_ARROW = 10
+};
+
+static const uint32_t playing_color = UINT32_C(0xFF2BAEFF); /* 0xAABBGGRR: orange */
+
+/* What the playing clip's marks were last placed from. place_playing_marks */
+typedef struct playing_marks_seen
+{
+	ld_rectf tile;
+	float offset;
+	int32_t beyond;
+	int16_t before;
+	int16_t wide;
+	bool found;
+	bool closed;
+} playing_marks_seen;
+
 typedef struct df_items_view_state
 {
 	df_items_view_block block;
 	df_view_state* model;
 	const df_view_state* bound_model; /* whose listing ID_ITEMS_TILES is bound over, or NULL */
 	bool shown;                       /* between UI_EV_OPENED and UI_EV_CLOSED: the block's bounds are laid out */
+
+	uint64_t playing_key;        /* whose place in the listing playing_position is */
+	uint32_t playing_generation; /* the tiles' binding it was found in */
+	uint32_t playing_position;   /* UINT32_MAX: not listed */
+	playing_marks_seen playing_seen;
 
 	df_array sections;             /* ui_section */
 	df_array detail_bands;         /* df_gallery_detail_band, borrowed by the bound sections */
@@ -1505,9 +1546,10 @@ static ui_def items_def[] =
       .align = UI_ALIGN_CENTRE,
       .state = offsetof(df_items_view_block, sort_details)},
 
+     {.kind = UI_DOCK, .children = 4, .grow = 1},
      {.kind = UI_TILES,
       .id = ID_ITEMS_TILES,
-      .grow = 1,
+      .dock = UI_FILL,
       .gap = 2,
       .style = UI_TILES_JUSTIFIED | UI_TILES_MINIMAP_TOOLTIP,
       .flags = UI_DROP | UI_DRAG | UI_TILE_CAPTIONS | UI_TILE_TITLE_HEADINGS | UI_POINTER,
@@ -1516,6 +1558,62 @@ static ui_def items_def[] =
       .capacity = sizeof(((df_items_view_block*)0)->rename_buf),
       .extra = offsetof(df_items_view_block, rename_undo),
       .extra_capacity = sizeof(((df_items_view_block*)0)->rename_undo)},
+
+     /* Where the clip that plays is: painted over the tiles and their map, with a press on the map's mark, and a button
+        at the edge beyond which the clip lies. Invariant: what holds them has no state, or it would take the tiles'
+        presses. place_playing_marks */
+     {.kind = UI_CANVAS,
+      .id = ID_PLAYING_MARKS,
+      .dock = UI_OVER,
+      .flags = UI_DECORATIVE | UI_HIDDEN,
+      .state = offsetof(df_items_view_block, playing_marks)},
+     {.kind = UI_COLUMN, .children = 2, .dock = UI_OVER, .align = UI_ALIGN_STRETCH},
+     {.kind = UI_SPACER, .id = ID_PLAYING_MARK_BEFORE},
+     {.kind = UI_ROW, .children = 2},
+     {.kind = UI_SPACER, .grow = 1},
+     {.kind = UI_BUTTON,
+      .id = ID_PLAYING_MARK,
+      .width = 1,
+      .height = PLAYING_MARK_HEIGHT,
+      .style = UI_BUTTON_LINK,
+      .label = DF_T_BACK_TO_PLAYING,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY | UI_NO_FOCUS | UI_HIDDEN,
+      .state = offsetof(df_items_view_block, playing_mark)},
+     {.kind = UI_COLUMN, .children = 2, .dock = UI_OVER, .pad_y = 10, .align = UI_ALIGN_STRETCH},
+     {.kind = UI_SPACER, .id = ID_PLAYING_BACK_ABOVE},
+     {.kind = UI_ROW, .children = 4},
+     {.kind = UI_SPACER, .grow = 1},
+     {.kind = UI_DOCK,
+      .children = 3,
+      .id = ID_PLAYING_BACK_PLACE,
+      .flags = UI_HIDDEN,
+      .state = offsetof(df_items_view_block, playing_back_place)},
+     {.kind = UI_CANVAS,
+      .id = ID_PLAYING_BACK_GROUND,
+      .dock = UI_OVER,
+      .flags = UI_DECORATIVE,
+      .state = offsetof(df_items_view_block, playing_back_ground)},
+     {.kind = UI_ROW, .children = 2, .dock = UI_FILL, .pad_x = 14, .pad_y = 7, .gap = 6},
+     {.kind = UI_ICON,
+      .id = ID_PLAYING_BACK_ICON,
+      .icon = DF_ICON_UP,
+      .flags = UI_DECORATIVE,
+      .align = UI_ALIGN_CENTRE,
+      .state = offsetof(df_items_view_block, playing_back_icon)},
+     {.kind = UI_LABEL,
+      .label = DF_T_BACK_TO_PLAYING,
+      .flags = UI_DECORATIVE,
+      .align = UI_ALIGN_CENTRE,
+      .state = offsetof(df_items_view_block, playing_back_text)},
+     {.kind = UI_BUTTON,
+      .id = ID_PLAYING_BACK,
+      .dock = UI_OVER,
+      .style = UI_BUTTON_LINK,
+      .label = DF_T_BACK_TO_PLAYING,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .state = offsetof(df_items_view_block, playing_back)},
+     {.kind = UI_SPACER, .grow = 1},
+     {.kind = UI_SPACER, .id = ID_PLAYING_BACK_MAP},
 
      {.kind = UI_COLUMN,
       .children = 5,
@@ -7644,6 +7742,276 @@ static void place_edge_cover(void)
 	}
 }
 
+/* The clip that plays, as the tiles laid it out, in their content's dips. In a closed group it is that group's heading. */
+typedef struct playing_place
+{
+	ld_rectf tile;
+	bool closed;
+	bool found;
+} playing_place;
+
+/* What the tiles keep of their rows (ui_tiles_state.rows_mem): the sections, then each position's cell, then the rows.
+   Libdesktop has no call that says where a record lies. Invariant: these match its ui_items_row_section, ui_items_cell
+   and ui_items_row; "Should mark the playing clip in the listing" fails where they stop to. */
+typedef struct tiles_row_section
+{
+	uint32_t first_row;
+	uint32_t row_count;
+	float top;
+	float bottom;
+	size_t detail_fit;
+} tiles_row_section;
+
+typedef struct tiles_cell
+{
+	float x;
+	float width;
+} tiles_cell;
+
+typedef struct tiles_row
+{
+	uint32_t first;
+	uint32_t count;
+	uint32_t section;
+	float y;
+	float height;
+} tiles_row;
+
+static playing_place tiles_place_of(const ui_tiles_state* t, uint32_t position)
+{
+	playing_place out = {0};
+	const ui_binding* b = &t->items.binding;
+	const size_t head = (size_t)t->row_section_count * sizeof(tiles_row_section);
+	const size_t cells_size = (size_t)t->row_record_count * sizeof(tiles_cell);
+	if (t->rows_mem == NULL || t->rows_valid == 0 || t->rows_generation != b->generation ||
+	    position >= t->row_record_count ||
+	    t->rows_mem_size < head + cells_size + (size_t)t->row_count * sizeof(tiles_row))
+	{
+		return out;
+	}
+	const uint8_t* mem = t->rows_mem;
+	const tiles_row_section* sections = (const tiles_row_section*)(const void*)mem;
+	const tiles_cell* cells = (const tiles_cell*)(const void*)(mem + head);
+	const tiles_row* rows = (const tiles_row*)(const void*)(mem + head + cells_size);
+	uint32_t low = 0;
+	uint32_t high = t->row_count;
+	while (low < high)
+	{
+		const uint32_t mid = low + (high - low) / 2;
+		if (rows[mid].first + rows[mid].count <= position)
+		{
+			low = mid + 1;
+		}
+		else
+		{
+			high = mid;
+		}
+	}
+	if (low < t->row_count && position >= rows[low].first)
+	{
+		const tiles_cell cell = cells[position];
+		out = (playing_place){.tile = {cell.x, rows[low].y, cell.width, rows[low].height}, .found = true};
+		return out;
+	}
+	for (uint32_t i = 0; i < b->section_count && i < t->row_section_count; ++i)
+	{
+		const ui_section* sec = &b->sections[i];
+		if (position >= sec->first && position - sec->first < sec->count)
+		{
+			out = (playing_place){.tile = {0.0f, sections[i].top, t->rows_width, t->rows_heading},
+			                      .closed = true,
+			                      .found = true};
+			break;
+		}
+	}
+	return out;
+}
+
+/* Where the clip shown and playable lies among the tiles; not found where nothing plays or a filter leaves it out. */
+static playing_place find_playing(const df_view_state* s)
+{
+	const ui_tiles_state* t = &state.block.tiles;
+	const ui_binding* b = &t->items.binding;
+	const df_display_state* d = s != NULL ? s->display : NULL;
+	const uint64_t key = d != NULL && df_display_state_is_one(d) && df_display_state_can_play_media(d) ? d->item1_key : 0;
+	if (key == 0 || state.bound_model != s || b->records == NULL)
+	{
+		return (playing_place){0};
+	}
+	if (state.playing_key != key || state.playing_generation != b->generation)
+	{
+		state.playing_key = key;
+		state.playing_generation = b->generation;
+		state.playing_position = UINT32_MAX;
+		const uint32_t count = b->order != NULL ? b->order_count : b->count;
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			const df_item* item = df_listing_at_order(&s->listing, i);
+			if (item != NULL && item->key == key)
+			{
+				state.playing_position = i;
+				break;
+			}
+		}
+	}
+	return state.playing_position != UINT32_MAX ? tiles_place_of(t, state.playing_position) : (playing_place){0};
+}
+
+/* The map beside the tiles, in the tiles' dips, and how many of its dips one of the content's takes. Invariant: as the
+   tiles' own map is scaled. */
+static ld_rectf tiles_map(const ui_tiles_state* t, float* scale)
+{
+	const ld_rectf room = t->control.bounds;
+	const float width = t->rows_width > 0.0f ? fmaxf(room.width - t->rows_width, 0.0f) : 0.0f;
+	const float content = t->items.scroll.content.height;
+	const float drawn = t->rows_width > 0.0f ? fminf(room.height, content * width / t->rows_width) : 0.0f;
+	*scale = content > 0.0f ? drawn / content : 0.0f;
+	return (ld_rectf){room.width - width, 0.0f, width, drawn};
+}
+
+static float playing_mark_y(const ui_tiles_state* t, const playing_place* at)
+{
+	float scale;
+	const ld_rectf map = tiles_map(t, &scale);
+	const float half = (float)PLAYING_MARK_HEIGHT * 0.5f;
+	return df_clamp_f32((at->tile.y + at->tile.height * 0.5f) * scale, half, fmaxf(half, map.height - half));
+}
+
+/* -1: the clip is above what shows; 1: below; 0: it shows, at least in part. */
+static int32_t playing_beyond(const ui_tiles_state* t, const playing_place* at)
+{
+	const ui_scroller* sc = &t->items.scroll;
+	const float sliver = 12.0f;
+	return at->tile.y + at->tile.height <= sc->offset.y + sliver                ? -1
+	       : at->tile.y >= sc->offset.y + sc->viewport.height - sliver ? 1
+	                                                                   : 0;
+}
+
+/* Shows, moves and hides the marks as the tiles scroll, are laid out again, or another clip plays. Invariant: called
+   from a tick, since it changes the layout. */
+static void place_playing_marks(const df_view_state* s)
+{
+	df_items_view_block* const b = &state.block;
+	const playing_place at = find_playing(s);
+	const int32_t beyond = at.found ? playing_beyond(&b->tiles, &at) : 0;
+	float scale;
+	const ld_rectf map = tiles_map(&b->tiles, &scale);
+	const bool mapped = at.found && map.width > 0.0f;
+	const int16_t before = (int16_t)(mapped ? lroundf(playing_mark_y(&b->tiles, &at)) - PLAYING_MARK_HEIGHT / 2 : 0);
+	const int16_t wide = (int16_t)lroundf(map.width);
+	ui_def* const mark_before = items_def_of(ID_PLAYING_MARK_BEFORE);
+	ui_def* const mark = items_def_of(ID_PLAYING_MARK);
+	ui_def* const above = items_def_of(ID_PLAYING_BACK_ABOVE);
+	ui_def* const beside = items_def_of(ID_PLAYING_BACK_MAP);
+	const playing_marks_seen seen = {.tile = at.tile,
+	                                 .offset = b->tiles.items.scroll.offset.y,
+	                                 .beyond = beyond,
+	                                 .before = before,
+	                                 .wide = wide,
+	                                 .found = at.found,
+	                                 .closed = at.closed};
+	const playing_marks_seen was = state.playing_seen;
+	if (seen.tile.x == was.tile.x && seen.tile.y == was.tile.y && seen.tile.width == was.tile.width &&
+	    seen.tile.height == was.tile.height && seen.offset == was.offset && seen.beyond == was.beyond &&
+	    seen.before == was.before && seen.wide == was.wide && seen.found == was.found && seen.closed == was.closed)
+	{
+		return;
+	}
+	state.playing_seen = seen;
+	mark_before->height = before;
+	mark->width = (int16_t)(wide + PLAYING_MARK_ARROW);
+	above->grow = beyond > 0 ? 1 : 0;
+	beside->width = wide;
+	if (beyond != 0)
+	{
+		ui_theme theme;
+		df_window_theme(&theme);
+		b->playing_back_text.color = theme.accent_text;
+		b->playing_back_icon.color = theme.accent_text;
+		b->playing_back_icon.icon = beyond < 0 ? DF_ICON_UP : DF_ICON_DOWN;
+	}
+	ui_show(&b->view, ID_PLAYING_MARKS, at.found);
+	ui_show(&b->view, ID_PLAYING_MARK, mapped);
+	ui_show(&b->view, ID_PLAYING_BACK_PLACE, beyond != 0);
+	ui_update(&b->view, ID_PLAYING_MARKS);
+	ui_update(&b->view, ID_PLAYING_MARK);
+	ui_update(&b->view, ID_PLAYING_BACK_ICON);
+	ui_update(&b->view, ID_PLAYING_BACK_PLACE);
+}
+
+/* Brings the playing clip to the middle of the tiles, or the heading of the closed group it is in. */
+static void go_to_playing(const df_view_state* s)
+{
+	const playing_place at = find_playing(s);
+	ui_scroller* const sc = &state.block.tiles.items.scroll;
+	if (at.found)
+	{
+		const float most = fmaxf(0.0f, sc->content.height - sc->viewport.height);
+		sc->offset.y = df_clamp_f32(at.tile.y + (at.tile.height - sc->viewport.height) * 0.5f, 0.0f, most);
+		ui_update(&state.block.view, ID_ITEMS_TILES);
+	}
+}
+
+static void paint_playing_marks(const ui_paint_event* p, const df_view_state* s)
+{
+	const ui_tiles_state* t = &state.block.tiles;
+	const playing_place at = find_playing(s);
+	if (!at.found)
+	{
+		return;
+	}
+	const draw_color ink = ui_color_draw(playing_color);
+	const float k = p->scale;
+	const float left = (float)p->pixels.left;
+	const float top = (float)p->pixels.top;
+	const float y = top + (at.tile.y - t->items.scroll.offset.y) * k;
+	const float bottom = y + at.tile.height * k;
+	float scale;
+	const ld_rectf map = tiles_map(t, &scale);
+	if (!at.closed && bottom > top && y < (float)p->pixels.bottom)
+	{
+		const int32_t line = df_max_i32(2, (int32_t)lroundf(4.0f * k));
+		const ld_rect edge = {(int32_t)lroundf(left + at.tile.x * k), (int32_t)lroundf(y),
+		                      (int32_t)lroundf(left + (at.tile.x + at.tile.width) * k), (int32_t)lroundf(bottom)};
+		draw_list_stroke_rect(p->rec, edge, line, ink);
+		const float size = 13.0f * k;
+		const draw_font font = df_window_font(p->text, size, 700);
+		const dd_string said = df_tt(DF_T_PLAYING);
+		const float text = df_window_text_width(said, k) * 1.1f;
+		const float arrow = 10.0f * k;
+		const int32_t tall = (int32_t)lroundf(22.0f * k);
+		const int32_t wide = (int32_t)lroundf(8.0f * k + arrow + 5.0f * k + text + 8.0f * k);
+		if (edge.bottom - edge.top >= tall * 2 && edge.right - edge.left >= wide) /* a line of details has no room */
+		{
+			const ld_rect ground = {edge.left, edge.top, edge.left + wide, edge.top + tall};
+			const draw_color dark = ui_color_draw(UINT32_C(0xFF101010));
+			const float x = (float)ground.left + 8.0f * k;
+			const float mid = (float)(ground.top + ground.bottom) * 0.5f;
+			draw_list_fill_rect(p->rec, ground, ink);
+			draw_list_fill_triangle(p->rec, (ld_pointf){x, mid - arrow * 0.5f}, (ld_pointf){x + arrow, mid},
+			                        (ld_pointf){x, mid + arrow * 0.5f}, dark);
+			ld_rect room = ground;
+			room.left = (int32_t)lroundf(x + arrow + 5.0f * k);
+			df_monitor_draw_text(p, font, DRAW_TEXT_SINGLE_LINE, said, df_text_on_capitals(p->text, font, room), dark,
+			                     (draw_highlight_view){NULL, 0});
+		}
+	}
+	if (map.width > 0.0f)
+	{
+		const float mid = top + playing_mark_y(t, &at) * k;
+		const float x = left + map.x * k;
+		const float half = (float)PLAYING_MARK_ARROW * 0.75f * k;
+		const ld_rect bar = {(int32_t)lroundf(x), (int32_t)lroundf(mid - 2.0f * k), p->pixels.right,
+		                     (int32_t)lroundf(mid + 2.0f * k)};
+		const ld_rect round = {bar.left, bar.top - 1, bar.right, bar.bottom + 1};
+		draw_list_fill_rect(p->rec, round, ui_color_draw(UINT32_C(0xFF101010)));
+		draw_list_fill_rect(p->rec, bar, ink);
+		draw_list_fill_triangle(p->rec, (ld_pointf){x - (float)PLAYING_MARK_ARROW * k, mid - half},
+		                        (ld_pointf){x + 2.0f * k, mid},
+		                        (ld_pointf){x - (float)PLAYING_MARK_ARROW * k, mid + half}, ink);
+	}
+}
+
 static uint32_t drag_edge(const ui_input* in)
 {
 	df_items_view_block* b = &state.block;
@@ -7816,6 +8184,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			df_tag_chips_settle(&state.tag_chips, view, ID_SELECTION_TAG_TEXT, &state.block.selection_tag_text);
 			settle_selection_name();
+			place_playing_marks(s);
 			df_view_items_sync_face_hover();
 			df_view_items_settle_faces_room();
 			if (s != NULL && state.block.root_switch.shown == 1u)
@@ -8114,6 +8483,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			(void)ui_reply_text(reply, df_tt(DF_T_SORTED_HINT));
 			return UI_ANSWERED;
 		}
+		if (e->id == ID_PLAYING_MARK || e->id == ID_PLAYING_BACK)
+		{
+			(void)ui_reply_text(reply, df_tt(DF_T_BACK_TO_PLAYING_HINT));
+			return UI_ANSWERED;
+		}
 		if (e->id == ID_LOOKS_LAYOUT || e->id == ID_LOOKS_CLOSE)
 		{
 			(void)ui_reply_text(reply,
@@ -8233,6 +8607,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if ((e->via == UI_VIA_POINTER || e->via == UI_VIA_TOUCH) && !ui_focus(view, ID_ITEMS_TILES))
 		{
 			(void)ui_focus(view, ID_MEDIA_VIEWER);
+		}
+		if (e->id == ID_PLAYING_MARK || e->id == ID_PLAYING_BACK)
+		{
+			go_to_playing(s);
+			return UI_DONE;
 		}
 		if (e->id == ID_SELECTION_FOLDER)
 		{
@@ -8553,6 +8932,20 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == ID_ITEMS_EDGE)
 		{
 			df_paint_edge(&e->in.paint);
+			return UI_DONE;
+		}
+		if (e->id == ID_PLAYING_MARKS)
+		{
+			paint_playing_marks(&e->in.paint, s);
+			return UI_DONE;
+		}
+		if (e->id == ID_PLAYING_BACK_GROUND)
+		{
+			const ui_paint_event* p = &e->in.paint;
+			ui_theme theme;
+			df_window_theme(&theme);
+			draw_list_fill_rounded_rect(p->rec, p->pixels, (p->pixels.bottom - p->pixels.top) / 2,
+			                            ui_color_draw(theme.accent));
 			return UI_DONE;
 		}
 		if (e->id == ID_SORT_FLIP_GROUND)
