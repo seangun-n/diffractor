@@ -31,22 +31,26 @@ metadata title, else its file name without the extension, and another file's fil
 In Items the panel holds, from the top:
 
 1. The transport, where the item plays. Two videos compared show it too, without Play and its menu button.
-2. The title row: the item's name, with the viewing buttons at its trailing edge, wrapping below it in a narrow pane.
-   They are Play and Playback where the item plays, Slideshow, Pin, showing items rotated where an orientation other
-   than upright is recorded, scaling items up, and Fullscreen.
-3. The [grading](#grading-controls), then Rotate anticlockwise, Rotate clockwise, Edit, Open and Tools.
-4. A rule, where there are both buttons and facts.
-5. The facts.
+   Playback options and Fullscreen end its line.
+2. The [tags](#text-to-read), where there are any. With the facts open, the icon before them lists them as links.
+3. One row, on two lines in a narrow pane: the file's name and Details, then the [grading](#grading-controls), Edit,
+   Open, Tools, scaling items up and More. The name is a link that shows the file in its folder in File Explorer; it is
+   shortened only where the panel has no room for all of it, and resting on it shows the whole. More opens Slideshow and
+   Pin, and for a photo its rotations. A photo, and what cannot be played, has Fullscreen in this row; what could play
+   but has no transport keeps Play and Playback there. Showing items rotated is there where an orientation other than
+   upright is recorded.
+4. The facts, once Details is pressed. They are closed to begin with, and stay as they were left. A file with a title of
+   its own has it first; the containing folder of a search result comes before them.
 
 The description panel, the item's [faces](faces.md#93-faces-on-a-picture) and the Metadata panel follow it. The other
 forms use the same panel without what they lack; a comparison adds its actions and its table.
 
-A hidden command has no button, and an unavailable one is disabled. Buttons show their icons alone, but for Open and
-Tools; Open, Tools, Playback and Rate or Label open their menus at the button.
+A hidden command has no button, and an unavailable one is disabled. One item's buttons show their icons alone; Open and
+Tools are worded for several. Open, Tools, Playback and Rate or Label open their menus at the button.
 
 The facts come in groups, each led by its icon:
 
-- the file name, the date, On this day and the size;
+- the date, On this day and the size;
 - the picture: its pixels, with a video's resolution name or a still's megapixels above 0.9, then the video codec,
   pixel format, bitrate, frame rate, HDR kind and colour profile;
 - the sound: sample rate, sample type, channels and audio codec;
@@ -65,7 +69,7 @@ wraps within itself, indented past its icon. A fact shows its value, and an empt
 is a link is drawn in the link colour and runs its search on a click; Add location and Show in Explore run their
 commands. Other facts do nothing on a click.
 
-In Items search results, the containing folder's name is a link below the selected item's facts, including when
+In Items search results, the containing folder's name is a link above the selected item's facts, including when
 the search is limited to one folder. Click it or focus it and press Enter to browse that folder in Items with the
 item still selected. A plain folder listing does not show the link.
 
@@ -80,15 +84,13 @@ and no place shows Loading... until its place is found, then that place, linked 
 level. Show in Explore follows wherever the item has a position. Each person is a link
 to their search, six at most, with a count of the rest.
 
-The tags of one item follow the other facts, every one of them, as one text that wraps and can be copied
+The tags of one item are shown whether the facts are or not, every one of them, as one text that wraps and can be copied
 ([Text to Read](#text-to-read)): a space between tags, and quotes around a tag that holds a space, as the Tags editor
 reads them, so what is copied from one item pastes into Tag (T) for others. The tag icon before them lists the tags,
 each a link to its search.
 
-For one photo or video, Fullscreen puts viewing buttons beside the heading: Zoom presets for photos, Slideshow and
-Fullscreen (exit). Video also keeps its playback controls. Compact facts use the same inline styling as in Items:
-the date, On this day, music and retro game details where present, people and Location. Grading, editing and file
-tools stay in Items.
+For one photo or video, Fullscreen has [one thin bar](product.md#selection-and-viewing) of its own. Facts, grading, editing and file tools
+stay in Items.
 
 For one item the description panel follows. Its title row holds the title, the link button, hidden where there are
 no links, Copy, and an edit button, which opens the metadata editor with the keyboard in Description
@@ -98,7 +100,7 @@ comment, then the Windows title, Windows subject and Windows comment where Explo
 Description, each a toggle summarised as its name and text on one line, or its name and Duplicate where the text
 repeats; the first opens for a new item, and the fields left open stay open while the item is the same. Copy takes
 every field, named where there are several and a blank line apart, repeats included. The link button lists the
-addresses in every field, closed ones included. Fullscreen shows the first field's text alone.
+addresses in every field, closed ones included.
 
 ## Text to Read
 

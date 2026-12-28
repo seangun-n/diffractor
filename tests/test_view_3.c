@@ -5938,7 +5938,7 @@ static void should_fit_items_monitors_and_separate_playback_times(dd_test* t)
 			const ui_snapshot_node longer = expect_playback_times(t, st, 30, 120);
 			/* The bar takes the room the preview has, however wide, rather than a slider's own size in its middle. */
 			const ui_snapshot_node tiles = playback_node(t, st, UI_ROLE_LIST, (dd_string){0});
-			DD_EXPECT(t, tiles.id != 0 && longer.width > 200 && tiles.x - longer.width < 200);
+			DD_EXPECT(t, tiles.id != 0 && longer.width > 200 && tiles.x - longer.width < 240);
 			ui_window_resize(st->w, narrow, 1.0f);
 			zoom_stage_settle(st, &df_view_items_ops, s);
 			if (!video)
@@ -5981,6 +5981,77 @@ static void should_fit_items_monitors_and_separate_playback_times(dd_test* t)
 		}
 	}
 	zoom_stage_close(t, st);
+	df_test_fixture_destroy(fx);
+}
+
+static void press_node(zoom_stage* st, ui_snapshot_node n, double now)
+{
+	const ld_pointf at = {(float)n.x + 0.5f * (float)n.width, (float)n.y + 0.5f * (float)n.height};
+	fullscreen_tick(st, now);
+	zoom_stage_press(st, at, now);
+	zoom_stage_release(st, at, now + 0.05);
+	zoom_stage_frame(st);
+}
+
+// docs/selection-controls.md#singular-media: under a clip, its progress bar and Full screen, its tags, then its name and
+// what acts on it in one row. The facts wait behind Details.
+static void should_keep_the_panel_below_a_clip_short(dd_test* t)
+{
+	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_DEFERRED);
+	if (!DD_EXPECT(t, fx != NULL))
+	{
+		return;
+	}
+	df_view_state* s = &fx->state;
+	df_setting()->item_details = false;
+	uint8_t path[DF_PATH_CAP];
+	const dd_string folder = df_test_temps_next_folder(df_cs("below-clip"), dd_slice_of(path, sizeof path));
+	df_item_set items;
+	df_item_set_init(&items);
+	df_item_metadata tagged = {0};
+	tagged.tags = df_intern(df_cs("beach sunset"));
+	DD_EXPECT_OK(t, add_test_item_to_set(&items, folder, df_cs("clip.mp4"), &tagged, 2000000));
+	df_view_state_append_items(s, &items, (dd_view_string){0}, true, true);
+	df_item_set_free(&items);
+	df_view_state_select_item(s, df_listing_at_order(&s->listing, 0)->key, false, false, false);
+	df_view_state_update_selection(s);
+	df_display_state* d = s->display;
+	const ld_size size = {1600, 900};
+	zoom_stage* st = NULL;
+	if (DD_EXPECT(t, d != NULL && d->is_one && d->session == NULL))
+	{
+		d->session = df_make_test_session(NULL, NULL, NULL, NULL);
+		d->player_media_info = (df_av_media_info){.end = 120.0, .has_audio = true, .has_video = true};
+		st = zoom_stage_open(t, df_ui_app(), size, df_view_items_ops.view(), df_view_items_ops.fn, s);
+	}
+	if (st != NULL)
+	{
+		df_view_items_ops.activate(s, size);
+		zoom_stage_settle(st, &df_view_items_ops, s);
+		const ui_snapshot_node scrub = playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0});
+		const ui_snapshot_node options = playback_node(t, st, UI_ROLE_MENU_BUTTON, df_tt(DF_T_COMMAND_PLAYBACK_MENU));
+		const ui_snapshot_node full = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FULLSCREEN));
+		const ui_snapshot_node tag = playback_node(t, st, UI_ROLE_TEXT, df_cs("beach"));
+		const ui_snapshot_node name = playback_node(t, st, UI_ROLE_LINK, df_cs("clip.mp4"));
+		const ui_snapshot_node details = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_DETAILS));
+		const ui_snapshot_node scale = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_SCALE_UP));
+		const ui_snapshot_node more = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_MORE));
+		DD_EXPECT(t, options.x > scrub.x && full.x >= options.x + options.width && abs(full.y - options.y) < 4);
+		DD_EXPECT(t, tag.id != 0 && tag.y > scrub.y && name.id != 0 && name.y >= tag.y + tag.height);
+		DD_EXPECT(t, details.x >= name.x + name.width && scale.x > details.x && more.x > scale.x &&
+		                 abs(more.y - details.y) < 12);
+		DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_HEADING, df_cs("clip")).id);
+		DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_SLIDESHOW)).id);
+		DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_TAGS_TITLE)).id);
+
+		press_node(st, details, 2.0);
+		DD_EXPECT(t, df_setting()->item_details);
+		DD_EXPECT(t, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_TAGS_TITLE)).id != 0);
+		press_node(st, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_DETAILS)), 4.0);
+		DD_EXPECT(t, !df_setting()->item_details);
+		df_view_items_ops.deactivate(s);
+		zoom_stage_close(t, st);
+	}
 	df_test_fixture_destroy(fx);
 }
 
@@ -6343,6 +6414,7 @@ static void should_open_the_selected_search_results_folder_from_its_properties(d
 	{
 		df_view_items_ops.activate(s, size);
 		const dd_string first_folder = sys_path_folder(paths[0]);
+		df_setting()->item_details = true;
 		for (size_t i = 0; i < 2; ++i)
 		{
 			const df_item* item = df_item_set_find_path(&s->search_items, paths[i]);
@@ -9419,6 +9491,7 @@ static const dd_test_case view_3_cases[] = {
 	{"Should fit the Items monitors and separate the playback times",
      should_fit_items_monitors_and_separate_playback_times},
 	{"Should not scrub a replacement Fullscreen selection", should_not_scrub_a_replacement_fullscreen_selection},
+	{"Should keep the panel below a clip short", should_keep_the_panel_below_a_clip_short},
 	{"Should keep single video Fullscreen when controls fade", should_keep_single_video_fullscreen_when_controls_fade},
 	{"Should draw published C64 frames in Items and Fullscreen",
      should_draw_published_c64_frames_in_items_and_fullscreen},

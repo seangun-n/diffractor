@@ -8526,6 +8526,7 @@ static void should_show_every_tag_as_text_to_copy(dd_test* t)
 	file->metadata.tags = df_intern(df_cs("abs beach bikini gym neon outside pink ponytail r&b \"slow motion\""));
 	df_item* item = df_listing_at_order(&s->listing, 0);
 	(void)df_item_update(item, p->folders[0], file);
+	df_setting()->item_details = true; /* with them the icon that lists the tags as links */
 	df_view_state_select_item(s, item->key, false, false, false);
 	df_view_state_update_selection(s);
 	df_view_items_ops.display_changed(s);

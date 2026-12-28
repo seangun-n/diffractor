@@ -64,7 +64,9 @@ typedef enum df_menu
 	DF_MENU_RECENT_CHANGES,
 	DF_MENU_BAR_MORE,
 	DF_MENU_DESCRIPTION_LINKS,
-	DF_MENU_TAG_LINKS
+	DF_MENU_TAG_LINKS,
+	DF_MENU_PHOTO_MORE,
+	DF_MENU_VIDEO_MORE
 } df_menu;
 
 /* Dynamic menu section ids passed in ui_menu_entry.command for UI_MENU_DYNAMIC and answered via UI_Q_MENU. */

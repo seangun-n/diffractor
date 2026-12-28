@@ -195,6 +195,7 @@ static const dd_string s_explore = DD_STR("explore");
 static const dd_string s_explore_calendar = DD_STR("calendar");
 static const dd_string s_lang = DD_STR("lang");
 static const dd_string s_verbose_metadata = DD_STR("verbose_metadata");
+static const dd_string s_item_details = DD_STR("item_details");
 static const dd_string s_location_latitude = DD_STR("location_latitude");
 static const dd_string s_location_longitude = DD_STR("location_longitude");
 static const dd_string s_locate_only_without_location = DD_STR("locate_only_without_location");
@@ -1044,6 +1045,7 @@ void df_settings_read(void)
 	sys_settings_get_i32(store, root, s_update_min, &s->min_show_update_day);
 	sys_settings_get_bool(store, root, s_large_font, &s->large_font);
 	sys_settings_get_bool(store, root, s_verbose_metadata, &s->verbose_metadata);
+	sys_settings_get_bool(store, root, s_item_details, &s->item_details);
 	sys_settings_get_bool(store, root, s_raw_preview, &s->raw_preview);
 	read_text(store, root, s_lang, s->language, sizeof s->language);
 	read_text(store, root, s_sound_device, s->sound_device, sizeof s->sound_device);
@@ -1399,6 +1401,7 @@ void df_settings_write(void)
 	sys_settings_set_i32(store, root, s_update_min, s->min_show_update_day);
 	sys_settings_set_bool(store, root, s_large_font, s->large_font);
 	sys_settings_set_bool(store, root, s_verbose_metadata, s->verbose_metadata);
+	sys_settings_set_bool(store, root, s_item_details, s->item_details);
 	sys_settings_set_bool(store, root, s_raw_preview, s->raw_preview);
 	write_text(store, root, s_lang, s->language, sizeof s->language);
 	write_text(store, root, s_sound_device, s->sound_device, sizeof s->sound_device);

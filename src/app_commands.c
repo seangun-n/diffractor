@@ -1443,6 +1443,15 @@ static const ui_menu_entry menu_playback_entries[] = {
 	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_PLAYBACK},
 };
 
+/* What the row below a clip has no room for: only a photo turns. */
+static const ui_menu_entry menu_item_more_entries[] = {
+	{.command = DF_CMD_SLIDESHOW},
+	{.command = DF_CMD_PIN_ITEM},
+	{.kind = UI_MENU_SEPARATOR},
+	{.command = DF_CMD_TOOL_ROTATE_ANTICLOCKWISE},
+	{.command = DF_CMD_TOOL_ROTATE_CLOCKWISE},
+};
+
 static const ui_menu_entry menu_open_entries[] = {
 	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_OPEN},
 	{.command = DF_CMD_TOOL_OPEN_WITH},
@@ -1714,6 +1723,14 @@ static const ui_menu menus_table[] = {
 	{.id = DF_MENU_TAG_LINKS,
 	 .entries = menu_tag_links_entries,
 	 .entry_count = 1},
+	{.id = DF_MENU_PHOTO_MORE,
+	 .label = DF_T_MORE,
+	 .entries = menu_item_more_entries,
+	 .entry_count = (uint32_t)(sizeof menu_item_more_entries / sizeof menu_item_more_entries[0])},
+	{.id = DF_MENU_VIDEO_MORE,
+	 .label = DF_T_MORE,
+	 .entries = menu_item_more_entries,
+	 .entry_count = 2},
 };
 
 static ui_app_def app_def = {

@@ -23,6 +23,10 @@ draw_font df_window_font(draw_text_cache* cache, float pixels, uint16_t weight);
 /* The box a single line is drawn in for its capitals to be in the middle of bounds: a line's own middle is above that,
    for the room it keeps below for a "g". */
 ld_rect df_text_on_capitals(draw_text_cache* cache, draw_font font, ld_rect bounds);
+/* How wide a line of the window's own text is, in dips, rounded up. */
+float df_window_text_width(dd_string text, float scale);
+/* Puts as much of text as fits in width, in dips, into out, ended with an ellipsis where it is cut. */
+void df_window_text_fit(dd_slice_u8 out, dd_string text, float width, float scale);
 void df_window_theme(ui_theme* out);
 /* The edge between two panes, dragged anywhere along it: a line, with no grip to be taken for a scroll bar. */
 void df_paint_edge(const ui_paint_event* p);

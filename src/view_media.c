@@ -855,50 +855,6 @@ static ui_def* media_def_of(uint32_t id)
 	return NULL;
 }
 
-/* Purpose: how wide a line of the window's own text is, in dips, rounded up. */
-static float overlay_text_width(dd_string text, float scale)
-{
-	draw_text_cache* cache = pf_text_cache();
-	const draw_font font = cache != NULL ? df_window_body_font(cache, scale) : 0;
-	return font != 0 ? ceilf((float)df_monitor_measure_text(cache, font, DRAW_TEXT_SINGLE_LINE, text, 0).width / scale)
-	                 : 8.0f * (float)text.len;
-}
-
-/* Purpose: puts as much of the name as fits in width into the bar's label, with an ellipsis where it is cut. */
-static void shorten_overlay_name(dd_string name, float width, float scale)
-{
-	df_media_view_block* b = &media_state.block;
-	const dd_slice_u8 out = dd_slice_of(b->overlay_name_buf, sizeof b->overlay_name_buf);
-	(void)df_text_copy(out, name);
-	if (4.0f + overlay_text_width(name, scale) <= width)
-	{
-		return;
-	}
-	static const char dots[] = "\xE2\x80\xA6";
-	size_t fits = 0;
-	size_t over = df_min_size(name.len, sizeof b->overlay_name_buf - sizeof dots);
-	while (over - fits > 1)
-	{
-		const size_t middle = fits + (over - fits) / 2;
-		memcpy(b->overlay_name_buf, name.p, middle);
-		memcpy(b->overlay_name_buf + middle, dots, sizeof dots);
-		if (4.0f + overlay_text_width(df_cs(b->overlay_name_buf), scale) <= width)
-		{
-			fits = middle;
-		}
-		else
-		{
-			over = middle;
-		}
-	}
-	while (fits > 0 && (name.p[fits] & 0xC0u) == 0x80u)
-	{
-		--fits; /* not through the middle of a character */
-	}
-	memcpy(b->overlay_name_buf, name.p, fits);
-	memcpy(b->overlay_name_buf + fits, dots, sizeof dots);
-}
-
 /* Purpose: shares the bar's one line out. The progress bar takes what is left, a quarter of the width at least; tags
    that do not fit beside the whole name go on a line of their own above, and only then is the name shortened. */
 static void fit_overlay(void)
@@ -917,25 +873,26 @@ static void fit_overlay(void)
 	{
 		taken += 2.0f * button + (float)OVERLAY_GAP;
 		taken += width >= (float)OVERLAY_TIME_FROM
-		             ? (float)OVERLAY_GAP + overlay_text_width(df_cs(media_state.block.pic_time_buf), scale)
+		             ? (float)OVERLAY_GAP + df_window_text_width(df_cs(media_state.block.pic_time_buf), scale)
 		             : 0.0f;
 		seek = fmaxf((float)OVERLAY_SEEK_MIN, width * 0.25f);
 	}
 	taken += media_state.active_kind == DF_MEDIA_PRES_PHOTO ? button : 0.0f;
 	if (df_view_state_instance()->full_screen_from_faces)
 	{
-		taken += 40.0f + overlay_text_width(df_tt(DF_T_FULL_SCREEN_TO_CLIPS), scale);
+		taken += 40.0f + df_window_text_width(df_tt(DF_T_FULL_SCREEN_TO_CLIPS), scale);
 	}
 	const float room = width - taken - seek - (float)OVERLAY_GAP;
 	const dd_view_string tags = {(const dd_string*)media_state.overlay_tags.p, media_state.overlay_tags.count};
 	const dd_string stem = df_path_stem(media_state.overlay_file);
-	const float name = 4.0f + overlay_text_width(stem, scale);
+	const float name = 4.0f + df_window_text_width(stem, scale);
 	const float boxes = df_tag_chips_line_width(tags, scale);
 	const bool in_line = tags.len != 0 && name + (float)OVERLAY_GAP + boxes <= room;
 	const float most = fmaxf((float)OVERLAY_NAME_MIN, in_line ? name : fminf(name, room));
 
 	media_state.overlay_tags_inline = in_line;
-	shorten_overlay_name(stem, most, scale);
+	df_window_text_fit(dd_slice_of(media_state.block.overlay_name_buf, sizeof media_state.block.overlay_name_buf), stem,
+	                   most - 4.0f, scale);
 	media_def_of(ID_OVERLAY_NAME)->max_width = (int16_t)fminf(ceilf(most), (float)INT16_MAX);
 	media_def_of(ID_OVERLAY_TAGS)->width = (int16_t)(in_line ? boxes : 0.0f);
 	ui_update(view, ID_OVERLAY_NAME);

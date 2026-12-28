@@ -53,6 +53,40 @@ draw_font df_window_body_font(draw_text_cache* cache, float scale)
 	return df_window_font(cache, 16.0f * scale, 400);
 }
 
+float df_window_text_width(dd_string text, float scale)
+{
+	draw_text_cache* cache = pf_text_cache();
+	const draw_font font = cache != NULL ? df_window_body_font(cache, scale) : 0;
+	return font != 0 ? ceilf((float)df_monitor_measure_text(cache, font, DRAW_TEXT_SINGLE_LINE, text, 0).width / scale)
+	                 : 8.0f * (float)text.len;
+}
+
+void df_window_text_fit(dd_slice_u8 out, dd_string text, float width, float scale)
+{
+	static const char dots[] = "\xE2\x80\xA6";
+	(void)df_text_copy(out, text);
+	if (out.len < sizeof dots || df_window_text_width(text, scale) <= width)
+	{
+		return;
+	}
+	size_t fits = 0;
+	size_t over = df_min_size(text.len, out.len - sizeof dots + 1);
+	while (over - fits > 1)
+	{
+		const size_t middle = fits + (over - fits) / 2;
+		memcpy(out.p + middle, dots, sizeof dots - 1);
+		const bool fit = df_window_text_width(dd_string_make(out.p, middle + sizeof dots - 1), scale) <= width;
+		memcpy(out.p + middle, text.p + middle, df_min_size(sizeof dots - 1, text.len - middle));
+		fits = fit ? middle : fits;
+		over = fit ? over : middle;
+	}
+	while (fits > 0 && (text.p[fits] & 0xC0u) == 0x80u)
+	{
+		--fits; /* not through the middle of a character */
+	}
+	memcpy(out.p + fits, dots, sizeof dots);
+}
+
 ld_rect df_text_on_capitals(draw_text_cache* cache, draw_font font, ld_rect bounds)
 {
 	draw_font_info info;

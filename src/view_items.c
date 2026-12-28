@@ -94,6 +94,7 @@ enum
 	ID_VIDEO_TRANSPORT,
 	ID_VIDEO_PLAY_PAUSE,
 	ID_VIDEO_OPTIONS,
+	ID_VIDEO_FULL_SCREEN,
 	ID_VIDEO_ELAPSED,
 	ID_VIDEO_SCRUBBER,
 	ID_SELECTION_FORM_TITLE,
@@ -170,8 +171,9 @@ enum
 	ID_ZOOM_VIEWER,
 	ID_SELECTION_ACTIONS,
 	ID_SELECTION_ACTION,
-	ID_SELECTION_VIEWING,
-	ID_SELECTION_VIEW_ACTION,
+	ID_SELECTION_NAME,
+	ID_SELECTION_DETAILS,
+	ID_SELECTION_MORE,
 	ID_SELECTION_GRADING,
 	ID_SELECTION_GRADE_ACTION,
 	ID_SELECTION_RULE,
@@ -434,8 +436,11 @@ typedef struct df_items_view_block
 	ui_button_state selection_folder;
 	char selection_folder_buf[DF_PATH_CAP];
 	ui_table_state comparison_table;
-	ui_repeat_state selection_viewing;
-	df_selection_action selection_view_items[DF_MAX_SELECTION_ACTIONS];
+	ui_button_state selection_name;
+	char selection_name_buf[DF_PATH_CAP];
+	ui_button_state selection_details;
+	ui_button_state selection_more;
+	ui_button_state video_full_screen;
 	ui_repeat_state selection_grading;
 	df_selection_action selection_grade_items[DF_MAX_GRADING_ACTIONS];
 	ui_repeat_state selection_actions;
@@ -640,6 +645,9 @@ typedef struct df_items_view_state
 	int32_t scroll_direction;
 	uint32_t sel_props_generation;
 	uint64_t selection_folder_key;
+	dd_string selection_name;        /* interned: the shown item's file name */
+	dd_string selection_name_fitted; /* what the link was made from, and the width it had */
+	float selection_name_room;
 	uint32_t active_monitor_kind; /* df_media_presentation_kind */
 	ld_pointf compare_pointer;    /* in the window's dips, including when the preview pane gives way */
 	df_media_monitor_state monitor;
@@ -745,7 +753,7 @@ static ui_def items_def[] =
       .flags = UI_PANEL | UI_HIDDEN,
       .state = offsetof(df_items_view_block, selection_panel)},
      {.kind = UI_ROW,
-      .children = 5,
+      .children = 6,
       .id = ID_VIDEO_TRANSPORT,
       .gap = 6,
       .flags = UI_HIDDEN,
@@ -795,8 +803,36 @@ static ui_def items_def[] =
       .icon = DF_ICON_MEDIA_OPTIONS,
       .group = DF_MENU_PLAYBACK,
       .state = offsetof(df_items_view_block, video_options)},
+     {.kind = UI_BUTTON,
+      .id = ID_VIDEO_FULL_SCREEN,
+      .label = DF_T_COMMAND_FULLSCREEN,
+      .style = UI_BUTTON_ICON,
+      .icon = DF_ICON_FULLSCREEN,
+      .command = DF_CMD_VIEW_FULLSCREEN,
+      .width = 28,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(df_items_view_block, video_full_screen)},
 
-     {.kind = UI_ROW, .children = 2, .gap = 4, .flags = UI_WRAP, .align = UI_JUSTIFY_BETWEEN},
+     /* The tags are text to select and copy, which a fact is not: their icon lists them as links. */
+     {.kind = UI_ROW,
+      .children = 2,
+      .id = ID_SELECTION_TAGS,
+      .gap = 4,
+      .flags = UI_HIDDEN,
+      .state = offsetof(df_items_view_block, selection_tags)},
+     {.kind = UI_BUTTON,
+      .id = ID_SELECTION_TAG_LINKS,
+      .label = DF_T_TAGS_TITLE,
+      .width = 24,
+      .style = UI_BUTTON_ICON,
+      .icon = DF_ICON_TAG,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .state = offsetof(df_items_view_block, selection_tag_links)},
+     {.kind = UI_CANVAS,
+      .id = ID_SELECTION_TAG_TEXT,
+      .grow = 1,
+      .align = UI_ALIGN_CENTRE,
+      .state = offsetof(df_items_view_block, selection_tag_text)},
      {.kind = UI_LABEL,
       .id = ID_SELECTION_FORM_TITLE,
       .min_width = 64,
@@ -805,27 +841,26 @@ static ui_def items_def[] =
       .state = offsetof(df_items_view_block, selection_form_title),
       .buffer = offsetof(df_items_view_block, selection_form_title_buf),
       .capacity = sizeof(((df_items_view_block*)0)->selection_form_title_buf)},
-
-     {.kind = UI_REPEAT,
-      .children = 1,
-      .id = ID_SELECTION_VIEWING,
-      .style = UI_REPEAT_ROW,
-      .gap = 2,
-      .flags = UI_WRAP | UI_HIDDEN,
-      .state = offsetof(df_items_view_block, selection_viewing),
-      .extra = offsetof(df_items_view_block, selection_view_items),
-      .extra_capacity = sizeof(((df_items_view_block*)0)->selection_view_items),
-      .stride = sizeof(df_selection_action)},
+     /* One item's name and, to the right or below where they do not fit, the grade and what acts on it. */
+     {.kind = UI_ROW, .children = 2, .gap = 4, .flags = UI_WRAP, .align = UI_JUSTIFY_BETWEEN},
+     {.kind = UI_ROW, .children = 2, .gap = 4},
      {.kind = UI_BUTTON,
-      .id = ID_SELECTION_VIEW_ACTION,
+      .id = ID_SELECTION_NAME,
+      .style = UI_BUTTON_LINK,
+      .align = UI_ALIGN_CENTRE,
+      .flags = UI_HIDDEN | UI_TOOLTIP,
+      .state = offsetof(df_items_view_block, selection_name),
+      .buffer = offsetof(df_items_view_block, selection_name_buf),
+      .capacity = sizeof(((df_items_view_block*)0)->selection_name_buf)},
+     {.kind = UI_BUTTON,
+      .id = ID_SELECTION_DETAILS,
+      .label = DF_T_DETAILS,
       .style = UI_BUTTON_FLAT,
-      .flags = UI_TOOLTIP,
-      .state = offsetof(df_items_view_block, selection_view_items) + offsetof(df_selection_action, button),
-      .buffer = offsetof(df_items_view_block, selection_view_items) + offsetof(df_selection_action, text),
-      .capacity = sizeof(((df_selection_action*)0)->text)},
-
-     /* What acts on the selection sits with what describes it: the grade, then the tools. */
-     {.kind = UI_ROW, .children = 2, .gap = 4, .align = UI_ALIGN_CENTRE, .flags = UI_WRAP},
+      .icon = DF_ICON_DOWN,
+      .align = UI_ALIGN_CENTRE,
+      .flags = UI_HIDDEN | UI_TOOLTIP,
+      .state = offsetof(df_items_view_block, selection_details)},
+     {.kind = UI_ROW, .children = 3, .gap = 4, .align = UI_ALIGN_CENTRE, .flags = UI_WRAP},
      {.kind = UI_REPEAT,
       .children = 1,
       .id = ID_SELECTION_GRADING,
@@ -861,36 +896,17 @@ static ui_def items_def[] =
       .state = offsetof(df_items_view_block, selection_action_items) + offsetof(df_selection_action, button),
       .buffer = offsetof(df_items_view_block, selection_action_items) + offsetof(df_selection_action, text),
       .capacity = sizeof(((df_selection_action*)0)->text)},
+     {.kind = UI_BUTTON,
+      .id = ID_SELECTION_MORE,
+      .label = DF_T_MORE,
+      .style = UI_BUTTON_FLAT,
+      .icon = DF_ICON_MORE,
+      .flags = UI_HIDDEN | UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .state = offsetof(df_items_view_block, selection_more)},
      {.kind = UI_SEPARATOR,
       .id = ID_SELECTION_RULE,
       .flags = UI_HIDDEN,
       .state = offsetof(df_items_view_block, selection_rule)},
-
-     {.kind = UI_PROPERTIES,
-      .id = ID_SELECTION_PROPS,
-      .style = UI_PROPERTIES_INLINE,
-      .flags = UI_HIDDEN,
-      .state = offsetof(df_items_view_block, selection_props)},
-     /* The tags are text to select and copy, which a fact is not: their icon lists them as links. */
-     {.kind = UI_ROW,
-      .children = 2,
-      .id = ID_SELECTION_TAGS,
-      .gap = 4,
-      .flags = UI_HIDDEN,
-      .state = offsetof(df_items_view_block, selection_tags)},
-     {.kind = UI_BUTTON,
-      .id = ID_SELECTION_TAG_LINKS,
-      .label = DF_T_TAGS_TITLE,
-      .width = 24,
-      .style = UI_BUTTON_ICON,
-      .icon = DF_ICON_TAG,
-      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
-      .state = offsetof(df_items_view_block, selection_tag_links)},
-     {.kind = UI_CANVAS,
-      .id = ID_SELECTION_TAG_TEXT,
-      .grow = 1,
-      .align = UI_ALIGN_CENTRE,
-      .state = offsetof(df_items_view_block, selection_tag_text)},
      {.kind = UI_BUTTON,
       .id = ID_SELECTION_FOLDER,
       .style = UI_BUTTON_LINK,
@@ -898,6 +914,11 @@ static ui_def items_def[] =
       .state = offsetof(df_items_view_block, selection_folder),
       .buffer = offsetof(df_items_view_block, selection_folder_buf),
       .capacity = sizeof(((df_items_view_block*)0)->selection_folder_buf)},
+     {.kind = UI_PROPERTIES,
+      .id = ID_SELECTION_PROPS,
+      .style = UI_PROPERTIES_INLINE,
+      .flags = UI_HIDDEN,
+      .state = offsetof(df_items_view_block, selection_props)},
 
      {.kind = UI_ROW,
       .children = 7,
@@ -5073,15 +5094,20 @@ static void sync_viewer_state(ui_viewer_state* v, const df_view_state* s, const 
 	                    df_view_projected_panorama(s, d));
 }
 
-static bool selection_is_viewing_action(df_command command)
+/* Whether the row below one item leaves the command out: the line of the progress bar has it, where it shows, or the
+   More button's menu does. */
+static bool selection_action_is_elsewhere(df_command command, bool transport)
 {
-	return command == DF_CMD_PLAY || command == DF_CMD_MENU_PLAYBACK || command == DF_CMD_SLIDESHOW ||
-	       command == DF_CMD_PIN_ITEM || command == DF_CMD_OPTION_SHOW_ROTATED || command == DF_CMD_OPTION_SCALE_UP ||
-	       command == DF_CMD_VIEW_FULLSCREEN;
+	if (command == DF_CMD_PLAY || command == DF_CMD_MENU_PLAYBACK || command == DF_CMD_VIEW_FULLSCREEN)
+	{
+		return transport;
+	}
+	return command == DF_CMD_SLIDESHOW || command == DF_CMD_PIN_ITEM || command == DF_CMD_TOOL_ROTATE_ANTICLOCKWISE ||
+	       command == DF_CMD_TOOL_ROTATE_CLOCKWISE;
 }
 
 static void selection_add_action(ui_repeat_state* repeat, df_selection_action* items, uint32_t capacity,
-                                 df_command command, uint32_t icon)
+                                 df_command command, uint32_t icon, bool words)
 {
 	if (repeat->count >= capacity || !df_command_visible(command))
 	{
@@ -5090,8 +5116,8 @@ static void selection_add_action(ui_repeat_state* repeat, df_selection_action* i
 	df_selection_action* action = &items[repeat->count++];
 	action->command = command;
 	action->button.icon = icon != 0 ? icon : df_command_icon(command);
-	const bool icon_only = action->button.icon != 0 && command != DF_CMD_MENU_OPEN &&
-	                       command != DF_CMD_MENU_TOOLS_TOOLBAR;
+	const bool icon_only = action->button.icon != 0 &&
+	                       (!words || (command != DF_CMD_MENU_OPEN && command != DF_CMD_MENU_TOOLS_TOOLBAR));
 	action->button.control.flags &= ~(uint32_t)(UI_DISABLED | UI_BUTTON_ICON_ONLY);
 	action->button.control.flags |= (icon_only ? UI_BUTTON_ICON_ONLY : 0u) |
 	                                (df_command_enabled(command) ? 0u : UI_DISABLED);
@@ -5100,10 +5126,6 @@ static void selection_add_action(ui_repeat_state* repeat, df_selection_action* i
 
 static const df_selection_action* selection_action_at(const ui_event* e)
 {
-	if (e->id == ID_SELECTION_VIEW_ACTION && e->item < state.block.selection_viewing.count)
-	{
-		return &state.block.selection_view_items[e->item];
-	}
 	if (e->id == ID_SELECTION_ACTION && e->item < state.block.selection_actions.count)
 	{
 		return &state.block.selection_action_items[e->item];
@@ -5173,6 +5195,27 @@ static void sync_selection_tags(uint64_t item, const df_array* tags)
 	ui_show(view, ID_SELECTION_TAGS, state.tag_item != 0);
 }
 
+/* Purpose: the item's name as its link, whole where the panel has the width for it and Details, else shortened. */
+static void settle_selection_name(void)
+{
+	df_items_view_block* b = &state.block;
+	const float scale = b->view.scale > 0.0f ? b->view.scale : 1.0f;
+	const float panel = b->selection_panel.control.bounds.width;
+	const float details = b->selection_details.control.bounds.width;
+	/* 16: the panel's edges; 4: between the two; 8: about a link's own */
+	const float room = panel > 0.0f ? panel - 16.0f - 4.0f - (details > 0.0f ? details : 90.0f) - 8.0f : 400.0f;
+	if (state.selection_name.len == 0 || (dd_string_eq(state.selection_name, state.selection_name_fitted) &&
+	                                      fabsf(room - state.selection_name_room) < 1.0f))
+	{
+		return;
+	}
+	state.selection_name_fitted = state.selection_name;
+	state.selection_name_room = room;
+	df_window_text_fit(dd_slice_of(b->selection_name_buf, sizeof b->selection_name_buf), state.selection_name,
+	                   fmaxf(room, 40.0f), scale);
+	ui_update(&b->view, ID_SELECTION_NAME);
+}
+
 static void sync_selection_properties(df_view_state* s)
 {
 	if (state.sel_props.stride == 0)
@@ -5184,7 +5227,6 @@ static void sync_selection_properties(df_view_state* s)
 		ui_unbind(&state.block.view, ID_SELECTION_PROPS);
 	}
 	df_array_clear(&state.sel_props);
-	state.block.selection_viewing.count = 0;
 	state.block.selection_grading.count = 0;
 	state.block.selection_actions.count = 0;
 	const bool one = s->display != NULL && df_display_state_is_one(s->display);
@@ -5199,12 +5241,23 @@ static void sync_selection_properties(df_view_state* s)
 		             name.len != 0 ? name : folder);
 		ui_update(&state.block.view, ID_SELECTION_FOLDER);
 	}
-	ui_show(&state.block.view, ID_SELECTION_FOLDER, folder.len != 0);
+	const bool details = !one || df_setting()->item_details;
+	const bool transport = s->display != NULL && (df_view_state_selection_status(s).can_play_media ||
+	                                              s->display->is_compare_video);
+	ui_show(&state.block.view, ID_SELECTION_FOLDER, folder.len != 0 && details);
+	ui_show(&state.block.view, ID_SELECTION_TAG_LINKS, details);
+	ui_show(&state.block.view, ID_SELECTION_NAME, item != NULL);
+	ui_show(&state.block.view, ID_SELECTION_DETAILS, item != NULL);
+	ui_show(&state.block.view, ID_SELECTION_MORE, item != NULL);
+	state.block.selection_details.icon = details ? DF_ICON_UP : DF_ICON_DOWN;
+	ui_update(&state.block.view, ID_SELECTION_DETAILS);
+	state.selection_name = item != NULL ? item->name : df_string_empty();
+	settle_selection_name();
 	if (item != NULL)
 	{
 		const int32_t rating = item->rating;
 		selection_add_action(&state.block.selection_grading, state.block.selection_grade_items, DF_MAX_GRADING_ACTIONS,
-		                     DF_CMD_MENU_RATE_OR_LABEL, rating < 0 ? DF_ICON_CANCEL : DF_ICON_TAG);
+		                     DF_CMD_MENU_RATE_OR_LABEL, rating < 0 ? DF_ICON_CANCEL : DF_ICON_TAG, false);
 		if (df_file_type_has_trait(item->ft, DF_FILE_TRAIT_EDIT))
 		{
 			const df_command ratings[] = {DF_CMD_RATE_1, DF_CMD_RATE_2, DF_CMD_RATE_3, DF_CMD_RATE_4, DF_CMD_RATE_5};
@@ -5212,7 +5265,7 @@ static void sync_selection_properties(df_view_state* s)
 			{
 				selection_add_action(&state.block.selection_grading, state.block.selection_grade_items,
 				                     DF_MAX_GRADING_ACTIONS, ratings[i],
-				                     rating > i ? DF_ICON_STAR_SOLID : DF_ICON_STAR);
+				                     rating > i ? DF_ICON_STAR_SOLID : DF_ICON_STAR, false);
 			}
 		}
 	}
@@ -5221,6 +5274,8 @@ static void sync_selection_properties(df_view_state* s)
 	df_array_init(&rows, sizeof(df_selection_row));
 	df_array tags;
 	df_array_init(&tags, sizeof(dd_string));
+	bool scale_up = false;
+	bool full_screen = false;
 	const bool comparing = df_display_is_comparison(s->display);
 	ui_unbind(&state.block.view, ID_COMPARISON_TABLE);
 	df_array_free(&state.compare_rows);
@@ -5271,11 +5326,14 @@ static void sync_selection_properties(df_view_state* s)
 			if (i < 2 && one && r->command == DF_CMD_NONE && dd_string_eq(r->label, df_tt(DF_T_SORT_BY_NAME)) &&
 			    r->value.len != 0)
 			{
-				df_text_copy(dd_slice_of(state.block.selection_form_title_buf,
-				                         sizeof state.block.selection_form_title_buf),
-				             r->value);
-				ui_show(&state.block.view, ID_SELECTION_FORM_TITLE, true);
-				ui_update(&state.block.view, ID_SELECTION_FORM_TITLE);
+				/* The name below says it, unless the file has a title of its own. */
+				if (dd_string_eq(r->value, df_path_stem(item != NULL ? item->name : df_string_empty())))
+				{
+					continue;
+				}
+			}
+			if (item != NULL && r->command == DF_CMD_BROWSE_OPEN_IN_FILE_BROWSER)
+			{
 				continue;
 			}
 			if (one && r->command == DF_CMD_TOOL_TAG && r->value.len != 0)
@@ -5290,15 +5348,18 @@ static void sync_selection_properties(df_view_state* s)
 			}
 			if (r->command != DF_CMD_NONE && r->label.len == 0 && r->value.len == 0)
 			{
-				if (one && selection_is_viewing_action(r->command))
+				if (item != NULL && r->command == DF_CMD_OPTION_SCALE_UP)
 				{
-					selection_add_action(&state.block.selection_viewing, state.block.selection_view_items,
-					                     DF_MAX_SELECTION_ACTIONS, r->command, (uint32_t)r->icon);
+					scale_up = true; /* after the tools */
 				}
-				else
+				else if (item != NULL && r->command == DF_CMD_VIEW_FULLSCREEN && !transport)
+				{
+					full_screen = true;
+				}
+				else if (item == NULL || !selection_action_is_elsewhere(r->command, transport))
 				{
 					selection_add_action(&state.block.selection_actions, state.block.selection_action_items,
-					                     DF_MAX_SELECTION_ACTIONS, r->command, (uint32_t)r->icon);
+					                     DF_MAX_SELECTION_ACTIONS, r->command, (uint32_t)r->icon, item == NULL);
 				}
 				continue;
 			}
@@ -5321,6 +5382,16 @@ static void sync_selection_properties(df_view_state* s)
 		}
 	}
 	df_array_free(&rows);
+	if (scale_up)
+	{
+		selection_add_action(&state.block.selection_actions, state.block.selection_action_items,
+		                     DF_MAX_SELECTION_ACTIONS, DF_CMD_OPTION_SCALE_UP, 0, false);
+	}
+	if (full_screen)
+	{
+		selection_add_action(&state.block.selection_actions, state.block.selection_action_items,
+		                     DF_MAX_SELECTION_ACTIONS, DF_CMD_VIEW_FULLSCREEN, DF_ICON_FULLSCREEN, false);
+	}
 	sync_selection_tags(tags.count != 0 ? s->display->item1_key : 0, &tags);
 	df_array_free(&tags);
 	if (result != DD_OK)
@@ -5344,16 +5415,13 @@ static void sync_selection_properties(df_view_state* s)
 	{
 		df_log(df_cs("selection properties"), dd_status_name(bound));
 	}
-	ui_show(&state.block.view, ID_SELECTION_PROPS, bound == DD_OK && b.count != 0);
-	ui_show(&state.block.view, ID_SELECTION_VIEWING, state.block.selection_viewing.count != 0);
-	ui_update(&state.block.view, ID_SELECTION_VIEWING);
+	ui_show(&state.block.view, ID_SELECTION_PROPS, bound == DD_OK && b.count != 0 && details);
 	ui_show(&state.block.view, ID_SELECTION_GRADING, state.block.selection_grading.count != 0);
 	ui_update(&state.block.view, ID_SELECTION_GRADING);
 	ui_show(&state.block.view, ID_SELECTION_ACTIONS, state.block.selection_actions.count != 0);
 	ui_update(&state.block.view, ID_SELECTION_ACTIONS);
 	ui_show(&state.block.view, ID_SELECTION_RULE,
-	        (state.block.selection_grading.count != 0 || state.block.selection_actions.count != 0) && bound == DD_OK &&
-	            b.count != 0);
+	        item == NULL && state.block.selection_actions.count != 0 && bound == DD_OK && b.count != 0);
 }
 
 static dd_status add_verbose_row(uint32_t depth, dd_string title, dd_string text, dd_view_u8 bytes, bool expanded)
@@ -6954,6 +7022,7 @@ static void sync_media_pane(df_view_state* s)
 	}
 	ui_show(&state.block.view, ID_VIDEO_PLAY_PAUSE, !compare_video);
 	ui_show(&state.block.view, ID_VIDEO_OPTIONS, !compare_video);
+	ui_show(&state.block.view, ID_VIDEO_FULL_SCREEN, !compare_video);
 	ui_show(&state.block.view, ID_VIDEO_TRANSPORT, show_transport);
 
 	/* Selection form heading */
@@ -7605,6 +7674,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == DF_TIMER_PLAYBACK_TICK)
 		{
 			df_tag_chips_settle(&state.tag_chips, view, ID_SELECTION_TAG_TEXT, &state.block.selection_tag_text);
+			settle_selection_name();
 			df_view_items_sync_face_hover();
 			df_view_items_settle_faces_room();
 			if (s != NULL && state.block.root_switch.shown == 1u)
@@ -7907,6 +7977,17 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			(void)ui_reply_text(reply, df_tt(DF_T_COMMAND_PLAYBACK_MENU));
 			return UI_ANSWERED;
 		}
+		if (e->id == ID_SELECTION_NAME)
+		{
+			(void)ui_reply_text(reply, state.selection_name);
+			(void)ui_reply_detail(reply, df_tt(DF_T_NAME_LINK_HINT));
+			return UI_ANSWERED;
+		}
+		if (e->id == ID_SELECTION_DETAILS || e->id == ID_SELECTION_MORE)
+		{
+			(void)ui_reply_text(reply, df_tt(e->id == ID_SELECTION_MORE ? DF_T_MORE_HINT : DF_T_DETAILS_HINT));
+			return UI_ANSWERED;
+		}
 		const df_selection_action* selection = selection_action_at(e);
 		if (selection != NULL)
 		{
@@ -8015,6 +8096,33 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 					uint8_t buf[DF_PATH_CAP];
 					df_view_state_open_file(s, df_item_path(item, dd_slice_of(buf, sizeof buf)));
 				}
+			}
+			return UI_DONE;
+		}
+		if (e->id == ID_SELECTION_NAME)
+		{
+			df_frame_invoke(DF_CMD_BROWSE_OPEN_IN_FILE_BROWSER);
+			return UI_DONE;
+		}
+		if (e->id == ID_SELECTION_DETAILS && s != NULL)
+		{
+			df_settings* setting = df_setting();
+			setting->item_details = !setting->item_details;
+			sync_selection_properties(s);
+			return UI_DONE;
+		}
+		if (e->id == ID_SELECTION_MORE)
+		{
+			const ld_rectf r = state.block.selection_more.control.bounds;
+			const df_item* item = s != NULL && s->display != NULL
+			                          ? df_listing_find(&s->listing, s->display->item1_key)
+			                          : NULL;
+			const bool photo = item != NULL && df_file_type_has_trait(item->ft, DF_FILE_TRAIT_BITMAP);
+			const dd_status result = ui_menu_show(view, photo ? DF_MENU_PHOTO_MORE : DF_MENU_VIDEO_MORE, e->id, 0,
+			                                      (ld_pointf){r.x, r.y + r.height});
+			if (result != DD_OK)
+			{
+				df_log(df_cs("item menu"), dd_status_name(result));
 			}
 			return UI_DONE;
 		}

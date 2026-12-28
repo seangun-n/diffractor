@@ -445,6 +445,7 @@ typedef struct df_settings
 	bool force_available_version;
 	bool large_font;
 	bool verbose_metadata;
+	bool item_details; /* the facts below the item's name in Items are open */
 	bool raw_preview;
 	uint32_t detail_items;
 
