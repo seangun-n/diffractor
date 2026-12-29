@@ -1640,6 +1640,8 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Last time, Diffractor closed unexpectedly while a video was playing, so it no longer uses the graphics card to play video. Playback can look choppy that way.\n\nYou can turn it back on here, or later in Options, Advanced: \"Use hardware acceleration to decode video\"."),
 	DD_STR("Turn it back on"),
 	DD_STR("Leave it off"),
+	DD_STR("Suggested, in clips with {}"),
+	DD_STR("Suggested, in other clips"),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3271,6 +3273,8 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("video_decode_off_message"),
 	DD_STR("video_decode_turn_on"),
 	DD_STR("video_decode_leave_off"),
+	DD_STR("faces_suggested_with_fmt"),
+	DD_STR("faces_suggested_other"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

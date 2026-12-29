@@ -3984,27 +3984,18 @@ void df_view_faces_press_heading_button(df_view_state* s, int32_t heading, df_fa
 	}
 }
 
-void df_view_faces_press_confirm(df_view_state* s)
+void df_view_faces_press_confirm(df_view_state* s, int32_t heading)
 {
 	df_array selected;
 	df_array_init(&selected, sizeof(int32_t));
-	if (df_view_faces_suggested_selected(&selected) > 0)
+	if (df_view_faces_suggested_selected(heading, &selected) > 0)
 	{
 		df_view_faces_apply_placement(s, (dd_view_i32){(const int32_t*)selected.p, selected.count},
 		                              DF_FACE_ACTION_ASSIGN, df_view_faces_review_person());
 	}
 	else
 	{
-		size_t heading_count = 0;
-		const df_face_heading* headings = df_view_faces_headings(&heading_count);
-		for (size_t i = 0; i < heading_count; ++i)
-		{
-			if (df_face_heading_has(&headings[i], DF_HEADING_ACTION_CONFIRM_ALL))
-			{
-				df_view_faces_press_heading_button(s, (int32_t)i, DF_HEADING_ACTION_CONFIRM_ALL);
-				break;
-			}
-		}
+		df_view_faces_press_heading_button(s, heading, DF_HEADING_ACTION_CONFIRM_ALL);
 	}
 	df_array_free(&selected);
 }

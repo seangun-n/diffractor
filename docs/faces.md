@@ -643,11 +643,13 @@ ellipsis, shown whole on pointing.
 
 A person's page is headed by their name, which a press renames, how many clips they are confirmed in, how many faces are
 confirmed and suggested, and **Their years**; the line under it says how the faces are shown: their order, and **Stack by
-clip**. It lists **Confirmed** then **Suggested**, each under a large title, strongest first, and starts at its top
-whenever another person is chosen; **Confirm all (12)**, at the right of the Suggested heading,
-confirms every suggestion once the user agrees; with suggestions selected it reads **Confirm selected (3)** and
+clip**. It lists **Confirmed**, then **Suggested, in clips with** them - the suggested faces of the clips they are confirmed
+in - then **Suggested, in other clips**, each under a large title, strongest first, and starts at its top
+whenever another person is chosen. A name on a clip without a face does not count as confirmed in it. A suggestion
+stays under its heading until the page is opened again, though confirming another may have moved it. **Confirm all (12)**,
+at the right of each Suggested heading, confirms every suggestion under it once the user agrees; with some of those selected it reads **Confirm selected (3)** and
 confirms those at once, with **Undo**. A low score never revokes a name. The **Sort**
-list orders each of the two within itself: **Best match first**; **Sorted by filename**, clip 2 before clip
+list orders each of the three within itself: **Best match first**; **Sorted by filename**, clip 2 before clip
 10, so clips cut from one video and named alike sit together; or **Similar faces together**, from the best match on,
 each next face the one most like any already listed. Likeness is worked out off the UI thread, the page staying best
 match first until it is. The choice holds for every person until Diffractor closes. Pointing at a suggestion shows five

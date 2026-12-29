@@ -1645,11 +1645,13 @@ typedef enum df_text_id
 	DF_T_VIDEO_DECODE_OFF_MESSAGE = 1625,
 	DF_T_VIDEO_DECODE_TURN_ON = 1626,
 	DF_T_VIDEO_DECODE_LEAVE_OFF = 1627,
+	DF_T_FACES_SUGGESTED_WITH_FMT = 1628,
+	DF_T_FACES_SUGGESTED_OTHER = 1629,
 } df_text_id;
 
 enum
 {
-	DF_TEXT_COUNT = 1628 /* ids 0 to DF_TEXT_COUNT - 1 */
+	DF_TEXT_COUNT = 1630 /* ids 0 to DF_TEXT_COUNT - 1 */
 };
 
 typedef enum df_plural_id

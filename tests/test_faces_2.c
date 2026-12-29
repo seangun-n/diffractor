@@ -2119,7 +2119,7 @@ static void should_stack_a_persons_faces_by_clip(dd_test* t)
 	(void)df_view_faces_selected_cells(&selected);
 	df_expect_u32_eq(t, 3, (uint32_t)selected.count, "all the faces of a stack are selected with it", __FILE__,
 	                 __LINE__);
-	df_expect_u32_eq(t, 0, (uint32_t)df_view_faces_suggested_selected(NULL), "none of them a suggestion", __FILE__,
+	df_expect_u32_eq(t, 0, (uint32_t)df_view_faces_suggested_selected(1, NULL), "none of them a suggestion", __FILE__,
 	                 __LINE__);
 
 	df_view_faces_open_stack(s, (int32_t)top, true);
@@ -2150,12 +2150,99 @@ static void should_stack_a_persons_faces_by_clip(dd_test* t)
 		}
 	}
 	df_view_faces_select_cells(s, (dd_view_i32){pick, 1});
-	df_expect_u32_eq(t, 1, (uint32_t)df_view_faces_suggested_selected(NULL), "a suggestion is selected", __FILE__,
+	df_expect_u32_eq(t, 1, (uint32_t)df_view_faces_suggested_selected(1, NULL), "a suggestion is selected", __FILE__,
 	                 __LINE__);
-	df_view_faces_press_confirm(s);
+	df_view_faces_press_confirm(s, 1);
 	df_expect_bool_eq(t, true, df_view_faces_can_undo_placement(s), "it is confirmed at once, with Undo", __FILE__,
 	                  __LINE__);
 	df_array_free(&selected);
+	faces_view_fixture_free(&v);
+	recognition_fixture_free(&f);
+}
+
+static int32_t find_row_by_title(dd_string title);
+
+/* The headings of the page, each with the files of its faces. */
+static dd_string headings_listed(dd_slice_u8 out)
+{
+	size_t count = 0;
+	size_t cell_count = 0;
+	const df_face_heading* headings = df_view_faces_headings(&count);
+	const df_face_cell* cells = df_view_faces_cells(&cell_count);
+	dd_string text = df_text_copy(out, df_string_empty());
+	for (size_t h = 0; h < count; ++h)
+	{
+		text = df_text_append(out, dd_string_cstr(headings[h].text));
+		text = df_text_append(out, df_cs(": "));
+		const size_t end = h + 1 < count ? headings[h + 1].before : cell_count;
+		for (size_t i = headings[h].before; i < end; ++i)
+		{
+			text = df_text_append(out, sys_path_file_name(cells[i].shown.path));
+			text = df_text_append(out, df_cs(" "));
+		}
+	}
+	return text;
+}
+
+// docs/faces.md#92-faces: the suggested faces of the clips someone is confirmed in come first, under a heading of their
+// own, and none changes places while the page stays open.
+static void should_list_suggestions_in_someones_own_clips_first(dd_test* t)
+{
+	recognition_fixture f;
+	recognition_fixture_init(&f);
+	const uint32_t zac = df_face_book_create(&f.book, df_cs("Zac"));
+	const int32_t like[4] = {100, 0, 0, 0};
+	const int32_t alike[4] = {80, 60, 0, 0};
+	const char* const names[3] = {"b.mp4", "z.mp4", "a.mp4"};
+	for (size_t c = 0; c < 3; ++c)
+	{
+		df_faces_found_face faces[2] = {face_seen(f.left, c < 2 ? like : alike, 0, 1000),
+		                                face_seen(f.right, alike, 2000, 3000)};
+		(void)recognition_add_video(&f, dd_string_cstr(names[c]), faces, c == 0 ? 2 : 1);
+		if (c > 0)
+		{
+			df_faces_found_face_free(&faces[1]);
+		}
+		if (c < 2)
+		{
+			recognition_confirm_first(&f, dd_string_cstr(names[c]), zac);
+		}
+	}
+
+	faces_view_fixture v;
+	faces_view_fixture_init(&v, t, &f, no_regions, NULL);
+	/* The page's book is a copy of the one compared, and counts its changes from the start. */
+	((df_overview*)(uintptr_t)v.overview)->book_generation = df_face_book_generation(&v.fx->index.faces->book);
+	faces_view_fixture_select_row(&v, DF_FACE_ROW_PERSON);
+	df_view_state* s = &v.fx->state;
+	choose_face_order(s, DF_FACE_ORDER_NAME);
+	uint8_t buf[512];
+	const dd_slice_u8 out = dd_slice_of(buf, sizeof buf);
+	df_expect_text_eq(
+		t, df_cs("Confirmed: b.mp4 z.mp4 Suggested, in clips with Zac: b.mp4 Suggested, in other clips: a.mp4 "),
+		headings_listed(out), "those of a clip Zac is confirmed in are first, whatever the order", __FILE__, __LINE__);
+
+	/* Each heading's button is about its own faces. */
+	const int32_t in_other = 3;
+	df_view_faces_select_cells(s, (dd_view_i32){&in_other, 1});
+	df_expect_u32_eq(t, 0, (uint32_t)df_view_faces_suggested_selected(1, NULL), "none is selected in the first",
+	                 __FILE__, __LINE__);
+	df_expect_u32_eq(t, 1, (uint32_t)df_view_faces_suggested_selected(2, NULL), "one is in the second", __FILE__,
+	                 __LINE__);
+	df_view_faces_press_confirm(s, 2);
+	df_expect_text_eq(t, df_cs("Confirmed: a.mp4 b.mp4 z.mp4 Suggested, in clips with Zac: b.mp4 "),
+	                  headings_listed(out), "which its button confirms, and no more", __FILE__, __LINE__);
+
+	const int32_t of_b = 1;
+	df_view_faces_move_cells_to_name(s, (dd_view_i32){&of_b, 1}, df_cs("Bea"));
+	df_expect_text_eq(t, df_cs("Confirmed: a.mp4 z.mp4 Suggested, in clips with Zac: b.mp4 "), headings_listed(out),
+	                  "a clip he is no longer confirmed in keeps its place", __FILE__, __LINE__);
+	faces_view_fixture_select_row(&v, DF_FACE_ROW_UNKNOWN);
+	const int32_t zac_row = find_row_by_title(df_cs("Zac"));
+	df_view_faces_select_rows(s, (dd_view_i32){&zac_row, 1});
+	df_expect_text_eq(t, df_cs("Confirmed: a.mp4 z.mp4 Suggested, in other clips: b.mp4 "), headings_listed(out),
+	                  "until the page is opened again", __FILE__, __LINE__);
+	choose_face_order(s, DF_FACE_ORDER_MATCH);
 	faces_view_fixture_free(&v);
 	recognition_fixture_free(&f);
 }
@@ -3857,7 +3944,7 @@ static void should_review_name_and_undo_selected_faces(dd_test* t)
 	cells = df_view_faces_cells(&ccount);
 	df_expect_bool_eq(t, true,
 	                  hcount == 2 && dd_string_eq(dd_string_cstr(headings[0].text), df_tt(DF_T_FACES_CONFIRMED)) &&
-	                      dd_string_eq(dd_string_cstr(headings[1].text), df_tt(DF_T_FACES_SUGGESTED)) &&
+	                      dd_string_eq(dd_string_cstr(headings[1].text), df_tt(DF_T_FACES_SUGGESTED_OTHER)) &&
 	                      headings[1].before == 3 && cells[3].score > cells[4].score,
 	                  "confirmed, then offers best match first", __FILE__, __LINE__);
 
@@ -5661,6 +5748,7 @@ static const dd_test_case faces_2_cases[] = {
 	{"Should list whom to name a face most likely first", should_list_whom_to_name_a_face_most_likely_first},
 	{"Should list people in the order chosen", should_list_people_in_the_order_chosen},
 	{"Should stack a person's faces by clip", should_stack_a_persons_faces_by_clip},
+	{"Should list suggestions in someones own clips first", should_list_suggestions_in_someones_own_clips_first},
 	{"Should order a person's page by filename or likeness", should_order_a_persons_page_by_filename_or_likeness},
 	{"Should name the only face of a picture", should_name_the_only_face_of_a_picture},
 	{"Should keep faces below half similarity in Unknown", should_keep_faces_below_half_similarity_in_unknown},

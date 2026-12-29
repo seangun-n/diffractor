@@ -421,7 +421,7 @@ void df_view_faces_open_stack(df_view_state* s, int32_t cell, bool open);
 void df_view_faces_open_all_stacks(df_view_state* s, bool open);
 bool df_view_faces_stack_is_open(int32_t cell);
 /* Under Suggested, the button at the heading confirms what is selected of it, or asks to confirm them all. */
-size_t df_view_faces_suggested_selected(df_array* out_indices);
+size_t df_view_faces_suggested_selected(int32_t heading, df_array* out_indices);
 const df_face_heading* df_view_faces_headings(size_t* out_count);
 ld_rectf df_view_faces_heading_button_bounds(const df_face_heading_button* button);
 dd_status df_view_faces_cells_under(int32_t heading, df_array* out_indices); /* int32_t */
@@ -568,7 +568,7 @@ void df_view_faces_move_cells_to_row(df_view_state* s, dd_view_i32 cells, int32_
 void df_view_faces_move_cells_to_name(df_view_state* s, dd_view_i32 cells, dd_string name);
 void df_view_faces_place_all_under(df_view_state* s, int32_t heading);
 void df_view_faces_press_heading_button(df_view_state* s, int32_t heading, df_face_heading_action action);
-void df_view_faces_press_confirm(df_view_state* s);
+void df_view_faces_press_confirm(df_view_state* s, int32_t heading);
 void df_view_faces_drop(df_view_state* s, df_face_pane from, dd_view_i32 items, df_face_drop_target target);
 void df_view_faces_review_suggestion(df_view_state* s, int32_t index, const df_faces_shown* target, dd_string person,
                                      df_face_suggestion_action action);
