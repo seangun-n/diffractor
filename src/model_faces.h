@@ -131,6 +131,8 @@ typedef struct df_faces_tuning
 	float video_same;
 	float video_nearby;
 	float same_clip; /* how alike two faces of one video, never on screen together, are for one person */
+	float offer_in_clip;  /* how alike a face must be to someone confirmed in its video to be offered them */
+	float together_alike; /* how alike a face must be to one that seems to be on screen with it to be theirs still */
 	float in_clip;   /* how much more alike someone who is not in a video must be than someone confirmed there */
 } df_faces_tuning;
 

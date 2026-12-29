@@ -1097,8 +1097,8 @@ static void should_offer_someone_confirmed_in_a_video_for_their_other_faces_ther
 		{f.left, f.right, {0.3, 0.5, 0.1, 0.1}, {0.5, 0.5, 0.1, 0.1}, {0.7, 0.5, 0.1, 0.1}, {0.1, 0.8, 0.1, 0.1}};
 	const int32_t zac_face[4] = {100, 0, 0, 0};
 	const int32_t like[4] = {47, 88, 0, 0};   /* 47% like Zac: too little between files, enough within one video */
-	const int32_t less[4] = {43, 0, 90, 0};   /* 43% */
-	const int32_t closer[4] = {60, 0, 0, 80}; /* 60%, but on screen with Zac */
+	const int32_t less[4] = {35, 0, 93, 0};   /* 35% */
+	const int32_t closer[4] = {53, 0, 0, 84}; /* 53%, but on screen with Zac */
 	const int32_t later[4] = {55, 0, 0, -83}; /* 55% */
 	const int32_t rival[4] = {50, -86, 0, 0}; /* 50%, on screen with the 55% one: only one of them can be Zac */
 	df_faces_found_face faces[6] = {face_seen(at[0], zac_face, 0, 4000), face_seen(at[1], like, 4000, 6000),
@@ -1172,7 +1172,7 @@ static void should_favour_whoever_is_confirmed_in_a_video_for_its_other_faces(dd
 	const int32_t zac_face[4] = {100, 0, 0, 0};
 	const int32_t bea_face[4] = {0, 100, 0, 0};
 	const int32_t near_both[4] = {50, 54, 67, 0};    /* a little more like Bea, who is not in the video */
-	const int32_t nearer_bea[4] = {48, 62, 0, 62};   /* much more like her */
+	const int32_t nearer_bea[4] = {40, 75, 0, 53};   /* much more like her */
 	const int32_t small_face[4] = {47, 0, -62, -62}; /* like Zac alone, but small and turned */
 	df_faces_found_face faces[4] = {face_seen(f.left, zac_face, 0, 1000), face_seen(f.right, near_both, 2000, 3000),
 	                                face_seen((df_rectd){0.3, 0.5, 0.1, 0.1}, nearer_bea, 4000, 5000),
@@ -1196,6 +1196,120 @@ static void should_favour_whoever_is_confirmed_in_a_video_for_its_other_faces(dd
 	df_expect_bool_eq(t, true, overview_suggests(o, df_cs("Bea"), &beas, 1), "a face clearly more like her is hers",
 	                  __FILE__, __LINE__);
 	df_overview_release(o);
+	recognition_fixture_free(&f);
+}
+
+// docs/faces.md#72-suggestions: a face very like someone confirmed in the video is theirs even where the frames read make
+// the two seem to be on screen together, and one like a face that was not theirs is offered them all the same.
+static void should_offer_someone_in_a_video_past_a_coarse_time_and_a_rejected_face(dd_test* t)
+{
+	recognition_fixture f;
+	recognition_fixture_init(&f);
+	const uint32_t zac = df_face_book_create(&f.book, df_cs("Zac"));
+	const int32_t zac_face[4] = {100, 0, 0, 0};
+	const int32_t very_like[4] = {60, 80, 0, 0}; /* on screen with him, by the frames read */
+	const int32_t like[4] = {40, 0, 50, 77};     /* and 50% like the face that is not his */
+	const int32_t not_zac[4] = {0, 0, 100, 0};
+	df_faces_found_face faces[3] = {face_seen(f.left, zac_face, 0, 2000), face_seen(f.right, very_like, 1000, 3000),
+	                                face_seen((df_rectd){0.3, 0.5, 0.1, 0.1}, like, 4000, 5000)};
+	const uint32_t first = recognition_add_video(&f, df_cs("clip.mp4"), faces, 3);
+	recognition_confirm_first(&f, df_cs("clip.mp4"), zac);
+	df_faces_found_face other = face_alike(f.left, not_zac);
+	(void)recognition_add(&f, df_cs("other.jpg"), (df_faces_found_face_view){&other, 1});
+	df_face_mark m;
+	df_face_mark_init(&m);
+	m.box = f.left;
+	(void)df_array_append(&m.rejected, dd_view_of(&zac, sizeof zac));
+	recognition_set_marks(&f, recognition_path(df_cs("other.jpg")), (df_face_mark_view){&m, 1});
+	df_face_mark_free(&m);
+
+	const df_overview* o = recognition_compare(&f);
+	const uint32_t zacs[2] = {first + 1u, first + 2u};
+	df_expect_bool_eq(t, true, overview_suggests(o, df_cs("Zac"), zacs, 2),
+	                  "both of his other faces in the video are offered as him", __FILE__, __LINE__);
+	df_overview_release(o);
+	recognition_fixture_free(&f);
+}
+
+/* Runs the whole of it at once, and counts what was handed out. */
+static void count_parallel(void* ctx, size_t count, df_faces_parallel_task_fn* body, void* task_ctx)
+{
+	*(size_t*)ctx += count;
+	body(task_ctx, 0, count);
+}
+
+static bool overviews_offer_alike(const df_overview* a, const df_overview* b)
+{
+	bool same = a != NULL && b != NULL && a->people.count == b->people.count && a->unknown.count == b->unknown.count;
+	for (size_t p = 0; same && p < a->people.count; ++p)
+	{
+		const df_array* sa = &((const df_face_person*)df_array_at(&a->people, p))->suggested;
+		const df_array* sb = &((const df_face_person*)df_array_at(&b->people, p))->suggested;
+		same = sa->count == sb->count;
+		for (size_t i = 0; same && i < sa->count; ++i)
+		{
+			const df_person_member* ma = (const df_person_member*)df_array_at(sa, i);
+			const df_person_member* mb = (const df_person_member*)df_array_at(sb, i);
+			same = ma->face == mb->face && ma->score == mb->score;
+		}
+	}
+	return same;
+}
+
+// docs/faces.md#72-suggestions: naming a face compares one person's examples again, not everybody's, and gives what
+// comparing everybody gives; new faces are compared with everybody.
+static void should_compare_only_what_changed_since_the_last_overview(dd_test* t)
+{
+	recognition_fixture f;
+	recognition_fixture_init(&f);
+	const uint32_t zac = df_face_book_create(&f.book, df_cs("Zac"));
+	const uint32_t bea = df_face_book_create(&f.book, df_cs("Bea"));
+	const uint32_t cam = df_face_book_create(&f.book, df_cs("Cam"));
+	const uint32_t who[3] = {zac, bea, cam};
+	const char* const names[3] = {"zac.jpg", "bea.jpg", "cam.jpg"};
+	for (size_t i = 0; i < 3; ++i)
+	{
+		int32_t percent[4] = {0, 0, 0, 0};
+		percent[i] = 100;
+		df_faces_found_face face = face_alike(f.left, percent);
+		(void)recognition_add(&f, dd_string_cstr(names[i]), (df_faces_found_face_view){&face, 1});
+		recognition_confirm_first(&f, dd_string_cstr(names[i]), who[i]);
+	}
+	df_faces_found_face like_zac = face_alike(f.left, (int32_t[4]){70, 0, 0, 71});
+	(void)recognition_add(&f, df_cs("more.jpg"), (df_faces_found_face_view){&like_zac, 1});
+	df_faces_found_face later = face_alike(f.left, (int32_t[4]){30, 0, 0, 95});
+	(void)recognition_add(&f, df_cs("later.jpg"), (df_faces_found_face_view){&later, 1});
+
+	df_faces_memory memory;
+	df_faces_memory_init(&memory);
+	const size_t handed_out[4] = {3, 0, 1, 3}; /* everybody; nobody; Zac; everybody, for the new face */
+	const char* const what[4] = {"the first time everybody is compared", "nothing changed: nobody is",
+	                             "a face named Zac: only he is", "a new face is compared with everybody"};
+	for (size_t round = 0; round < 4; ++round)
+	{
+		if (round == 2)
+		{
+			recognition_confirm_first(&f, df_cs("more.jpg"), zac);
+		}
+		if (round == 3)
+		{
+			df_faces_found_face fresh = face_alike(f.left, (int32_t[4]){0, 70, 0, 71});
+			(void)recognition_add(&f, df_cs("fresh.jpg"), (df_faces_found_face_view){&fresh, 1});
+		}
+		recognition_load_book(&f);
+		df_face_store_publish(f.store);
+		size_t counted = 0;
+		const df_overview* again = df_faces_make_overview_again(f.store, no_regions, NULL, &f.book, never_cancel, NULL,
+		                                                        df_faces_defaults(), count_parallel, &counted, &memory);
+		const df_overview* anew = recognition_compare(&f);
+		/* One more is the look for groups in Unknown. */
+		df_expect_size_eq(t, handed_out[round] + 1u, counted, what[round], __FILE__, __LINE__);
+		df_expect_bool_eq(t, true, overviews_offer_alike(anew, again),
+		                  "and the offers are those of comparing everybody", __FILE__, __LINE__);
+		df_overview_release(anew);
+		df_overview_release(again);
+	}
+	df_faces_memory_free(&memory);
 	recognition_fixture_free(&f);
 }
 
@@ -5554,6 +5668,10 @@ static const dd_test_case faces_2_cases[] = {
      should_offer_someone_confirmed_in_a_video_for_their_other_faces_there},
 	{"Should favour whoever is confirmed in a video for its other faces",
      should_favour_whoever_is_confirmed_in_a_video_for_its_other_faces},
+	{"Should offer someone in a video past a coarse time and a rejected face",
+     should_offer_someone_in_a_video_past_a_coarse_time_and_a_rejected_face},
+	{"Should compare only what changed since the last overview",
+     should_compare_only_what_changed_since_the_last_overview},
 	{"Should group the faces of one person in one video", should_group_the_faces_of_one_person_in_one_video},
 	{"Should group similar Unknown faces for selection", should_group_similar_unknown_faces_for_selection},
 	{"Should review, name and undo selected faces without naming neighbours",

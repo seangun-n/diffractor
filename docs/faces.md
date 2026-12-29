@@ -314,8 +314,10 @@ Thresholds and margins, in `df_faces_tuning` ([model_faces.h](../src/model_faces
 | `similar` | The `face:` resemblance search, and the least likeness at which naming a face offers a person ([§9.5](#95-naming-a-face)). It is 0.363, SFace's published operating point for one person |
 | `confident` | Above `similar`: the least a face nobody has placed must resemble a person to be offered to them ([§7.2](#72-suggestions)) |
 | `margin` | 0.05: how much more a face must resemble the person it is offered to than anyone else it could be; naming a face offers those within it of the first |
-| `same_clip` | 0.45: how much two faces of one video, never on screen together, must resemble each other for one person's - the one confirmed offered for the other ([§7.2](#72-suggestions)), or an unknown face with no lookalike in another file grouped with the other ([§9.1](#91-people)) |
-| `in_clip` | 0.10: the start someone confirmed in a video has, for its other faces, on everyone who is not in it ([§7.2](#72-suggestions)) |
+| `same_clip` | 0.45: how much two faces of one video, never on screen together, must resemble each other for an unknown face with no lookalike in another file to be grouped with the other ([§9.1](#91-people)) |
+| `offer_in_clip` | 0.363: how much a face must resemble someone confirmed in its video, there or in their profile, to be offered them ([§7.2](#72-suggestions)) |
+| `together_alike` | 0.55: how much a face must resemble one confirmed face that seems to be on screen with it to be offered that person still ([§7.2](#72-suggestions)) |
+| `in_clip` | 0.20: the start someone confirmed in a video has, for its other faces, on everyone who is not in it, and on their own negative examples ([§7.2](#72-suggestions)) |
 | `same_face` | 0.8, far above any two people: how much a face found again after its picture's pixels changed must resemble a marked face to take its mark ([§6.2](#62-marks)), and an unknown face one marked not a face to be listed as probably not a face ([§9.1](#91-people)) |
 
 A threshold trades missed faces against lookalikes; none separates identities. SFace's operating point holds for
@@ -323,8 +325,8 @@ adults - two different adults in one photograph rarely reach `similar` - but not
 network trained mostly on adults finds rounder and less distinct: two children in one photograph, siblings most of all,
 commonly resemble each other more than an adult resembles themself across the years, though each still resembles their
 own faces most. So Diffractor compares rather than measures: a face goes to the person it resembles most, by `margin`
-over everyone else it could be ([§7.2](#72-suggestions)), and two faces of one picture, or on screen together
-in one video, are never suggested for one person.
+over everyone else it could be ([§7.2](#72-suggestions)), and two faces of one picture are never
+suggested for one person, nor two on screen together in one video unless they are as alike as `together_alike`.
 
 ## 6. The face book
 
@@ -502,8 +504,10 @@ name two faces of one picture alike; resemblance never overrules them.
 A video is the exception: turning, or stepping into other light, one person is often found there as two faces. So whoever
 is confirmed or named in a video is offered first for its other faces, small and turned ones too, that are never on screen
 with them - by the stretches each was seen in ([§3.3](#33-videos)) - where one resembles their face there or their profile
-by `same_clip`, and by `margin` more than anyone else confirmed there. Being there counts for them: someone who is not
-must resemble the face by `in_clip` more before they stand in the way. The most alike goes first, and a second face
+by `offer_in_clip`, and by `margin` more than anyone else confirmed there. Being there counts for them: someone who is not
+must resemble the face by `in_clip` more before they stand in the way, and so must the faces said not to be theirs. The
+stretches are as coarse as the frames read, so a face as alike as `together_alike` is offered even where the two seem to
+be on screen together. The most alike goes first, and a second face
 offered must be apart from it too. A suggestion alone starts none. Naming such a face lists them as well
 ([§9.5](#95-naming-a-face)).
 
@@ -528,6 +532,10 @@ on its picture. Nothing is hidden automatically.
 The same pass compares each unknown face with the faces marked not a face - up to 64, spread far apart, as a profile's
 examples are - and one left in Unknown that resembles any of them by `same_face` ([§5.3](#53-comparing-faces)) is listed
 there apart, as probably not a face ([§9.1](#91-people)); it stays unknown until the user marks it.
+
+What the pass compared is remembered for the next (`df_faces_memory`): for each profile, the faces that resemble it
+enough to matter. A decision changes the examples of one or two people, so only theirs are compared again, and a scan's
+new faces are compared alone. A pass a newer decision cancels leaves what it compared.
 
 ## 8. Searching
 

@@ -1838,6 +1838,7 @@ void df_face_search_init(df_face_search* fs, struct df_index_state* index)
 	df_array_init(&fs->marks, sizeof(restamp_mark_entry));
 	(void)sys_event_init(&fs->wake, false, false, NULL);
 
+	df_faces_memory_init(&fs->overview_memory);
 	df_face_book_init(&fs->book);
 	df_handoff_queue_init(&fs->book_writes, sizeof(df_book_write));
 	df_face_book_persist_to(&fs->book, fs_book_persist_cb, fs);
@@ -1895,6 +1896,7 @@ void df_face_search_free(df_face_search* fs)
 	}
 	df_array_free(&remaining);
 	df_handoff_queue_free(&fs->book_writes);
+	df_faces_memory_free(&fs->overview_memory);
 	df_face_book_free(&fs->book);
 }
 
@@ -3908,9 +3910,9 @@ static void overview_task(dd_view_u8 payload)
 		}
 
 		overview_ctx ctx = {fs, session, book_generation};
-		const df_overview* made = df_faces_make_overview(store, overview_regions_cb, &ctx, &fs->book,
-		                                                 overview_cancel_cb, &ctx, df_faces_defaults(),
-		                                                 lend_overview_work, fs);
+		const df_overview* made = df_faces_make_overview_again(store, overview_regions_cb, &ctx, &fs->book,
+		                                                       overview_cancel_cb, &ctx, df_faces_defaults(),
+		                                                       lend_overview_work, fs, &fs->overview_memory);
 
 		const uint64_t took_ms = df_now_ms() - started_ms;
 		if (made != NULL && took_ms >= 1000)

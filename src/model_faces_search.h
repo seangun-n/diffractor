@@ -323,6 +323,7 @@ typedef struct df_face_search
 	uint32_t playing;          /* atomic: a video or sound plays */
 	uint32_t played_ms;        /* atomic: when the last one stopped, on df_now_ms's clock cut to 32 bits; 0 for none */
 	uint64_t overview_made_of; /* DF_QUEUE_FACES_OVERVIEW: overview_source of the published overview */
+	df_faces_memory overview_memory; /* DF_QUEUE_FACES_OVERVIEW: what the last comparing found */
 	uint32_t in_flight;        /* atomic */
 	int64_t bytes_in_flight;   /* guarded by rw */
 

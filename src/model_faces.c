@@ -397,7 +397,9 @@ const df_faces_tuning* df_faces_defaults(void)
 		.video_same = 0.6f,
 		.video_nearby = 0.45f,
 		.same_clip = 0.45f,
-		.in_clip = 0.10f,
+		.offer_in_clip = 0.363f,
+		.together_alike = 0.55f,
+		.in_clip = 0.20f,
 	};
 	return &t;
 }

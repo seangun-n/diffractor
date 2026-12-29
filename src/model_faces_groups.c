@@ -1113,22 +1113,6 @@ static int32_t cmp_dd_string_exact(void* ctx, const void* a, const void* b)
 	return 0;
 }
 
-typedef struct df_score_ctx
-{
-	const df_face_store* store;
-	const df_overview* o;
-	const df_array* profiles;    /* df_profile */
-	const df_array* unlike;      /* df_face_exemplar */
-	const df_array* never_offer; /* df_u32_vec */
-	const df_hash* never_by_face;
-	const df_faces_tuning* t;
-	df_array* near; /* array of df_array of df_offer */
-	uint8_t* like_not_a_face;
-	df_faces_cancel_fn* cancel;
-	void* cancel_ctx;
-	uint32_t stopped;
-} df_score_ctx;
-
 typedef struct df_profile_item
 {
 	uint32_t person;
@@ -1184,52 +1168,316 @@ static bool has_u32_unsorted(const df_array* arr, uint32_t val)
 	return false;
 }
 
-static void score_unknown_task(void* task_ctx, size_t begin, size_t end)
+/* ---- What is remembered of the comparing ---------------------------------------------------------------------- */
+
+/* A face that looks like somebody's examples: how much, and how much like the faces that are not theirs. */
+typedef struct df_alike_face
 {
-	df_score_ctx* ctx = (df_score_ctx*)task_ctx;
-	const uint32_t* unk_p = (const uint32_t*)ctx->o->unknown.p;
-	for (size_t u = begin; u < end && sys_atomic_load_u32(&ctx->stopped) == 0; u++)
+	uint32_t face;
+	float score;
+	float against;
+} df_alike_face;
+
+/* The faces that look like one set of examples, ascending: those before faces are compared, the rest are not yet. */
+typedef struct df_remembered_set
+{
+	uint64_t key;
+	uint32_t faces;
+	bool wanted;
+	df_array alike; /* df_alike_face */
+} df_remembered_set;
+
+void df_faces_memory_init(df_faces_memory* self)
+{
+	memset(self, 0, sizeof *self);
+	df_array_init(&self->sets, sizeof(df_remembered_set));
+	df_hash_init(&self->by_key);
+}
+
+static void memory_clear(df_faces_memory* self)
+{
+	for (size_t i = 0; i < self->sets.count; i++)
 	{
-		if (((u - begin) & 63u) == 0 && ctx->cancel != NULL && ctx->cancel(ctx->cancel_ctx))
+		df_array_free(&((df_remembered_set*)df_array_at(&self->sets, i))->alike);
+	}
+	df_array_clear(&self->sets);
+	df_hash_clear(&self->by_key);
+}
+
+void df_faces_memory_free(df_faces_memory* self)
+{
+	memory_clear(self);
+	df_array_free(&self->sets);
+	df_hash_free(&self->by_key);
+	df_face_store_release(self->store);
+	memset(self, 0, sizeof *self);
+}
+
+static uint64_t examples_key(uint64_t key, const df_array* examples)
+{
+	key = df_hash_combine(key, (uint64_t)examples->count);
+	const df_face_exemplar* p = (const df_face_exemplar*)examples->p;
+	for (size_t i = 0; i < examples->count; i++)
+	{
+		uint32_t scale = 0;
+		memcpy(&scale, &p[i].hash.scale, sizeof scale);
+		key = df_hash_combine(key, (uint64_t)p[i].face << 32 | scale);
+		key = df_hash_combine(key,
+		                      df_hash_bytes((dd_view_u8){(const uint8_t*)p[i].hash.values, sizeof p[i].hash.values}));
+	}
+	return key;
+}
+
+/* A set of examples to compare every face with, and how alike a face must be to be worth remembering. */
+typedef struct df_example_set
+{
+	const df_array* positive; /* df_face_exemplar */
+	const df_array* negative; /* df_face_exemplar; NULL: none */
+	float least;
+	size_t set; /* in df_faces_memory.sets */
+} df_example_set;
+
+typedef struct df_compare_ctx
+{
+	const df_face_store* store;
+	df_faces_memory* memory;
+	const df_array* examples; /* df_example_set */
+	uint32_t faces;
+	df_faces_cancel_fn* cancel;
+	void* cancel_ctx;
+	uint32_t stopped;
+} df_compare_ctx;
+
+/* Compares the faces a set has not seen yet. What was compared before the pass was cancelled is kept for the next. */
+static void compare_examples_task(void* task_ctx, size_t begin, size_t end)
+{
+	df_compare_ctx* ctx = (df_compare_ctx*)task_ctx;
+	for (size_t e = begin; e < end; e++)
+	{
+		const df_example_set* ex = (const df_example_set*)df_array_at(ctx->examples, e);
+		df_remembered_set* set = (df_remembered_set*)df_array_at(&ctx->memory->sets, ex->set);
+		for (; set->faces < ctx->faces; set->faces++)
 		{
-			sys_atomic_store_u32(&ctx->stopped, 1u);
-			break;
-		}
-		const uint32_t f = unk_p[u];
-		const df_face_entry* e = df_face_store_entry(ctx->store, f);
-		if (!e->has_hash)
-		{
-			continue;
-		}
-		const df_faces_hash query = df_face_store_hash(ctx->store, f);
-		if (ctx->unlike->count > 0)
-		{
-			ctx->like_not_a_face[u] = best_match(query, f, ctx->unlike) >= ctx->t->same_face ? 1u : 0u;
-		}
-		const df_array* denied = find_u32_vec(ctx->never_offer, ctx->never_by_face, f);
-		df_array* offers = &ctx->near[u];
-		for (size_t pi = 0; pi < ctx->profiles->count; pi++)
-		{
-			const df_profile_item* pr = (const df_profile_item*)df_array_at(ctx->profiles, pi);
-			/* Someone confirmed in this file already is scored too: a video may show them again. */
-			if (denied != NULL && has_u32_unsorted(denied, pr->person))
+			if (sys_atomic_load_u32(&ctx->stopped) != 0)
+			{
+				return;
+			}
+			const uint32_t f = set->faces;
+			if ((f & 255u) == 0 && ctx->cancel != NULL && ctx->cancel(ctx->cancel_ctx))
+			{
+				sys_atomic_store_u32(&ctx->stopped, 1u);
+				return;
+			}
+			if (!df_face_store_entry(ctx->store, f)->has_hash)
 			{
 				continue;
 			}
-			const float s = best_match(query, f, &pr->positive);
-			if (s >= ctx->t->confident - ctx->t->margin)
+			const df_faces_hash query = df_face_store_hash(ctx->store, f);
+			const float score = best_match(query, f, ex->positive);
+			if (score >= ex->least)
 			{
-				df_offer* of = (df_offer*)df_array_push(offers);
-				if (of != NULL)
+				const float against = ex->negative != NULL ? best_match(query, f, ex->negative) : DF_NOT_COMPARED;
+				df_alike_face* alike = (df_alike_face*)df_array_push(&set->alike);
+				if (alike == NULL)
 				{
-					of->person = pr->person;
-					of->score = s;
-					of->against = best_match(query, f, &pr->negative);
+					sys_atomic_store_u32(&ctx->stopped, 1u);
+					return;
 				}
+				*alike = (df_alike_face){f, score, against};
 			}
 		}
-		(void)df_array_sort(offers, cmp_offer_desc, NULL);
 	}
+}
+
+static bool want_examples(df_faces_memory* memory, df_array* examples, const df_array* positive,
+                          const df_array* negative, float least)
+{
+	uint32_t bits = 0;
+	memcpy(&bits, &least, sizeof bits);
+	uint64_t key = examples_key(bits, positive);
+	key = negative != NULL ? examples_key(key, negative) : key;
+	uint64_t at = 0;
+	if (!df_hash_get(&memory->by_key, key, &at))
+	{
+		at = (uint64_t)memory->sets.count;
+		df_remembered_set* set = (df_remembered_set*)df_array_push(&memory->sets);
+		if (set == NULL)
+		{
+			return false;
+		}
+		memset(set, 0, sizeof *set);
+		set->key = key;
+		df_array_init(&set->alike, sizeof(df_alike_face));
+		if (df_hash_put(&memory->by_key, key, at) != DD_OK)
+		{
+			memory->sets.count--;
+			return false;
+		}
+	}
+	((df_remembered_set*)df_array_at(&memory->sets, (size_t)at))->wanted = true;
+	df_example_set* ex = (df_example_set*)df_array_push(examples);
+	if (ex == NULL)
+	{
+		return false;
+	}
+	*ex = (df_example_set){positive, negative, least, (size_t)at};
+	return true;
+}
+
+/* Drops the sets nobody has any more, once every set wanted is found or made. */
+static void forget_unwanted(df_faces_memory* memory, df_array* examples)
+{
+	size_t kept = 0;
+	df_hash_clear(&memory->by_key);
+	df_remembered_set* sets = (df_remembered_set*)memory->sets.p;
+	df_example_set* ex = (df_example_set*)examples->p;
+	for (size_t i = 0; i < memory->sets.count; i++)
+	{
+		if (!sets[i].wanted)
+		{
+			df_array_free(&sets[i].alike);
+			continue;
+		}
+		sets[i].wanted = false;
+		(void)df_hash_put(&memory->by_key, sets[i].key, (uint64_t)kept);
+		for (size_t e = 0; e < examples->count; e++)
+		{
+			ex[e].set = ex[e].set == i ? kept : ex[e].set;
+		}
+		sets[kept++] = sets[i];
+	}
+	memory->sets.count = kept;
+}
+
+/* Purpose: whom each unknown face looks like, near, and whether it looks like what is no face. Only the examples that
+   changed since memory was last used, and the faces added since, are compared; the rest is read from it. Answers false
+   where cancelled. */
+static bool score_unknown(const df_face_store* store, const df_overview* o, const df_array* profiles,
+                          const df_array* unlike, const df_array* never_offer, const df_hash* never_by_face,
+                          const df_faces_tuning* t, df_faces_memory* memory, df_array* near, uint8_t* like_not_a_face,
+                          df_faces_cancel_fn* cancel, void* cancel_ctx, df_faces_parallel_fn* parallel,
+                          void* parallel_ctx)
+{
+	if (memory->store != store)
+	{
+		memory_clear(memory);
+		df_face_store_release(memory->store);
+		memory->store = df_face_store_retain(store);
+	}
+	for (size_t i = 0; i < memory->sets.count; i++)
+	{
+		((df_remembered_set*)df_array_at(&memory->sets, i))->wanted = false;
+	}
+
+	df_array examples;
+	df_array_init(&examples, sizeof(df_example_set));
+	bool made = true;
+	for (size_t i = 0; made && i < profiles->count; i++)
+	{
+		const df_profile_item* pr = (const df_profile_item*)df_array_at(profiles, i);
+		made = want_examples(memory, &examples, &pr->positive, &pr->negative, t->confident - t->margin);
+	}
+	made = made && (unlike->count == 0 || want_examples(memory, &examples, unlike, NULL, t->same_face));
+	if (!made)
+	{
+		df_array_free(&examples);
+		return false;
+	}
+	forget_unwanted(memory, &examples);
+
+	/* Two people with the same examples share a set, which only one task may fill. */
+	df_array tasks;
+	df_array_init(&tasks, sizeof(df_example_set));
+	for (size_t i = 0; i < examples.count; i++)
+	{
+		const df_example_set* ex = (const df_example_set*)df_array_at(&examples, i);
+		df_remembered_set* set = (df_remembered_set*)df_array_at(&memory->sets, ex->set);
+		if (!set->wanted && set->faces < df_face_store_face_count(store))
+		{
+			df_example_set* task = (df_example_set*)df_array_push(&tasks);
+			if (task == NULL)
+			{
+				made = false;
+				break;
+			}
+			*task = *ex;
+			set->wanted = true;
+		}
+	}
+
+	df_compare_ctx ctx;
+	memset(&ctx, 0, sizeof ctx);
+	ctx.store = store;
+	ctx.memory = memory;
+	ctx.examples = &tasks;
+	ctx.faces = df_face_store_face_count(store);
+	ctx.cancel = cancel;
+	ctx.cancel_ctx = cancel_ctx;
+	if (made && tasks.count > 0)
+	{
+		if (parallel != NULL)
+		{
+			parallel(parallel_ctx, tasks.count, compare_examples_task, &ctx);
+		}
+		else
+		{
+			compare_examples_task(&ctx, 0, tasks.count);
+		}
+	}
+	df_array_free(&tasks);
+	if (!made || sys_atomic_load_u32(&ctx.stopped) != 0 || (cancel != NULL && cancel(cancel_ctx)))
+	{
+		df_array_free(&examples);
+		return false;
+	}
+
+	/* The unknown faces and each set's are both ascending. */
+	const uint32_t* unk_p = (const uint32_t*)o->unknown.p;
+	for (size_t e = 0; e < examples.count; e++)
+	{
+		const df_example_set* ex = (const df_example_set*)df_array_at(&examples, e);
+		const df_array* alike = &((const df_remembered_set*)df_array_at(&memory->sets, ex->set))->alike;
+		const df_alike_face* ap = (const df_alike_face*)alike->p;
+		size_t u = 0;
+		for (size_t i = 0; i < alike->count; i++)
+		{
+			while (u < o->unknown.count && unk_p[u] < ap[i].face)
+			{
+				u++;
+			}
+			if (u == o->unknown.count)
+			{
+				break;
+			}
+			if (unk_p[u] != ap[i].face)
+			{
+				continue;
+			}
+			if (e >= profiles->count)
+			{
+				like_not_a_face[u] = 1u;
+				continue;
+			}
+			/* Someone confirmed in this file already is scored too: a video may show them again. */
+			const uint32_t person = ((const df_profile_item*)df_array_at(profiles, e))->person;
+			const df_array* denied = find_u32_vec(never_offer, never_by_face, ap[i].face);
+			if (denied != NULL && has_u32_unsorted(denied, person))
+			{
+				continue;
+			}
+			df_offer* of = (df_offer*)df_array_push(&near[u]);
+			if (of != NULL)
+			{
+				*of = (df_offer){person, ap[i].score, ap[i].against};
+			}
+		}
+	}
+	df_array_free(&examples);
+	for (size_t u = 0; u < o->unknown.count; u++)
+	{
+		(void)df_array_sort(&near[u], cmp_offer_desc, NULL);
+	}
+	return true;
 }
 
 /* A face with someone confirmed on it, or offered for it. */
@@ -1246,7 +1494,9 @@ typedef struct df_placed_face_view
 } df_placed_face_view;
 
 /* Purpose: how much face f looks like person: like one of their faces in this video, or like all that is known of them.
-   Answers DF_NOT_COMPARED where they are on screen with f, or do not look enough alike for one person. */
+   Answers DF_NOT_COMPARED where they do not look enough alike for one person, or are on screen with f: a frame is read
+   every second or two, so what seems to be on screen together may have followed, and a face as alike as together_alike
+   goes by its looks. */
 static float likeness_in_clip(const df_overview* o, const df_faces_tuning* t, df_placed_face_view placed,
                               const df_array* again, const df_array* offers, uint32_t f, uint32_t person)
 {
@@ -1257,11 +1507,11 @@ static float likeness_in_clip(const df_overview* o, const df_faces_tuning* t, df
 		{
 			continue;
 		}
-		if (!df_face_store_apart(o->store, placed.p[i].face, f))
+		const float s = df_faces_similarity_at(o->store, placed.p[i].face, f);
+		if (s < t->together_alike && !df_face_store_apart(o->store, placed.p[i].face, f))
 		{
 			return DF_NOT_COMPARED;
 		}
-		const float s = df_faces_similarity_at(o->store, placed.p[i].face, f);
 		in_clip = s > in_clip ? s : in_clip;
 	}
 	for (size_t i = 0; i < again->count; i++)
@@ -1283,7 +1533,7 @@ static float likeness_in_clip(const df_overview* o, const df_faces_tuning* t, df
 		}
 	}
 	const float score = in_clip > known ? in_clip : known;
-	return score >= t->same_clip ? score : DF_NOT_COMPARED;
+	return score >= t->offer_in_clip ? score : DF_NOT_COMPARED;
 }
 
 /* Purpose: whether someone is confirmed in this video. */
@@ -1301,7 +1551,8 @@ static bool is_placed(df_placed_face_view placed, uint32_t person)
 
 /* Purpose: offers the people confirmed in a video for its other faces: a person who turns, or steps into other light, is
    often found twice. Only for a face never on screen with them, small and turned ones too, and more like them than like
-   anyone else confirmed there by the usual margin; being there gives them a start of in_clip on everyone who is not.
+   anyone else confirmed there by the usual margin; being there gives them a start of in_clip on everyone who is not,
+   and on the faces that were said not to be theirs.
    The most alike goes first, so that a second face offered is apart from it too. */
 static void offer_again_in_clip(df_overview* o, const df_faces_tuning* t, df_placed_face_view placed, dd_view_u32 faces,
                                 const df_array* near_offers, const df_array* never_offer, const df_hash* never_by_face,
@@ -1337,7 +1588,7 @@ static void offer_again_in_clip(df_overview* o, const df_faces_tuning* t, df_pla
 					continue;
 				}
 				const df_face_person* who = (const df_face_person*)df_array_at(&o->people, person);
-				float rival = best_match(df_face_store_hash(o->store, f), f, &who->negative);
+				float rival = best_match(df_face_store_hash(o->store, f), f, &who->negative) - t->in_clip;
 				for (size_t i = 0; i < placed.len; i++)
 				{
 					const float s = placed.p[i].person == person
@@ -1628,6 +1879,20 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
                                           void* regions_ctx, df_face_book* book, df_faces_cancel_fn* cancel,
                                           void* cancel_ctx, const df_faces_tuning* t, df_faces_parallel_fn* parallel,
                                           void* parallel_ctx)
+{
+	df_faces_memory memory;
+	df_faces_memory_init(&memory);
+	const df_overview* o = df_faces_make_overview_again(store, regions, regions_ctx, book, cancel, cancel_ctx, t,
+	                                                    parallel, parallel_ctx, &memory);
+	df_faces_memory_free(&memory);
+	return o;
+}
+
+const df_overview* df_faces_make_overview_again(const struct df_face_store* store, df_faces_regions_fn* regions,
+                                                void* regions_ctx, df_face_book* book, df_faces_cancel_fn* cancel,
+                                                void* cancel_ctx, const df_faces_tuning* t,
+                                                df_faces_parallel_fn* parallel, void* parallel_ctx,
+                                                df_faces_memory* memory)
 {
 	if (store == NULL || (cancel != NULL && cancel(cancel_ctx)))
 	{
@@ -2421,31 +2686,9 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
 		}
 		if (profiles.count > 0 || unlike.count > 0)
 		{
-			df_score_ctx sctx;
-			memset(&sctx, 0, sizeof sctx);
-			sctx.store = store;
-			sctx.o = o;
-			sctx.profiles = &profiles;
-			sctx.unlike = &unlike;
-			sctx.never_offer = &never_offer;
-			sctx.never_by_face = &never_by_face;
-			sctx.t = t;
-			sctx.near = (df_array*)near.p;
-			sctx.like_not_a_face = (uint8_t*)like_not_a_face.p;
-			sctx.cancel = cancel;
-			sctx.cancel_ctx = cancel_ctx;
-			if (parallel != NULL)
-			{
-				parallel(parallel_ctx, o->unknown.count, score_unknown_task, &sctx);
-			}
-			else
-			{
-				score_unknown_task(&sctx, 0, o->unknown.count);
-			}
-			if (sys_atomic_load_u32(&sctx.stopped) != 0 || (cancel != NULL && cancel(cancel_ctx)))
-			{
-				cancelled = true;
-			}
+			cancelled = !score_unknown(store, o, &profiles, &unlike, &never_offer, &never_by_face, t, memory,
+			                           (df_array*)near.p, (uint8_t*)like_not_a_face.p, cancel, cancel_ctx, parallel,
+			                           parallel_ctx);
 		}
 	}
 	df_array_free(&unlike);

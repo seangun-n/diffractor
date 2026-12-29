@@ -203,6 +203,25 @@ const df_overview* df_faces_make_overview(const struct df_face_store* store, df_
                                           void* cancel_ctx, const df_faces_tuning* t, df_faces_parallel_fn* parallel,
                                           void* parallel_ctx);
 
+/* What one pass compared, for the next to read: which faces look like whose examples. Naming a face changes the examples
+   of one person, so that only theirs are compared again. Used by one thread at a time. */
+typedef struct df_faces_memory
+{
+	const struct df_face_store* store; /* retained: the faces it knows by number; NULL: none */
+	df_array sets;                     /* internal df_remembered_set entries */
+	df_hash by_key;
+} df_faces_memory;
+
+void df_faces_memory_init(df_faces_memory* self);
+void df_faces_memory_free(df_faces_memory* self);
+
+/* As df_faces_make_overview, reading and keeping what was compared in memory, also where the pass is cancelled. */
+const df_overview* df_faces_make_overview_again(const struct df_face_store* store, df_faces_regions_fn* regions,
+                                                void* regions_ctx, df_face_book* book, df_faces_cancel_fn* cancel,
+                                                void* cancel_ctx, const df_faces_tuning* t,
+                                                df_faces_parallel_fn* parallel, void* parallel_ctx,
+                                                df_faces_memory* memory);
+
 /* Whom faces of the overview's store most likely are: the person they resemble most on average, at least similar, and
    up to two more Diffractor cannot tell from them - within margin - the most alike first. Fills out_likely (initialized
    df_array of df_likely_person). Any thread. */
