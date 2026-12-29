@@ -10,17 +10,23 @@ its interface.
   moment**, on the menu of the picture that plays, goes by the one frame shown, paused or not, and leaves full screen for
   the list. The results are an ordinary listing of one entry a clip, so
   selecting, tagging, playing one after another and full screen are as in any other.
-- The starting clip comes first, marked **Starting clip**. Each match shows the frame that matched and says when it is:
-  **Matches at 0:14**, over the moment of the starting clip it is alike to: **Starting clip at 0:03**. The frame is read as its tile is painted; until it comes, the clip's own thumbnail shows.
-- The strip above the list holds the number of matches, the slider from **Very close** to **Loosely alike**, and a
+- The starting clip is the first picture, marked **Starting clip** in its corner. Each match shows the frame that matched,
+  and in the corner when that is: **at 0:14**; a match of whole clips has no moment to say. The frame is read as its tile
+  is painted; until it comes, the clip's own thumbnail shows. Nothing is written under a picture, so that each has all of
+  its tile.
+- Over the picture pointed at stand the clip's name and both moments: **Matches at 0:14, starting clip at 0:03**; the
+  starting clip's own corner then says that moment too, as it is another for each match.
+- The strip above the list holds the number of matches, the slider from **Very close** to **Loosely alike**, the switch
+  between pictures and a list, and **Options**, which unfolds the rest: a
   switch each for **Brightness**, **Warmth**, **Colors**, **Contrast** and **Layout**, the last off until it is asked
-  for. Each change lists again at once. With all of them off nothing is compared, and the strip says so.
+  for. Each change lists again at once. With all of them off nothing is compared, and the strip says so, folded or not.
+  The strip is all the heading there is: the address says which clip it began with, and the order is always the same.
 - **Compare** chooses **Best moments**, the closest pair of frames of the two clips, or **Whole clips**, where every look
   of either clip must have its like in the other, in any order.
   A search that began with one moment has only that to compare, so it goes by best moments.
 - The options hold until the program closes. **Close similar looks**, at the top right of the window where
   **Close Faces** is in Faces, goes back in one step to what was
-  listed before the first search for looks. Back leaves the search as it leaves any other, and the strip goes with it.
+  listed before the first search for looks. Parent leaves it for the folder of the starting clip, with that clip chosen. Back leaves the search as it leaves any other, and the strip goes with it.
 - As text, the search is `looks:` and the clip's path, and `moment:` and its milliseconds where it began with one.
 
 Only videos in the collection are listed, and words added to the search narrow nothing.

@@ -418,6 +418,7 @@ typedef struct df_item
 	uint8_t look;          /* df_item_look: its place in a search for similar looks */
 	int32_t look_distance; /* how far it is from the starting clip: what the matches are ordered by */
 	uint32_t look_ms;      /* where look_has_moment: when its frame that matches shows, or that the search began with */
+	uint32_t look_start_ms; /* and of the starting clip, which it is alike to */
 	bool look_has_moment;
 	dd_string look_text;      /* interned: what its tile says of the match */
 	dd_string look_with_text; /* interned: and of the moment of the starting clip it is compared with */
@@ -439,6 +440,10 @@ static inline const df_item_metadata* df_item_metadata_of(const df_item* item)
 
 /* Sets the item's look fields from the search's match, or clears them for a match of another kind. */
 void df_item_set_look(df_item* item, const struct df_search_result* match);
+/* The little that stands in the corner of a look's picture: when it matches, or that it is the starting clip. */
+dd_string df_item_look_label(const df_item* item, dd_slice_u8 out);
+/* When it matches and when the starting clip does, on one line; else what look_text says. */
+dd_string df_item_look_moments(const df_item* item, dd_slice_u8 out);
 
 static inline bool df_item_is_folder(const df_item* item)
 {

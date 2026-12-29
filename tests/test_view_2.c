@@ -2746,6 +2746,17 @@ static void check_playing_marks(dd_test* t, ui_window* window, test_ui_host_ctx*
 		display->item1_key = df_listing_at_order(&state->listing, 0)->key;
 		playing_marks_shown(t, window, host, state, key, &button, &tile);
 		DD_EXPECT(t, button.width != 0 && (float)button.y < middle);
+		/* A preview under the pointer has the tiles laid out again: until they are, the marks stay. */
+		tiles->rows_valid = 0;
+		const ui_event tick = {.type = UI_EV_TIMER, .id = 3};
+		(void)df_view_items_ops.fn(state, df_view_items_ops.view(), &tick, NULL);
+		dd_pack pack = {.alloc = t->alloc};
+		const ui_snapshot* shown = NULL;
+		if (DD_EXPECT_OK(t, ui_window_snapshot(window, &pack, &shown)))
+		{
+			DD_EXPECT(t, sidebar_named_node(shown, UI_ROLE_LINK, df_tt(DF_T_BACK_TO_PLAYING)) != NULL);
+			dd_block_free(&shown->block, t->alloc);
+		}
 		/* One the list leaves out has no marks. */
 		display->item1_key = UINT64_C(0x123456789);
 		playing_marks_shown(t, window, host, state, key, &button, &tile);
@@ -8978,6 +8989,10 @@ static void should_find_similar_looks_by_the_strips_controls(dd_test* t)
 	DD_EXPECT(t, shows_text(t, p, df_cs("1 match")));
 
 	/* Brightness off lets in the clip that differs by nothing else. */
+	/* The options stay folded away until they are asked for. */
+	DD_EXPECT(t, !shows_text(t, p, df_tt(DF_T_LOOKS_COMPARE)));
+	DD_EXPECT(t, press_named(t, p, UI_ROLE_TOGGLE_BUTTON, df_tt(DF_T_LOOKS_OPTIONS)));
+	DD_EXPECT(t, s->listing.groups.count == 1);
 	DD_EXPECT(t, press_named(t, p, UI_ROLE_CHECK_BOX, df_tt(DF_T_LOOKS_BRIGHTNESS)));
 	looks_settle(p, &now);
 	df_expect_u64_eq(t, 3, s->listing.items.count, "brightness off", __FILE__, __LINE__);
@@ -9754,6 +9769,8 @@ static void should_list_the_shown_items_faces_by_what_they_need(dd_test* t)
 	                                    df_faces_defaults(), NULL, NULL);
 	df_faces_set_active_overview(f.overview);
 
+	const bool had_details = df_setting()->item_details; /* folded, both rows of faces are in sight */
+	df_setting()->item_details = false;
 	show_tile_item(p, 0);
 	df_face_search_configure(fs, true, true, true);
 	df_view_items_faces_changed(s);
@@ -9772,6 +9789,7 @@ static void should_list_the_shown_items_faces_by_what_they_need(dd_test* t)
 	DD_EXPECT(t, press_face_button(t, p, df_tt(DF_T_BUTTON_CONFIRM)));
 	item_face_kinds(t, p, kinds);
 	df_expect_text_eq(t, df_cs("NCCC"), dd_string_cstr(kinds), "a click of its own is", __FILE__, __LINE__);
+	df_setting()->item_details = had_details;
 	item_faces_end(t, &f);
 }
 

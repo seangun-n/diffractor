@@ -2926,10 +2926,11 @@ static bool open_search_impl(df_view_state* self, const df_search* new_search, d
 		return false;
 	}
 
+	/* A copy: what is asked for may be a part of self, such as its parent search, that opening writes over. */
 	work->resolved = *new_search;
+	new_search = &work->resolved;
 	while (df_view_state_resolve_area_search(self, &work->resolved))
 	{
-		new_search = &work->resolved;
 	}
 	const bool opened = open_resolved_search(self, new_search, selection, external_file, &work->current);
 	dd_free(alloc, work, sizeof *work);

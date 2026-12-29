@@ -1668,6 +1668,10 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Close Duplicates"),
 	DD_STR("It cannot go to the Recycle Bin, so it is deleted for good and cannot be brought back."),
 	DD_STR("It cannot go to the Trash, so it is deleted for good and cannot be brought back."),
+	DD_STR("at {}"),
+	DD_STR("Matches at {0}, starting clip at {1}"),
+	DD_STR("Options"),
+	DD_STR("What is compared, and where a matching clip starts to play"),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3327,6 +3331,10 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("duplicate_close"),
 	DD_STR("duplicate_for_good_bin"),
 	DD_STR("duplicate_for_good_trash"),
+	DD_STR("looks_at_fmt"),
+	DD_STR("looks_both_fmt"),
+	DD_STR("looks_options"),
+	DD_STR("looks_options_hint"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

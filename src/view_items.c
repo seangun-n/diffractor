@@ -203,6 +203,9 @@ enum
 	ID_LOOKS_STRIP,
 	ID_LOOKS_COUNT,
 	ID_LOOKS_STATUS,
+	ID_LOOKS_MORE, /* opens the options */
+	ID_LOOKS_DETAILS,
+	ID_LOOKS_OPTIONS,
 	ID_LOOKS_SLIDER, /* the strip's controls run from here */
 	ID_LOOKS_BRIGHTNESS,
 	ID_LOOKS_WARMTH,
@@ -536,6 +539,9 @@ typedef struct df_items_view_block
 	char related_presence_buf[128];
 
 	ui_box_state looks_strip;
+	ui_box_state looks_options;
+	ui_button_state looks_more;
+	ui_button_state looks_details;
 	ui_label_state looks_labels[5]; /* what names the parts, in their order */
 	ui_label_state looks_count;
 	char looks_count_buf[64];
@@ -618,6 +624,14 @@ typedef struct playing_marks_seen
 	bool closed;
 } playing_marks_seen;
 
+/* The clip that plays, as the tiles laid it out, in their content's dips. In a closed group it is that group's heading. */
+typedef struct playing_place
+{
+	ld_rectf tile;
+	bool closed;
+	bool found;
+} playing_place;
+
 typedef struct df_items_view_state
 {
 	df_items_view_block block;
@@ -629,6 +643,8 @@ typedef struct df_items_view_state
 	uint32_t playing_generation; /* the tiles' binding it was found in */
 	uint32_t playing_position;   /* UINT32_MAX: not listed */
 	playing_marks_seen playing_seen;
+	playing_place playing_last; /* that clip's, for when the tiles are about to be laid out again */
+	bool looks_options_open;
 
 	df_array sections;             /* ui_section */
 	df_array detail_bands;         /* df_gallery_detail_band, borrowed by the bound sections */
@@ -1351,14 +1367,14 @@ static ui_def items_def[] =
 
      /* What finds similar looks: how close, by what, and how a match plays (docs/looks.md). */
      {.kind = UI_COLUMN,
-      .children = 6,
+      .children = 4,
       .id = ID_LOOKS_STRIP,
       .pad_x = 12,
       .pad_y = 6,
       .gap = 6,
       .flags = UI_HIDDEN,
       .state = offsetof(df_items_view_block, looks_strip)},
-     {.kind = UI_ROW, .children = 2, .gap = 12},
+     {.kind = UI_ROW, .children = 4, .gap = 12},
      {.kind = UI_LABEL,
       .label = DF_T_LOOKS_TITLE,
       .style = UI_TEXT_HEADING,
@@ -1366,9 +1382,25 @@ static ui_def items_def[] =
      {.kind = UI_LABEL,
       .id = ID_LOOKS_COUNT,
       .grow = 1,
+      .align = UI_ALIGN_CENTRE,
       .state = offsetof(df_items_view_block, looks_count),
       .buffer = offsetof(df_items_view_block, looks_count_buf),
       .capacity = sizeof(((df_items_view_block*)0)->looks_count_buf)},
+     {.kind = UI_BUTTON,
+      .id = ID_LOOKS_MORE,
+      .align = UI_ALIGN_CENTRE,
+      .icon = DF_ICON_DOWN,
+      .label = DF_T_LOOKS_OPTIONS,
+      .style = UI_BUTTON_TOGGLE,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(df_items_view_block, looks_more)},
+     {.kind = UI_BUTTON,
+      .id = ID_LOOKS_DETAILS,
+      .align = UI_ALIGN_CENTRE,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .flags = UI_TOOLTIP | UI_HIDDEN,
+      .state = offsetof(df_items_view_block, looks_details)},
      {.kind = UI_LABEL,
       .id = ID_LOOKS_STATUS,
       .style = UI_TEXT_MUTED,
@@ -1387,6 +1419,12 @@ static ui_def items_def[] =
       .step = 1.0,
       .state = offsetof(df_items_view_block, looks_slider)},
      {.kind = UI_LABEL, .label = DF_T_LOOKS_LOOSELY_ALIKE, .state = (uint32_t)offsetof(df_items_view_block, looks_labels[2])},
+     {.kind = UI_COLUMN,
+      .children = 3,
+      .id = ID_LOOKS_OPTIONS,
+      .gap = 6,
+      .flags = UI_HIDDEN,
+      .state = offsetof(df_items_view_block, looks_options)},
      {.kind = UI_ROW, .children = 5, .gap = 16, .flags = UI_WRAP},
      {.kind = UI_CHECK,
       .id = ID_LOOKS_BRIGHTNESS,
@@ -1716,8 +1754,6 @@ enum
 	DF_GALLERY_SIZE_FIELD = 7,
 	DF_GALLERY_DIMENSIONS_FIELD = 9,
 	DF_GALLERY_CREATED_FIELD = 10,
-	DF_GALLERY_LOOK_FIELD = 14,
-	DF_GALLERY_LOOK_WITH_FIELD = 15,
 	DF_GALLERY_DETAILS = 2
 };
 
@@ -1770,20 +1806,6 @@ static const ui_template gallery_templates[] = {
 	{gallery_detail_rows, (uint32_t)(sizeof gallery_detail_rows / sizeof gallery_detail_rows[0]), 0, 28},
 };
 
-/* A search for similar looks says under each picture where it matches, so the pointer need not visit each. The
-   name has a line of its own, as a selected tile shows it there over whatever is below the picture. */
-static const ui_def look_tile_rows[] =
-	{{.kind = UI_COLUMN, .children = 4, .pad = 1, .align = UI_ALIGN_STRETCH},
-     {.kind = UI_PICTURE, .grow = 1, .field = DF_GALLERY_ASPECT_FIELD},
-     {.kind = UI_LABEL, .style = UI_TEXT_SMALL, .align = UI_JUSTIFY_CENTRE, .field = DF_GALLERY_LOOK_FIELD},
-     {.kind = UI_LABEL, .style = UI_TEXT_SMALL, .align = UI_JUSTIFY_CENTRE, .field = DF_GALLERY_LOOK_WITH_FIELD},
-     {.kind = UI_LABEL, .style = UI_TEXT_SMALL, .align = UI_JUSTIFY_CENTRE, .field = DF_GALLERY_TITLE_FIELD}};
-
-static const ui_template look_templates[] = {
-	{look_tile_rows, (uint32_t)(sizeof look_tile_rows / sizeof look_tile_rows[0]), 100, 100},
-	{gallery_detail_rows, (uint32_t)(sizeof gallery_detail_rows / sizeof gallery_detail_rows[0]), 0, 28},
-};
-
 static const ui_field items_fields[] = {
 	{.use = UI_USE_KEY, .type = UI_TYPE_U64, .at = offsetof(df_item, key)},
 	[DF_GALLERY_TITLE_FIELD -
@@ -1822,10 +1844,7 @@ static const ui_field items_fields[] = {
      .label = DF_T_PROP_NAME_MODIFIED,
      .flags = UI_FIELD_RIGHT | UI_FIELD_SORT},
 	{.use = UI_USE_COLUMN, .type = UI_TYPE_QUERY, .at = 2, .label = DF_T_DUPLICATES, .flags = UI_FIELD_SORT},
-	{.use = UI_USE_COLUMN, .type = UI_TYPE_QUERY, .at = 3, .label = DF_T_PROP_NAME_LABEL, .flags = UI_FIELD_SORT},
-	[DF_GALLERY_LOOK_FIELD - 1] = {.use = UI_USE_SUBTITLE, .type = UI_TYPE_STRING, .at = offsetof(df_item, look_text)},
-	[DF_GALLERY_LOOK_WITH_FIELD - 1] = {
-		.use = UI_USE_SUBTITLE, .type = UI_TYPE_STRING, .at = offsetof(df_item, look_with_text)}};
+	{.use = UI_USE_COLUMN, .type = UI_TYPE_QUERY, .at = 3, .label = DF_T_PROP_NAME_LABEL, .flags = UI_FIELD_SORT}};
 
 static const ui_field sel_prop_fields[] =
 	{{.use = UI_USE_KEY, .type = UI_TYPE_U64, .at = offsetof(df_selection_prop_record, key)},
@@ -3506,6 +3525,15 @@ static void update_looks_status(const df_view_state* s, const df_look_options* o
 	}
 }
 
+static void show_looks_options(void)
+{
+	df_items_view_block* b = &state.block;
+	b->looks_more.checked = state.looks_options_open ? 1u : 0u;
+	b->looks_more.icon = state.looks_options_open ? DF_ICON_UP : DF_ICON_DOWN;
+	ui_show(&b->view, ID_LOOKS_OPTIONS, state.looks_options_open);
+	ui_update(&b->view, ID_LOOKS_STRIP);
+}
+
 static void update_looks_strip(const df_view_state* s)
 {
 	df_items_view_block* b = &state.block;
@@ -3534,7 +3562,7 @@ static void update_looks_strip(const df_view_state* s)
 	ui_enable(&b->view, ID_LOOKS_START_AT, !whole_clip);
 	ui_enable(&b->view, ID_LOOKS_COMPARE, !from_moment);
 	update_looks_status(s, &options);
-	ui_update(&b->view, ID_LOOKS_STRIP);
+	show_looks_options();
 }
 
 /* A control of the strip was moved, switched or chosen: false for a control of another part. */
@@ -4073,6 +4101,8 @@ static bool gallery_press(df_view_state* s, uint64_t key)
 	return true;
 }
 
+static ui_def* items_def_of(uint32_t id);
+
 static void sync_gallery_rename(const df_view_state* s)
 {
 	/* With several selected, let F2 reach the app's pattern-rename command instead of editing the focused row. */
@@ -4176,13 +4206,17 @@ static void bind_gallery_listing(df_view_state* s)
 	                .order_count = (uint32_t)s->listing.order.count,
 	                .sections = (const ui_section*)state.sections.p,
 	                .section_count = one_heading(s) ? 0u : (uint32_t)state.sections.count,
-	                .templates = df_search_is_look(&s->search) ? look_templates : gallery_templates,
+	                .templates = gallery_templates,
 	                .template_count = sizeof gallery_templates / sizeof gallery_templates[0],
 	                .generation = (uint32_t)s->listing.generation,
 	                .tags = {df_array_tag(&s->listing.items), df_array_tag(&s->listing.order),
 	                         df_array_tag(&state.sections)}};
 	state.block.tiles.items.focus = s->focus_key;
 	state.block.tiles.items.anchor = s->selection_anchor_key;
+	/* A look's pictures say more than their names: paint_look_words. */
+	ui_def* const tiles = items_def_of(ID_ITEMS_TILES);
+	tiles->flags &= ~(uint32_t)UI_TILE_CAPTIONS;
+	tiles->flags |= df_search_is_look(&s->search) ? 0u : UI_TILE_CAPTIONS;
 	sync_gallery_rename(s);
 	state.block.tiles.gallery_selection = true;
 	state.block.tiles.selection_pin_icon = DF_ICON_PINNED;
@@ -4610,6 +4644,23 @@ static void sort_row_place(const df_view_state* s, dd_slice_u8 out)
 	}
 }
 
+/* The strip's own switch between pictures and a list. */
+static void sync_looks_details(const df_view_state* s)
+{
+	const ui_section* sec = df_search_is_look(&s->search) && state.sections.count == 1
+	                            ? df_array_at(&state.sections, 0)
+	                            : NULL;
+	const ui_section_action* a = sec != NULL && sec->actions[GALLERY_DETAILS].key != 0 ? &sec->actions[GALLERY_DETAILS]
+	                                                                                   : NULL;
+	if (a != NULL)
+	{
+		state.block.looks_details.icon = a->icon;
+		state.block.looks_details.checked = (a->flags & UI_SECTION_ACTION_CHECKED) != 0 ? 1u : 0u;
+	}
+	ui_show(&state.block.view, ID_LOOKS_DETAILS, a != NULL);
+	ui_update(&state.block.view, ID_LOOKS_DETAILS);
+}
+
 static void sync_sort_row_action(uint32_t id, ui_button_state* button, gallery_action action, bool shown)
 {
 	const ui_section* sec = shown && state.sections.count == 1 ? df_array_at(&state.sections, 0) : NULL;
@@ -4637,7 +4688,8 @@ static void update_sort_row(const df_view_state* s)
 	df_window_theme(&theme);
 	b->sort_flip_text.color = theme.accent_text;
 	b->sort_flip_icon.color = theme.accent_text;
-	ui_show(&b->view, ID_SORT_ROW, shown);
+	ui_show(&b->view, ID_SORT_ROW, shown && !df_search_is_look(&s->search)); /* the strip says it all */
+	sync_looks_details(s);
 	ui_show(&b->view, ID_SORT_FLIP, reversible);
 	ui_show(&b->view, ID_SORT_FLIP_GROUND, reversible);
 	ui_show(&b->view, ID_SORT_FLIP_TEXT, reversible);
@@ -7792,14 +7844,6 @@ static void place_edge_cover(void)
 	}
 }
 
-/* The clip that plays, as the tiles laid it out, in their content's dips. In a closed group it is that group's heading. */
-typedef struct playing_place
-{
-	ld_rectf tile;
-	bool closed;
-	bool found;
-} playing_place;
-
 /* What the tiles keep of their rows (ui_tiles_state.rows_mem): the sections, then each position's cell, then the rows.
    Libdesktop has no call that says where a record lies. Invariant: these match its ui_items_row_section, ui_items_cell
    and ui_items_row; "Should mark the playing clip in the listing" fails where they stop to. */
@@ -7890,6 +7934,7 @@ static playing_place find_playing(const df_view_state* s)
 	}
 	if (state.playing_key != key || state.playing_generation != b->generation)
 	{
+		state.playing_last = state.playing_key == key ? state.playing_last : (playing_place){0};
 		state.playing_key = key;
 		state.playing_generation = b->generation;
 		state.playing_position = UINT32_MAX;
@@ -7904,7 +7949,17 @@ static playing_place find_playing(const df_view_state* s)
 			}
 		}
 	}
-	return state.playing_position != UINT32_MAX ? tiles_place_of(t, state.playing_position) : (playing_place){0};
+	if (state.playing_position == UINT32_MAX)
+	{
+		return (playing_place){0};
+	}
+	/* A preview's next frame has the tiles laid out again, and until they are they tell no place: it is where it was. */
+	const playing_place at = tiles_place_of(t, state.playing_position);
+	if (at.found)
+	{
+		state.playing_last = at;
+	}
+	return state.playing_last;
 }
 
 /* The map beside the tiles, in the tiles' dips, and how many of its dips one of the content's takes. Invariant: as the
@@ -7960,6 +8015,8 @@ static void place_playing_marks(const df_view_state* s)
 	                                 .wide = wide,
 	                                 .found = at.found,
 	                                 .closed = at.closed};
+	/* It says the words of a look, too. */
+	ui_show(&b->view, ID_PLAYING_MARKS, at.found || (s != NULL && df_search_is_look(&s->search)));
 	const playing_marks_seen was = state.playing_seen;
 	if (seen.tile.x == was.tile.x && seen.tile.y == was.tile.y && seen.tile.width == was.tile.width &&
 	    seen.tile.height == was.tile.height && seen.offset == was.offset && seen.beyond == was.beyond &&
@@ -7980,7 +8037,6 @@ static void place_playing_marks(const df_view_state* s)
 		b->playing_back_icon.color = theme.accent_text;
 		b->playing_back_icon.icon = beyond < 0 ? DF_ICON_UP : DF_ICON_DOWN;
 	}
-	ui_show(&b->view, ID_PLAYING_MARKS, at.found);
 	ui_show(&b->view, ID_PLAYING_MARK, mapped);
 	ui_show(&b->view, ID_PLAYING_BACK_PLACE, beyond != 0);
 	ui_update(&b->view, ID_PLAYING_MARKS);
@@ -7999,6 +8055,96 @@ static void go_to_playing(const df_view_state* s)
 		const float most = fmaxf(0.0f, sc->content.height - sc->viewport.height);
 		sc->offset.y = df_clamp_f32(at.tile.y + (at.tile.height - sc->viewport.height) * 0.5f, 0.0f, most);
 		ui_update(&state.block.view, ID_ITEMS_TILES);
+	}
+}
+
+/* The room text takes in font, in pixels, with a hair to spare. */
+static int32_t words_wide(const ui_paint_event* p, draw_font font, dd_string text)
+{
+	return df_monitor_measure_text(p->text, font, DRAW_TEXT_SINGLE_LINE, text, 0).width + (int32_t)ceilf(p->scale);
+}
+
+/* What a look's pictures say: when each matches, in its corner; and of the one under the pointer its name and both
+   moments, over its lower edge. The tiles draw no words of their own here, nor what is chosen. */
+static void paint_look_words(const ui_paint_event* p, const df_view_state* s)
+{
+	const ui_tiles_state* t = &state.block.tiles;
+	const df_item_group* g = s->listing.groups.count > 0 ? df_array_at(&s->listing.groups, 0) : NULL;
+	if (state.bound_model != s || g == NULL || g->display == DF_ITEM_GROUP_DISPLAY_DETAIL)
+	{
+		return;
+	}
+	ui_theme theme;
+	df_window_theme(&theme);
+	const float k = p->scale;
+	const draw_font font = df_window_font(p->text, 13.0f * k, 400);
+	const draw_font strong = df_window_font(p->text, 13.0f * k, 700);
+	const draw_color ground = ui_color_draw(UINT32_C(0xC8101010));
+	const draw_color ink = ui_color_draw(UINT32_C(0xFFFFFFFF));
+	const int32_t line = (int32_t)lroundf(19.0f * k);
+	const uint64_t hot = (t->control.live & UI_HOT) != 0 && t->items.hot != 0 ? t->items.hot : 0;
+	const df_item* pointed = NULL;
+	const size_t last = df_min_size((size_t)state.range_first + state.range_count, s->listing.order.count);
+	for (size_t i = state.range_first; hot != 0 && pointed == NULL && i < last; ++i)
+	{
+		const df_item* item = df_listing_at_order(&s->listing, i);
+		pointed = item != NULL && item->key == hot ? item : NULL;
+	}
+	for (size_t i = state.range_first; i < last; ++i)
+	{
+		const df_item* item = df_listing_at_order(&s->listing, i);
+		const playing_place at = tiles_place_of(t, (uint32_t)i);
+		if (item == NULL || !at.found || at.closed)
+		{
+			continue;
+		}
+		const float left = (float)p->pixels.left + at.tile.x * k;
+		const float top = (float)p->pixels.top + (at.tile.y - t->items.scroll.offset.y) * k;
+		const ld_rect tile = {(int32_t)lroundf(left), (int32_t)lroundf(top), (int32_t)lroundf(left + at.tile.width * k),
+		                      (int32_t)lroundf(top + at.tile.height * k)};
+		if (tile.bottom <= p->pixels.top || tile.top >= p->pixels.bottom)
+		{
+			continue;
+		}
+		if ((item->ui_state & (UI_ITEM_SELECTED | UI_ITEM_FOCUSED)) != 0)
+		{
+			draw_list_stroke_rect(p->rec, tile, df_max_i32(2, (int32_t)lroundf(2.0f * k)), ui_color_draw(theme.accent));
+		}
+		if (item == pointed || item->layout_width == 0)
+		{
+			char moments[DF_SHORT_TEXT_CAP];
+			const dd_string says = df_item_look_moments(item, dd_slice_of(moments, sizeof moments));
+			const ld_rect strip = {tile.left, df_max_i32(tile.top, tile.bottom - line * 2 - (int32_t)lroundf(6.0f * k)),
+			                       tile.right, tile.bottom};
+			draw_list_fill_rect(p->rec, strip, ground);
+			const int32_t pad = (int32_t)lroundf(4.0f * k);
+			const ld_rect name = {strip.left + pad, strip.bottom - line * 2 - pad / 2, strip.right - pad,
+			                      strip.bottom - line - pad / 2};
+			const ld_rect when = {name.left, name.bottom, name.right, name.bottom + line};
+			char fitted[DF_LINE_CAP];
+			df_window_text_fit(dd_slice_of(fitted, sizeof fitted), item->name, (float)(name.right - name.left) / k / 0.9f,
+			                   k);
+			df_monitor_draw_text(p, strong, DRAW_TEXT_SINGLE_LINE_CENTRE, df_cs(fitted),
+			                     df_text_on_capitals(p->text, strong, name), ink, (draw_highlight_view){NULL, 0});
+			df_monitor_draw_text(p, font, DRAW_TEXT_SINGLE_LINE_CENTRE, says, df_text_on_capitals(p->text, font, when),
+			                     ink, (draw_highlight_view){NULL, 0});
+			continue;
+		}
+		/* The starting clip's own moment is another for each match, and is said while one is pointed at. */
+		char label_buf[DF_SHORT_TEXT_CAP];
+		const dd_string label = item->look == DF_ITEM_LOOK_START && pointed != NULL && pointed->look_with_text.len != 0
+		                            ? pointed->look_with_text
+		                            : df_item_look_label(item, dd_slice_of(label_buf, sizeof label_buf));
+		const int32_t wide = words_wide(p, font, label) + (int32_t)lroundf(12.0f * k);
+		const int32_t gap = (int32_t)lroundf(6.0f * k);
+		if (label.len == 0 || tile.right - tile.left < wide + gap * 2 || tile.bottom - tile.top < line * 2)
+		{
+			continue;
+		}
+		const ld_rect badge = {tile.right - gap - wide, tile.bottom - gap - line, tile.right - gap, tile.bottom - gap};
+		draw_list_fill_rounded_rect(p->rec, badge, (int32_t)lroundf(3.0f * k), ground);
+		df_monitor_draw_text(p, font, DRAW_TEXT_SINGLE_LINE_CENTRE, label, df_text_on_capitals(p->text, font, badge), ink,
+		                     (draw_highlight_view){NULL, 0});
 	}
 }
 
@@ -8024,10 +8170,9 @@ static void paint_playing_marks(const ui_paint_event* p, const df_view_state* s)
 		const ld_rect edge = {(int32_t)lroundf(left + at.tile.x * k), (int32_t)lroundf(y),
 		                      (int32_t)lroundf(left + (at.tile.x + at.tile.width) * k), (int32_t)lroundf(bottom)};
 		draw_list_stroke_rect(p->rec, edge, line, ink);
-		const float size = 13.0f * k;
-		const draw_font font = df_window_font(p->text, size, 700);
+		const draw_font font = df_window_font(p->text, 13.0f * k, 700);
 		const dd_string said = df_tt(DF_T_PLAYING);
-		const float text = df_window_text_width(said, k) * 1.1f;
+		const float text = (float)words_wide(p, font, said);
 		const float arrow = 10.0f * k;
 		const int32_t tall = (int32_t)lroundf(22.0f * k);
 		const int32_t wide = (int32_t)lroundf(8.0f * k + arrow + 5.0f * k + text + 8.0f * k);
@@ -8520,6 +8665,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			(void)ui_reply_detail(reply, df_tt(face_tip));
 			return UI_ANSWERED;
 		}
+		if (e->id == ID_LOOKS_MORE)
+		{
+			(void)ui_reply_text(reply, df_tt(DF_T_LOOKS_OPTIONS_HINT));
+			return UI_ANSWERED;
+		}
 		if (e->id == ID_LOOKS_COMPARE)
 		{
 			(void)ui_reply_text(
@@ -8528,7 +8678,8 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 				                                                                      : DF_T_LOOKS_TOOLTIP_BEST));
 			return UI_ANSWERED;
 		}
-		if (e->id == ID_SORT_NEW_FOLDER || e->id == ID_SORT_RECURSIVE || e->id == ID_SORT_DETAILS)
+		if (e->id == ID_SORT_NEW_FOLDER || e->id == ID_SORT_RECURSIVE || e->id == ID_SORT_DETAILS ||
+		    e->id == ID_LOOKS_DETAILS)
 		{
 			(void)ui_reply_text(reply, e->id == ID_SORT_NEW_FOLDER  ? df_command_text(DF_CMD_TOOL_NEW_FOLDER)
 			                           : e->id == ID_SORT_RECURSIVE ? df_command_text(DF_CMD_BROWSE_RECURSIVE)
@@ -8636,6 +8787,12 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 	}
 
 	case UI_EV_TOGGLE:
+		if (e->id == ID_LOOKS_MORE)
+		{
+			state.looks_options_open = state.block.looks_more.checked != 0;
+			show_looks_options();
+			return UI_DONE;
+		}
 		if (looks_strip_event(s, e))
 		{
 			return UI_DONE;
@@ -8833,7 +8990,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			return UI_DONE;
 		}
 		if (e->id == ID_SORT_WHERE_LINK || e->id == ID_SORT_NEW_FOLDER || e->id == ID_SORT_RECURSIVE ||
-		    e->id == ID_SORT_DETAILS)
+		    e->id == ID_SORT_DETAILS || e->id == ID_LOOKS_DETAILS)
 		{
 			const ui_section* sec = s != NULL && state.sections.count == 1 ? df_array_at(&state.sections, 0) : NULL;
 			if (sec != NULL)
@@ -8984,6 +9141,10 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		if (e->id == ID_PLAYING_MARKS)
 		{
+			if (s != NULL && df_search_is_look(&s->search))
+			{
+				paint_look_words(&e->in.paint, s);
+			}
 			paint_playing_marks(&e->in.paint, s);
 			return UI_DONE;
 		}

@@ -2995,32 +2995,64 @@ static df_group_key related_group_key(df_search_result_type search_result_type)
 	return result;
 }
 
-static df_group_key look_group_key(const df_item* item)
+/* The starting clip and what is alike to it are one group: it is the first picture among theirs. */
+static df_group_key look_group_key(void)
 {
-	const bool start = item->look == DF_ITEM_LOOK_START;
 	df_group_key result = make_typed_group_key(DF_GROUP_KEY_GROUPED_VALUE);
-	result.order1 = start ? 0 : 1;
-	result.text1 = df_intern(df_tt(start ? DF_T_LOOKS_STARTING_CLIP : DF_T_LOOKS_TITLE));
+	result.text1 = df_intern(df_tt(DF_T_LOOKS_TITLE));
 	result.icon = DF_ICON_COMPARE;
 	return result;
 }
 
-/* fmt with at_ms written as a clock's time in it. */
-static dd_string moment_text(df_text_id fmt, uint32_t at_ms)
+static dd_string clock_text(uint32_t at_ms, dd_slice_u8 out)
 {
-	char time[32];
-	char text[DF_SHORT_TEXT_CAP];
 	const uint32_t at = at_ms / 1000u;
 	if (at >= 3600u)
 	{
-		(void)snprintf(time, sizeof time, "%u:%02u:%02u", at / 3600u, at / 60u % 60u, at % 60u);
+		(void)snprintf((char*)out.p, out.len, "%u:%02u:%02u", at / 3600u, at / 60u % 60u, at % 60u);
 	}
 	else
 	{
-		(void)snprintf(time, sizeof time, "%u:%02u", at / 60u, at % 60u);
+		(void)snprintf((char*)out.p, out.len, "%u:%02u", at / 60u, at % 60u);
 	}
-	const df_fmt_arg arg = df_arg_text(df_cs(time));
-	return df_intern(df_format(df_tt(fmt), (df_fmt_args){&arg, 1}, dd_slice_of(text, sizeof text)));
+	return dd_string_cstr((const char*)out.p);
+}
+
+/* fmt with at_ms, and with_ms where it has a place for it, written as a clock's time in it. */
+static dd_string format_moments(df_text_id fmt, uint32_t at_ms, uint32_t with_ms, dd_slice_u8 out)
+{
+	char at[32];
+	char with[32];
+	const df_fmt_arg args[2] = {df_arg_text(clock_text(at_ms, dd_slice_of(at, sizeof at))),
+	                            df_arg_text(clock_text(with_ms, dd_slice_of(with, sizeof with)))};
+	return df_format(df_tt(fmt), (df_fmt_args){args, 2}, out);
+}
+
+static dd_string moment_text(df_text_id fmt, uint32_t at_ms)
+{
+	char text[DF_SHORT_TEXT_CAP];
+	return df_intern(format_moments(fmt, at_ms, 0, dd_slice_of(text, sizeof text)));
+}
+
+dd_string df_item_look_label(const df_item* item, dd_slice_u8 out)
+{
+	switch ((df_item_look)item->look)
+	{
+	case DF_ITEM_LOOK_START:
+		return item->look_has_moment ? format_moments(DF_T_LOOKS_COMPARED_WITH_FMT, item->look_ms, 0, out)
+		                             : df_text_copy(out, df_tt(DF_T_LOOKS_STARTING_CLIP));
+	case DF_ITEM_LOOK_MOMENT: return format_moments(DF_T_LOOKS_AT_FMT, item->look_ms, 0, out);
+	case DF_ITEM_LOOK_WHOLE:
+	case DF_ITEM_LOOK_NONE: break;
+	}
+	return df_text_copy(out, df_string_empty());
+}
+
+dd_string df_item_look_moments(const df_item* item, dd_slice_u8 out)
+{
+	return item->look == DF_ITEM_LOOK_MOMENT
+	           ? format_moments(DF_T_LOOKS_BOTH_FMT, item->look_ms, item->look_start_ms, out)
+	           : df_text_copy(out, item->look_text);
 }
 
 void df_item_set_look(df_item* item, const df_search_result* match)
@@ -3031,6 +3063,7 @@ void df_item_set_look(df_item* item, const df_search_result* match)
 	item->look_has_moment = false;
 	item->look_text = df_string_empty();
 	item->look_with_text = df_string_empty();
+	item->look_start_ms = match->look_start_ms;
 	if (match->type != DF_SEARCH_RESULT_LOOK && match->type != DF_SEARCH_RESULT_LOOK_WHOLE)
 	{
 		return;
@@ -3295,7 +3328,7 @@ df_group_key df_item_group_key(const df_item* item, df_group_by group_order, uin
 	case DF_GROUP_BY_SHUFFLE: return make_typed_group_key(DF_GROUP_KEY_GROUPED_VALUE);
 	case DF_GROUP_BY_PRESENCE: return presence_group_key((df_item_presence)item->presence);
 	case DF_GROUP_BY_RELATED:
-		return item->look != DF_ITEM_LOOK_NONE ? look_group_key(item) : related_group_key(search_result_type);
+		return item->look != DF_ITEM_LOOK_NONE ? look_group_key() : related_group_key(search_result_type);
 	case DF_GROUP_BY_FILE_TYPE: return media_type_group_key(item);
 	}
 	return media_type_group_key(item);

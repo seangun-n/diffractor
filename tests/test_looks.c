@@ -556,6 +556,11 @@ static void should_list_the_clips_that_look_alike_closest_first(dd_test* t)
 			df_expect_text_eq(t, df_tt(DF_T_LOOKS_STARTING_CLIP), first->look_text, "says what it is", __FILE__,
 			                  __LINE__);
 			df_expect_text_eq(t, df_cs("Matches at 0:02"), later->look_text, "says where", __FILE__, __LINE__);
+			char said[DF_SHORT_TEXT_CAP];
+			df_expect_text_eq(t, df_cs("at 0:02"), df_item_look_label(later, dd_slice_of(said, sizeof said)),
+			                  "in short", __FILE__, __LINE__);
+			DD_EXPECT(t, strncmp((const char*)df_item_look_moments(later, dd_slice_of(said, sizeof said)).p,
+			                     "Matches at 0:02, starting clip at 0:0", 37) == 0);
 			df_expect_text_eq(t, df_cs("Starting clip at 0:00"), later->look_with_text, "and with what", __FILE__,
 			                  __LINE__);
 			DD_EXPECT(t, later->look == DF_ITEM_LOOK_MOMENT && later->look_ms >= 2000 && later->look_ms < 3000);
@@ -714,6 +719,34 @@ static void should_close_similar_looks_in_one_step(dd_test* t)
 	looks_close(t, f);
 }
 
+// Parent leaves a search for looks for the folder of the clip it began with, and lists that folder: not only the address
+// changes. So it does from a folder.
+static void should_list_the_folder_parent_goes_to(dd_test* t)
+{
+	looks_fixture* f = looks_open(t, "looks-parent");
+	uint64_t now = 10000;
+	if (f == NULL)
+	{
+		return;
+	}
+	df_view_state* s = &f->fx->state;
+	if (find_like(t, f, "start.avi", &now) && DD_EXPECT(t, s->parent_search.has_parent))
+	{
+		/* As the command does it: with the state's own note of the parent. */
+		const dd_string file = s->parent_search.selection_file;
+		(void)df_view_state_open(s, &s->parent_search.parent, (dd_view_string){&file, 1});
+		settle(f, &now);
+		DD_EXPECT(t, !df_search_is_look(&s->search));
+		df_expect_u64_eq(t, 4, s->listing.items.count, "the whole folder", __FILE__, __LINE__);
+		if (DD_EXPECT(t, s->selected.items.count == 1))
+		{
+			df_expect_text_eq(t, df_cs("start.avi"), df_item_set_at(&s->selected, 0)->name, "its clip chosen", __FILE__,
+			                  __LINE__);
+		}
+	}
+	looks_close(t, f);
+}
+
 // Nothing but the starting clip is read while a video plays: the drive is the player's.
 static void should_not_read_the_collection_while_something_plays(dd_test* t)
 {
@@ -854,6 +887,7 @@ static const dd_test_case looks_cases[] = {
 	{"Should go back to where the search began", should_go_back_to_where_the_search_began},
 	{"Should find what looks like one moment", should_find_what_looks_like_one_moment},
 	{"Should close similar looks in one step", should_close_similar_looks_in_one_step},
+	{"Should list the folder Parent goes to", should_list_the_folder_parent_goes_to},
 	{"Should not read the collection while something plays", should_not_read_the_collection_while_something_plays},
 	{"Should not read a tagged or renamed clip again", should_not_read_a_tagged_or_renamed_clip_again},
 	{"Should write and read a search for looks", should_write_and_read_a_search_for_looks},

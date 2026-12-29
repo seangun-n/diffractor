@@ -1673,11 +1673,15 @@ typedef enum df_text_id
 	DF_T_DUPLICATE_CLOSE = 1653,
 	DF_T_DUPLICATE_FOR_GOOD_BIN = 1654,
 	DF_T_DUPLICATE_FOR_GOOD_TRASH = 1655,
+	DF_T_LOOKS_AT_FMT = 1656,
+	DF_T_LOOKS_BOTH_FMT = 1657,
+	DF_T_LOOKS_OPTIONS = 1658,
+	DF_T_LOOKS_OPTIONS_HINT = 1659,
 } df_text_id;
 
 enum
 {
-	DF_TEXT_COUNT = 1656 /* ids 0 to DF_TEXT_COUNT - 1 */
+	DF_TEXT_COUNT = 1660 /* ids 0 to DF_TEXT_COUNT - 1 */
 };
 
 typedef enum df_plural_id

@@ -3875,10 +3875,10 @@ bool df_commands_run(df_command id, uint64_t item)
 		}
 		else if (s->parent_search.has_parent)
 		{
-			const dd_view_string sel = s->parent_search.selection_file.len > 0
-			                               ? (dd_view_string){&s->parent_search.selection_file, 1}
-			                               : (dd_view_string){0};
-			df_view_state_open(s, &s->parent_search.parent, sel);
+			/* Opening writes over the note of what the parent is. */
+			const dd_string file = s->parent_search.selection_file;
+			df_view_state_open(s, &s->parent_search.parent,
+			                   file.len > 0 ? (dd_view_string){&file, 1} : (dd_view_string){0});
 		}
 		return true;
 
