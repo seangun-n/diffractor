@@ -61,7 +61,6 @@ enum
 	ID_PIC_LOOK_MARK,
 	ID_PIC_SLIDESHOW_PROGRESS,
 	ID_OVERLAY_BAR,
-	ID_OVERLAY_TAGS_ABOVE,
 	ID_OVERLAY_PLAY_PAUSE,
 	ID_OVERLAY_TIME,
 	ID_OVERLAY_LOOK_MARK,
@@ -181,7 +180,6 @@ typedef struct df_media_view_block
 	ui_progress_state pic_slideshow_progress;
 
 	ui_canvas_state overlay_bar;
-	ui_canvas_state overlay_tags_above;
 	ui_button_state overlay_play_pause;
 	ui_label_state overlay_time;
 	ui_canvas_state overlay_look_mark;
@@ -221,7 +219,6 @@ typedef struct df_media_view_state
 	bool overlay_active;
 	bool overlay_visible;
 	bool overlay_can_play;
-	bool overlay_tags_inline; /* the tags fit in the line with the name */
 	bool pointer_known;       /* pointer is where the cursor was when it last counted as moved */
 	ld_pointf pointer;        /* in the view, in dips */
 	ld_pointf pointer_now;    /* where it is */
@@ -398,13 +395,7 @@ static ui_def media_def[] = {
       .duration = DF_MEDIA_OVERLAY_FADE_MS,
       .state = offsetof(df_media_view_block, overlay_bar)},
      {.kind = UI_COLUMN, .children = 2, .dock = UI_FILL, .pad = OVERLAY_PAD, .gap = 6},
-     {.kind = UI_CANVAS,
-      .id = ID_OVERLAY_TAGS_ABOVE,
-      .flags = UI_HIDDEN,
-      .motion = UI_MOTION_FADE,
-      .duration = DF_MEDIA_OVERLAY_FADE_MS,
-      .state = offsetof(df_media_view_block, overlay_tags_above)},
-     {.kind = UI_ROW, .children = 9, .gap = OVERLAY_GAP},
+     {.kind = UI_ROW, .children = 8, .gap = OVERLAY_GAP},
      {.kind = UI_BUTTON,
       .id = ID_OVERLAY_PLAY_PAUSE,
       .width = OVERLAY_BUTTON,
@@ -452,13 +443,6 @@ static ui_def media_def[] = {
       .state = offsetof(df_media_view_block, overlay_name),
       .buffer = offsetof(df_media_view_block, overlay_name_buf),
       .capacity = sizeof(((df_media_view_block*)0)->overlay_name_buf)},
-     {.kind = UI_CANVAS,
-      .id = ID_OVERLAY_TAGS,
-      .align = UI_ALIGN_CENTRE,
-      .flags = UI_HIDDEN,
-      .motion = UI_MOTION_FADE,
-      .duration = DF_MEDIA_OVERLAY_FADE_MS,
-      .state = offsetof(df_media_view_block, overlay_tags)},
      {.kind = UI_BUTTON,
       .id = ID_OVERLAY_ZOOM,
       .width = OVERLAY_BUTTON,
@@ -503,6 +487,12 @@ static ui_def media_def[] = {
       .motion = UI_MOTION_FADE,
       .duration = DF_MEDIA_OVERLAY_FADE_MS,
       .state = offsetof(df_media_view_block, overlay_exit)},
+     {.kind = UI_CANVAS,
+      .id = ID_OVERLAY_TAGS,
+      .flags = UI_HIDDEN,
+      .motion = UI_MOTION_FADE,
+      .duration = DF_MEDIA_OVERLAY_FADE_MS,
+      .state = offsetof(df_media_view_block, overlay_tags)},
 
      /* Child 1: Centred stack of panels */
      {.kind = UI_ROW,
@@ -828,15 +818,13 @@ static void sync_overlay_visibility(void)
 {
 	const bool show = media_state.overlay_active && media_state.overlay_visible;
 	const bool transport = show && media_state.overlay_can_play;
-	const bool tags = show && media_state.overlay_tags.count != 0;
 	set_overlay_leaf(ID_OVERLAY_BAR, show);
-	set_overlay_leaf(ID_OVERLAY_TAGS_ABOVE, tags && !media_state.overlay_tags_inline);
 	set_overlay_leaf(ID_OVERLAY_PLAY_PAUSE, transport);
 	set_overlay_leaf(ID_OVERLAY_TIME, transport && media_state.block.view.bounds.width >= (float)OVERLAY_TIME_FROM);
 	set_overlay_leaf(ID_OVERLAY_SCRUBBER, transport);
 	set_overlay_leaf(ID_OVERLAY_LOOK_MARK, transport);
 	set_overlay_leaf(ID_OVERLAY_NAME, show && media_state.block.overlay_name_buf[0] != '\0');
-	set_overlay_leaf(ID_OVERLAY_TAGS, tags && media_state.overlay_tags_inline);
+	set_overlay_leaf(ID_OVERLAY_TAGS, show && media_state.overlay_tags.count != 0);
 	set_overlay_leaf(ID_OVERLAY_ZOOM, show && media_state.active_kind == DF_MEDIA_PRES_PHOTO);
 	set_overlay_leaf(ID_OVERLAY_OPTIONS, transport);
 	set_overlay_leaf(ID_OVERLAY_TO_CLIPS, show && df_view_state_instance()->full_screen_from_faces);
@@ -855,8 +843,8 @@ static ui_def* media_def_of(uint32_t id)
 	return NULL;
 }
 
-/* Purpose: shares the bar's one line out. The progress bar takes what is left, a quarter of the width at least; tags
-   that do not fit beside the whole name go on a line of their own above, and only then is the name shortened. */
+/* Purpose: shares the bar's line out. The progress bar takes what is left, a quarter of the width at least, and a name
+   too long for the rest is shortened. The tags have the whole width beneath it, and take no room where there are none. */
 static void fit_overlay(void)
 {
 	ui_view* view = &media_state.block.view;
@@ -886,20 +874,16 @@ static void fit_overlay(void)
 	const dd_view_string tags = {(const dd_string*)media_state.overlay_tags.p, media_state.overlay_tags.count};
 	const dd_string stem = df_path_stem(media_state.overlay_file);
 	const float name = 4.0f + df_window_text_width(stem, scale);
-	const float boxes = df_tag_chips_line_width(tags, scale);
-	const bool in_line = tags.len != 0 && name + (float)OVERLAY_GAP + boxes <= room;
-	const float most = fmaxf((float)OVERLAY_NAME_MIN, in_line ? name : fminf(name, room));
+	const float most = fmaxf((float)OVERLAY_NAME_MIN, fminf(name, room));
 
-	media_state.overlay_tags_inline = in_line;
 	df_window_text_fit(dd_slice_of(media_state.block.overlay_name_buf, sizeof media_state.block.overlay_name_buf), stem,
 	                   most - 4.0f, scale);
 	media_def_of(ID_OVERLAY_NAME)->max_width = (int16_t)fminf(ceilf(most), (float)INT16_MAX);
-	media_def_of(ID_OVERLAY_TAGS)->width = (int16_t)(in_line ? boxes : 0.0f);
 	ui_update(view, ID_OVERLAY_NAME);
 	if (tags.len != 0)
 	{
-		ui_canvas_state* canvas = in_line ? &media_state.block.overlay_tags : &media_state.block.overlay_tags_above;
-		media_state.overlay_chips.width = in_line ? boxes : width - 2.0f * (float)OVERLAY_PAD;
+		ui_canvas_state* canvas = &media_state.block.overlay_tags;
+		media_state.overlay_chips.width = width - 2.0f * (float)OVERLAY_PAD;
 		const dd_status status = df_tag_chips_set(&media_state.overlay_chips, canvas, tags, scale);
 		if (status != DD_OK)
 		{
@@ -908,7 +892,7 @@ static void fit_overlay(void)
 		}
 		canvas->wants = UI_CANVAS_SNAPSHOT; /* shown, not pressed: the picture beneath keeps the keyboard */
 		canvas->cursor = UI_CURSOR_ARROW;
-		ui_update(view, in_line ? ID_OVERLAY_TAGS : ID_OVERLAY_TAGS_ABOVE);
+		ui_update(view, ID_OVERLAY_TAGS);
 	}
 }
 
@@ -1636,10 +1620,7 @@ static uint32_t media_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 				                 &media_state.block.pic_viewer, s);
 			}
 			follow_picture_port(s);
-			df_tag_chips_settle(&media_state.overlay_chips, view,
-			                    media_state.overlay_tags_inline ? ID_OVERLAY_TAGS : ID_OVERLAY_TAGS_ABOVE,
-			                    media_state.overlay_tags_inline ? &media_state.block.overlay_tags
-			                                                    : &media_state.block.overlay_tags_above);
+			df_tag_chips_settle(&media_state.overlay_chips, view, ID_OVERLAY_TAGS, &media_state.block.overlay_tags);
 			return UI_DONE;
 		}
 		return UI_DEFAULT;
@@ -1783,7 +1764,7 @@ static uint32_t media_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			df_media_timeline_paint_look(s, &e->in.paint);
 			return UI_DONE;
 		}
-		if (e->id == ID_OVERLAY_TAGS || e->id == ID_OVERLAY_TAGS_ABOVE)
+		if (e->id == ID_OVERLAY_TAGS)
 		{
 			df_tag_chips_paint(&media_state.overlay_chips, &e->in.paint);
 			return UI_DONE;
@@ -1826,7 +1807,7 @@ static uint32_t media_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		return UI_DEFAULT;
 
 	case UI_Q_SNAPSHOT:
-		if (e->id == ID_OVERLAY_TAGS || e->id == ID_OVERLAY_TAGS_ABOVE)
+		if (e->id == ID_OVERLAY_TAGS)
 		{
 			df_tag_chips_snapshot(&media_state.overlay_chips, reply);
 			return UI_ANSWERED;

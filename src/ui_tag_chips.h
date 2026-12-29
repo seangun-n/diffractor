@@ -50,8 +50,6 @@ typedef struct df_tag_chips
 	bool stale; /* the canvas's height is to follow: df_tag_chips_settle */
 } df_tag_chips;
 
-/* How wide the tags are in one line, in dips. */
-float df_tag_chips_line_width(dd_view_string tags, float scale);
 void df_tag_chips_free(df_tag_chips* self);
 /* The tags shown; the strings are interned. Nothing is selected after. */
 dd_status df_tag_chips_set(df_tag_chips* self, ui_canvas_state* canvas, dd_view_string tags, float scale);

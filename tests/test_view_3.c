@@ -5776,7 +5776,7 @@ static void should_keep_single_video_fullscreen_when_controls_fade(dd_test* t)
 				fullscreen_move(st, (ld_pointf){121.0f, 100.0f}, 0.6);
 				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).id);
 
-				/* Moved, it brings the bar: one line along the bottom, in this order. */
+				/* Moved, it brings the bar: one line along the bottom, in this order, and the tags beneath it. */
 				fullscreen_move(st, (ld_pointf){140.0f, 110.0f}, 1.0);
 				const ui_snapshot_node play = playback_node(t, st, UI_ROLE_BUTTON, (dd_string){0});
 				const ui_snapshot_node scrub = playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0});
@@ -5786,11 +5786,11 @@ static void should_keep_single_video_fullscreen_when_controls_fade(dd_test* t)
 				                                               df_tt(DF_T_COMMAND_PLAYBACK_MENU));
 				const ui_snapshot_node leave = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FULLSCREEN));
 				DD_EXPECT(t, play.id != 0 && scrub.id != 0 && name.id != 0 && tag.id != 0 && options.id != 0);
-				DD_EXPECT(t, play.x < scrub.x && scrub.x + scrub.width <= name.x && name.x + name.width <= tag.x &&
-				                 tag.x + tag.width <= options.x && options.x + options.width <= leave.x);
+				DD_EXPECT(t, play.x < scrub.x && scrub.x + scrub.width <= name.x && name.x + name.width <= options.x &&
+				                 options.x + options.width <= leave.x);
 				DD_EXPECT(t, scrub.width > size.width / 2 && leave.x + leave.width >= size.width - 16 &&
-				                 leave.y + leave.height >= size.height - 16 && scrub.y >= size.height - 60);
-				DD_EXPECT_NEAR(t, scrub.y + 0.5 * scrub.height, tag.y + 0.5 * tag.height, 2.0);
+				                 tag.y + tag.height >= size.height - 16 && scrub.y >= size.height - 90);
+				DD_EXPECT(t, tag.x <= 16 && tag.y >= scrub.y + scrub.height && tag.y >= leave.y + leave.height);
 				/* What it no longer holds. */
 				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_LIST, (dd_string){0}).id);
 				DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_SLIDESHOW)).id);
@@ -5828,10 +5828,35 @@ static void should_keep_single_video_fullscreen_when_controls_fade(dd_test* t)
 				zoom_stage_frame(st);
 				DD_EXPECT(t, (playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).state & UI_STATE_FOCUSED) == 0);
 
+				/* A seek is held through a change of the tags, which moves the bar; without any they take no line. */
+				df_item* clip = df_listing_find(&s->listing, video_key);
+				df_item_metadata* facts = clip != NULL ? (df_item_metadata*)(uintptr_t)df_item_metadata_of(clip) : NULL;
+				if (DD_EXPECT(t, facts != NULL))
+				{
+					const dd_string had = facts->tags;
+					zoom_stage_press(st, seek, 15.5);
+					facts->tags = df_string_empty();
+					ops->display_changed(s);
+					fullscreen_tick(st, 15.6);
+					zoom_stage_frame(st);
+					const ui_snapshot_node lower = playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0});
+					DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_TEXT, df_cs("beach")).id);
+					DD_EXPECT(t, lower.y > scrub.y + 10 && lower.width == scrub.width);
+					const double before_move = lower.value;
+					fullscreen_move(st, (ld_pointf){seek.x + 0.25f * (float)scrub.width, seek.y}, 15.7);
+					DD_EXPECT(t, playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0}).value > before_move);
+					zoom_stage_release(st, (ld_pointf){seek.x + 0.25f * (float)scrub.width, seek.y}, 15.8);
+					facts->tags = had;
+					ops->display_changed(s);
+					fullscreen_tick(st, 15.9);
+					zoom_stage_frame(st);
+					DD_EXPECT(t, playback_node(t, st, UI_ROLE_TEXT, df_cs("beach")).id != 0);
+				}
+
 				/* Opened from Faces, it has the one more button. */
-				fullscreen_tick(st, 18.5);
+				fullscreen_tick(st, 19.0);
 				s->full_screen_from_faces = true;
-				fullscreen_move(st, (ld_pointf){300.0f, 100.0f}, 19.0);
+				fullscreen_move(st, (ld_pointf){300.0f, 100.0f}, 19.5);
 				const ui_snapshot_node clips = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_FULL_SCREEN_TO_CLIPS));
 				const ui_snapshot_node after = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FULLSCREEN));
 				const ui_snapshot_node before = playback_node(t, st, UI_ROLE_MENU_BUTTON,
@@ -5839,13 +5864,15 @@ static void should_keep_single_video_fullscreen_when_controls_fade(dd_test* t)
 				DD_EXPECT(t, clips.id != 0 && clips.x >= before.x + before.width && clips.x + clips.width <= after.x &&
 				                 after.x == leave.x);
 
-				/* Short of room, the tags go above, the progress bar keeps its share and nothing leaves the window. */
+				DD_EXPECT(t, playback_node(t, st, UI_ROLE_TEXT, df_cs("beach")).y >= clips.y + clips.height);
+
+				/* Short of room, the progress bar keeps its share and nothing leaves the window. */
 				ui_window_resize(st->w, (ld_size){480, 400}, 1.0f);
 				zoom_stage_settle(st, ops, s);
 				const ui_snapshot_node narrow = playback_node(t, st, UI_ROLE_SLIDER, (dd_string){0});
-				const ui_snapshot_node above = playback_node(t, st, UI_ROLE_TEXT, df_cs("beach"));
+				const ui_snapshot_node below = playback_node(t, st, UI_ROLE_TEXT, df_cs("beach"));
 				const ui_snapshot_node last = playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_FULLSCREEN));
-				DD_EXPECT(t, narrow.width >= 80 && above.id != 0 && above.y + above.height <= narrow.y);
+				DD_EXPECT(t, narrow.width >= 80 && below.id != 0 && below.y >= narrow.y + narrow.height);
 				DD_EXPECT(t, last.x + last.width <= 480 &&
 				                 playback_node(t, st, UI_ROLE_VIDEO, (dd_string){0}).width == 480);
 				s->full_screen_from_faces = false;

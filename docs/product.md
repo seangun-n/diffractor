@@ -693,9 +693,9 @@ total time sit on either side of the stretching scrubber. The Playback options i
 
 In Fullscreen, a single photo or video fits the whole client area, with nothing over it as it opens or as the next one
 does. Moving the pointer brings one thin bar along the bottom: Play, the elapsed and total time, a progress bar that
-takes the room left, the file's name, its tags, Playback options - for a photo, Zoom - and the way out, in the accent
-color. Tags that do not fit beside the whole name go on a line of their own above; only then is a long name shortened,
-and resting the pointer on it shows all of it. A press on the progress bar leaves the arrows stepping through the items.
+takes the room left, the file's name, Playback options - for a photo, Zoom - and the way out, in the accent
+color. A name too long for that is shortened, and resting the pointer on it shows all of it. The file's tags have a line
+of their own beneath, as they do below the picture in Items; a file without tags has no such line. A press on the progress bar leaves the arrows stepping through the items.
 A clip opened from Faces has **Go to clip** before the way out ([faces](faces.md#9-the-faces-view)).
 The bar fades out three seconds after the pointer last moved and never resizes the media. It stays while the pointer
 rests on the name, a seek is held or a menu of its own is open; a window that only reports where the pointer is does not

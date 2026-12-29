@@ -137,18 +137,6 @@ static float chip_width(draw_text_cache* cache, draw_font font, dd_string tag, f
 	return ceilf((float)text.width / scale) + chip_pad_x * 2.0f;
 }
 
-float df_tag_chips_line_width(dd_view_string tags, float scale)
-{
-	draw_text_cache* cache = pf_text_cache();
-	const draw_font font = cache != NULL ? df_window_body_font(cache, scale) : 0;
-	float width = 0.0f;
-	for (size_t i = 0; i < tags.len; ++i)
-	{
-		width += (i != 0 ? chip_gap_x : 0.0f) + chip_width(cache, font, tags.p[i], scale);
-	}
-	return width;
-}
-
 /* Purpose: places the boxes in rows as wide as width, in dips. A tag wider than that is cut at its box. */
 static void lay_out(df_tag_chips* self, float width, float scale)
 {
