@@ -1604,7 +1604,7 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Marks the faces you selected here as not faces. Hidden lists them under Not faces, and Show again brings them back."),
 	DD_STR("Sort"),
 	DD_STR("Leaves Faces and shows this clip in your clip list."),
-	DD_STR("Sort tags"),
+	DD_STR("Sort tags:"),
 	DD_STR("Choose how these tags are sorted."),
 	DD_STR("Details"),
 	DD_STR("Shows or hides the size, dates, format and folder of this file."),
@@ -1672,6 +1672,12 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Matches at {0}, starting clip at {1}"),
 	DD_STR("Options"),
 	DD_STR("What is compared, and where a matching clip starts to play"),
+	DD_STR("Show clips with this tag"),
+	DD_STR("Copy this tag"),
+	DD_STR("Copy selected tags"),
+	DD_STR("Copy all tags"),
+	DD_STR("Shows everything in this folder, without the search and the filter."),
+	DD_STR("Opens this folder."),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3335,6 +3341,12 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("looks_both_fmt"),
 	DD_STR("looks_options"),
 	DD_STR("looks_options_hint"),
+	DD_STR("tag_show_clips"),
+	DD_STR("tag_copy_one"),
+	DD_STR("tag_copy_picked"),
+	DD_STR("tag_copy_all"),
+	DD_STR("place_all_hint"),
+	DD_STR("place_open_hint"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

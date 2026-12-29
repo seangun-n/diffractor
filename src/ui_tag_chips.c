@@ -21,6 +21,7 @@ static const float chip_pad_y = 2.0f;
 static const float chip_gap_x = 6.0f;
 static const float chip_gap_y = 5.0f;
 static const float chip_radius = 6.0f;
+static const float drag_least = 4.0f; /* dips a press moves before it is a drag */
 
 typedef struct df_tag_chip
 {
@@ -206,7 +207,8 @@ dd_status df_tag_chips_set(df_tag_chips* self, ui_canvas_state* canvas, dd_view_
 	lay_out(self, width, scale > 0.0f ? scale : 1.0f);
 	size_canvas(self, canvas);
 	canvas->wants = UI_CANVAS_POINTER | UI_CANVAS_HOVER | UI_CANVAS_KEYS | UI_CANVAS_SNAPSHOT;
-	canvas->cursor = UI_CURSOR_TEXT;
+	canvas->cursor = UI_CURSOR_LINK;
+	self->hot = DF_NO_TAG;
 	return DD_OK;
 }
 
@@ -220,9 +222,15 @@ void df_tag_chips_settle(df_tag_chips* self, ui_view* view, uint32_t id, ui_canv
 	}
 }
 
-static bool is_selected(const df_tag_chips* self, size_t i)
+bool df_tag_chips_is_selected(const df_tag_chips* self, size_t i)
 {
 	return self->selected && i >= df_min_size(self->anchor, self->caret) && i <= df_max_size(self->anchor, self->caret);
+}
+
+size_t df_tag_chips_selected(const df_tag_chips* self, size_t* first)
+{
+	*first = df_min_size(self->anchor, self->caret);
+	return self->selected && self->boxes.count != 0 ? df_max_size(self->anchor, self->caret) - *first + 1 : 0;
 }
 
 void df_tag_chips_paint(df_tag_chips* self, const ui_paint_event* p)
@@ -246,6 +254,7 @@ void df_tag_chips_paint(df_tag_chips* self, const ui_paint_event* p)
 	const draw_color text = ui_color_draw(theme.text);
 	const draw_color fill = ui_color_draw(theme.button);
 	const draw_color edge = ui_color_draw(theme.border);
+	const draw_color link = ui_color_draw(theme.link);
 	const draw_color chosen = ui_color_draw(theme.selection);
 	const draw_color chosen_text = ui_color_draw(theme.selection_text);
 	const int32_t radius = (int32_t)lroundf(chip_radius * scale);
@@ -253,18 +262,22 @@ void df_tag_chips_paint(df_tag_chips* self, const ui_paint_event* p)
 	for (size_t i = 0; i < self->boxes.count; ++i)
 	{
 		const df_tag_chip* chip = chip_at(self, i);
-		const bool on = is_selected(self, i);
+		const bool on = df_tag_chips_is_selected(self, i);
+		const bool hot = i == self->hot && !on;
 		ld_rect box;
 		box.left = p->pixels.left + (int32_t)lroundf(chip->bounds.x * scale);
 		box.top = p->pixels.top + (int32_t)lroundf(chip->bounds.y * scale);
 		box.right = box.left + (int32_t)lroundf(chip->bounds.width * scale);
 		box.bottom = box.top + (int32_t)lroundf(chip->bounds.height * scale);
 		draw_list_fill_rounded_rect(p->rec, box, radius, on ? chosen : fill);
-		draw_list_stroke_rounded_rect(p->rec, box, radius, fmaxf(1.0f, scale), on ? chosen : edge);
+		draw_list_stroke_rounded_rect(p->rec, box, radius, fmaxf(1.0f, scale), on ? chosen : hot ? link : edge);
 		const ld_rect inner = {box.left + pad, box.top, box.right - pad + 1, box.bottom};
 		draw_list_clip_push(p->rec, inner);
 		df_monitor_draw_text(p, font, DRAW_TEXT_SINGLE_LINE, chip->text, df_text_on_capitals(p->text, font, inner),
-		                     on ? chosen_text : text, (draw_highlight_view){NULL, 0});
+		                     on    ? chosen_text
+		                     : hot ? link
+		                           : text,
+		                     (draw_highlight_view){NULL, 0});
 		draw_list_clip_pop(p->rec);
 	}
 }
@@ -291,55 +304,97 @@ static size_t hit(const df_tag_chips* self, ld_pointf at, bool* on)
 	return best;
 }
 
-void df_tag_chips_pointer(df_tag_chips* self, ui_view* view, uint32_t id, const ui_input* in)
+size_t df_tag_chips_at(const df_tag_chips* self, ld_pointf at)
+{
+	bool on = false;
+	const size_t tag = self->boxes.count != 0 ? hit(self, at, &on) : 0;
+	return on ? tag : DF_NO_TAG;
+}
+
+size_t df_tag_chips_pointer(df_tag_chips* self, ui_view* view, uint32_t id, const ui_input* in)
 {
 	if (self->boxes.count == 0)
 	{
-		return;
+		return DF_NO_TAG;
 	}
 	bool on = false;
 	const size_t at = hit(self, in->at, &on);
 	switch (in->kind)
 	{
 	case UI_IN_POINTER_DOWN:
+	{
 		if (in->button != UI_POINTER_LEFT)
 		{
-			return;
-		}
-		if (in->clicks >= 2)
-		{
-			self->anchor = 0;
-			self->caret = self->boxes.count - 1;
-			self->selected = true;
-			self->pressed = false;
-		}
-		else
-		{
-			const bool extends = (in->mods & UI_MOD_SHIFT) != 0 && self->selected;
-			self->anchor = extends ? self->anchor : at;
+			if (in->button != UI_POINTER_RIGHT || !on || df_tag_chips_is_selected(self, at))
+			{
+				return DF_NO_TAG;
+			}
+			/* Its menu is for the tag it was opened on, so that one shows as chosen. */
+			self->anchor = at;
 			self->caret = at;
-			self->selected = extends || on;
-			self->pressed = true;
+			self->selected = true;
+			break;
 		}
+		const bool extends = (in->mods & UI_MOD_SHIFT) != 0 && self->selected;
+		self->anchor = extends ? self->anchor : at;
+		self->caret = at;
+		self->selected = extends;
+		self->from = in->at;
+		self->pressed = true;
+		self->click = on && !extends && in->clicks < 2; /* the first click of two has already acted */
 		break;
+	}
 	case UI_IN_POINTER_MOVE:
-		if (!self->pressed || (self->selected && self->caret == at) || (!self->selected && !on))
+	{
+		if (!self->pressed)
 		{
-			return;
+			const size_t hot = on ? at : DF_NO_TAG;
+			if (hot == self->hot)
+			{
+				return DF_NO_TAG;
+			}
+			self->hot = hot;
+			break;
 		}
+		const bool moved = !self->click || at != self->anchor || !on ||
+		                   hypotf(in->at.x - self->from.x, in->at.y - self->from.y) >= drag_least;
+		if (!moved || (self->selected && self->caret == at) || (!self->selected && !on))
+		{
+			return DF_NO_TAG;
+		}
+		self->click = false;
+		self->hot = DF_NO_TAG;
 		self->caret = at;
 		self->selected = true;
 		break;
+	}
+	case UI_IN_POINTER_LEAVE:
+		if (self->hot == DF_NO_TAG)
+		{
+			return DF_NO_TAG;
+		}
+		self->hot = DF_NO_TAG;
+		break;
 	case UI_IN_POINTER_UP:
-	case UI_IN_CAPTURE_LOST: self->pressed = false; return;
-	default: return;
+	{
+		const bool clicked = self->pressed && self->click && on && at == self->anchor && in->button == UI_POINTER_LEFT;
+		self->pressed = false;
+		self->click = false;
+		return clicked ? at : DF_NO_TAG;
+	}
+	case UI_IN_CAPTURE_LOST:
+		self->pressed = false;
+		self->click = false;
+		return DF_NO_TAG;
+	default: return DF_NO_TAG;
 	}
 	ui_update(view, id);
+	return DF_NO_TAG;
 }
 
 void df_tag_chips_focus(df_tag_chips* self, ui_view* view, uint32_t id, bool has)
 {
-	if (has && !self->selected && self->boxes.count != 0)
+	if (has && !self->selected && !self->pressed && self->boxes.count != 0)
 	{
 		self->anchor = 0;
 		self->caret = 0;
@@ -353,32 +408,76 @@ void df_tag_chips_focus(df_tag_chips* self, ui_view* view, uint32_t id, bool has
 	}
 }
 
+static dd_status text_of(dd_view_string tags, df_array* out)
+{
+	size_t length = 0;
+	if (tags.len == 0)
+	{
+		return DD_OK;
+	}
+	(void)txt_str_combine(tags, df_cs(" "), true, (dd_slice_u8){NULL, 0}, &length);
+	dd_status status = df_array_reserve(out, length);
+	if (status == DD_OK && length != 0)
+	{
+		status = txt_str_combine(tags, df_cs(" "), true, (dd_slice_u8){out->p, length}, &length);
+		out->count = status == DD_OK ? length : 0;
+	}
+	return status;
+}
+
 dd_status df_tag_chips_text(const df_tag_chips* self, df_array* out)
 {
 	df_array tags;
 	df_array_init(&tags, sizeof(dd_string));
+	size_t first = 0;
+	const size_t count = df_tag_chips_selected(self, &first);
 	dd_status status = DD_OK;
-	for (size_t i = 0; status == DD_OK && i < self->boxes.count; ++i)
+	for (size_t i = 0; status == DD_OK && i < count; ++i)
 	{
-		if (is_selected(self, i))
-		{
-			status = df_array_append(&tags, dd_view_of(&chip_at(self, i)->text, sizeof(dd_string)));
-		}
+		status = df_array_append(&tags, dd_view_of(&chip_at(self, first + i)->text, sizeof(dd_string)));
 	}
-	const dd_view_string picked = {(const dd_string*)tags.p, tags.count};
-	size_t length = 0;
-	if (status == DD_OK && picked.len != 0)
+	if (status == DD_OK)
 	{
-		(void)txt_str_combine(picked, df_cs(" "), true, (dd_slice_u8){NULL, 0}, &length);
-		status = df_array_reserve(out, length);
-	}
-	if (status == DD_OK && length != 0)
-	{
-		status = txt_str_combine(picked, df_cs(" "), true, (dd_slice_u8){out->p, length}, &length);
-		out->count = status == DD_OK ? length : 0;
+		status = text_of((dd_view_string){(const dd_string*)tags.p, tags.count}, out);
 	}
 	df_array_free(&tags);
 	return status;
+}
+
+static df_array* copy_sink;
+
+void df_tag_chips_copy_to_for_test(df_array* sink)
+{
+	copy_sink = sink;
+}
+
+static void copy_text(const df_array* text, dd_status status)
+{
+	if (status == DD_OK && text->count != 0)
+	{
+		const pf_clip_data clip = {.text = dd_string_make((const uint8_t*)text->p, text->count)};
+		if (copy_sink != NULL)
+		{
+			df_array_clear(copy_sink);
+			status = df_array_append(copy_sink, df_array_bytes(text));
+		}
+		else
+		{
+			status = pf_clipboard_set(&clip);
+		}
+	}
+	if (status != DD_OK)
+	{
+		df_log(df_cs("copy tags"), dd_status_name(status));
+	}
+}
+
+void df_tags_copy(dd_view_string tags)
+{
+	df_array text;
+	df_array_init(&text, 1);
+	copy_text(&text, text_of(tags, &text));
+	df_array_free(&text);
 }
 
 bool df_tag_chips_key(df_tag_chips* self, ui_view* view, uint32_t id, const ui_input* in)
@@ -394,11 +493,7 @@ bool df_tag_chips_key(df_tag_chips* self, ui_view* view, uint32_t id, const ui_i
 	{
 		df_array text;
 		df_array_init(&text, 1);
-		if (df_tag_chips_text(self, &text) == DD_OK && text.count != 0)
-		{
-			const pf_clip_data clip = {.text = dd_string_make((const uint8_t*)text.p, text.count)};
-			(void)pf_clipboard_set(&clip);
-		}
+		copy_text(&text, df_tag_chips_text(self, &text));
 		df_array_free(&text);
 		return true;
 	}
@@ -427,7 +522,7 @@ void df_tag_chips_snapshot(const df_tag_chips* self, ui_reply* reply)
 	{
 		const df_tag_chip* chip = chip_at(self, i);
 		const ui_access_node node = {.key = (uint64_t)i + 1,
-		                             .state = is_selected(self, i) ? UI_STATE_SELECTED : 0,
+		                             .state = df_tag_chips_is_selected(self, i) ? UI_STATE_SELECTED : 0,
 		                             .name = chip->text,
 		                             .bounds = chip->bounds,
 		                             .role = UI_ROLE_TEXT,

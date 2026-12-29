@@ -32,7 +32,9 @@ In Items the panel holds, from the top:
 
 1. The transport, where the item plays. Two videos compared show it too, without Play and its menu button.
    Playback options and Fullscreen end its line.
-2. The [tags](#text-to-read), where there are any. With the facts open, the icon before them lists them as links.
+2. The [tags](#text-to-read), where there are any, each in a box. A click on one lists the items that hold it. A drag
+   across them, or Shift and a click, selects them for Ctrl+C to copy. The menu of a tag shows what holds it, and copies
+   that tag, those selected or all of them.
 3. One row, on two lines in a narrow pane: the file's name and Details, then the [grading](#grading-controls), Edit,
    Open, Tools, scaling items up and More. The name is a link that shows the file in its folder in File Explorer; it is
    shortened only where the panel has no room for all of it, and resting on it shows the whole. More opens Slideshow and
@@ -104,7 +106,7 @@ addresses in every field, closed ones included.
 
 ## Text to Read
 
-In Items an item's tags, the description's texts and the Metadata panel's detail text are text to read. A press on one gives it the
+In Items the description's texts and the Metadata panel's detail text are text to read. A press on one gives it the
 keyboard and the caret; a drag selects, Shift extends the selection, and a double-click selects the whole text.
 While it has the keyboard, Ctrl+C copies what is selected and Ctrl+A selects all of it; the menus' Select All, Copy
 and Cut keep their item targets ([product design](product.md#selection-and-viewing)). Over the text the pointer is a

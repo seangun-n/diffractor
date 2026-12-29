@@ -5341,6 +5341,28 @@ static void forget_copy_images(df_item* it, void* ctx)
 	it->thumbnail_state |= DF_THUMBNAIL_DB_QUERY_PENDING;
 }
 
+void df_item_rejoin_listing(df_item* item)
+{
+	LD_CHECK(item != NULL);
+	if (df_item_is_folder(item))
+	{
+		return;
+	}
+	const uint32_t entry_bits = DF_THUMBNAIL_STAGING_SURFACE | DF_THUMBNAIL_SURFACE_CACHED |
+	                            DF_THUMBNAIL_INVALIDATE_ON_STAGE | DF_THUMBNAIL_TOOLTIP_ON_STAGE;
+	const uint32_t awaited = DF_THUMBNAIL_LOADING | DF_THUMBNAIL_DB_QUERY_IN_FLIGHT | DF_THUMBNAIL_SHELL_PENDING;
+	const df_item_thumb_entry* e = thumb_cache_find(item->key);
+	const bool missed = (item->thumbnail_state & awaited) != 0;
+	const bool shown = (item->flags & (DF_ITEM_HAS_THUMBNAIL | DF_ITEM_HAS_COVER_ART)) != 0;
+	const bool gone = shown && (e == NULL || (e->thumbnail == NULL && e->cover_art == NULL));
+	item->thumbnail_state = (item->thumbnail_state & ~(entry_bits | awaited)) |
+	                        (e != NULL ? e->thumbnail_state & entry_bits : 0u);
+	if (missed || gone)
+	{
+		forget_copy_images(item, NULL);
+	}
+}
+
 static void forget_copy_surfaces(df_item* it, void* ctx)
 {
 	(void)ctx;

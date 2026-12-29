@@ -4139,6 +4139,10 @@ void df_view_state_update_item_groups(df_view_state* self)
 			{
 				df_item_carry_runtime_state(&copy, prev);
 			}
+			else
+			{
+				df_item_rejoin_listing(&copy);
+			}
 			(void)df_item_set_add(&self->display_items, &copy);
 		}
 	}

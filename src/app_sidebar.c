@@ -488,10 +488,10 @@ static const ui_def sidebar_drive_def[] = {
 };
 /* The line above the tags: how they are sorted, which opens the list of ways to. */
 static const ui_def sidebar_sort_def[] = {
-	{.kind = UI_ROW, .children = 3, .pad_x = 4, .gap = 6, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_ROW, .children = 3, .pad_x = 4, .gap = 12, .align = UI_ALIGN_CENTRE},
 	{.kind = UI_LABEL, .style = UI_TEXT_STRONG, .field = ROW_TITLE},
 	{.kind = UI_LABEL, .grow = 1, .style = UI_TEXT_LINK, .field = ROW_BADGE},
-	{.kind = UI_ICON, .icon = DF_ICON_DOWN},
+	{.kind = UI_ICON, .style = UI_ICON_RECORD, .icon = DF_ICON_DOWN}, /* link_icon_color */
 };
 enum { ROW_TEMPLATE_SORT = 2 };
 static const ui_template sidebar_templates[] = {
@@ -2884,6 +2884,20 @@ static dd_string tag_order_text(int32_t order)
 	                                                  : DF_T_SIDEBAR_TAGS_A_TO_Z);
 }
 
+/* The color a row's icon is given to be painted in the color of a link: it is mixed half and half with the text's. */
+static uint32_t link_icon_color(void)
+{
+	ui_theme theme;
+	df_window_theme(&theme);
+	const draw_color link = ui_color_draw(theme.link);
+	const draw_color text = ui_color_draw(theme.text);
+	const draw_color mix = {.r = (float)df_clamp_f64(2.0 * (double)link.r - (double)text.r, 0.0, 1.0),
+	                        .g = (float)df_clamp_f64(2.0 * (double)link.g - (double)text.g, 0.0, 1.0),
+	                        .b = (float)df_clamp_f64(2.0 * (double)link.b - (double)text.b, 0.0, 1.0),
+	                        .a = 1.0f};
+	return draw_color_to_color32(mix);
+}
+
 /* Purpose: puts the tags in order among the rows, which other rows come before and after, and says so on the line above
    them. Returns whether any moved. */
 static bool order_tag_rows(df_array* rows, int32_t order)
@@ -2896,6 +2910,7 @@ static bool order_tag_rows(df_array* rows, int32_t order)
 		{
 			all[first].title = df_tt(DF_T_SIDEBAR_TAGS_SORT);
 			all[first].badge = tag_order_text(order);
+			all[first].color = link_icon_color();
 		}
 		++first;
 	}
@@ -4478,6 +4493,11 @@ uint32_t df_sidebar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* re
 		return UI_DONE;
 
 	case UI_EV_CLOSED: df_sidebar_free_graphics_resources(); return UI_DONE;
+
+	case UI_EV_THEME:
+		(void)order_tag_rows(&state.rows, df_setting()->sidebar.tag_order); /* in the colors of the new theme */
+		ui_update(view, ID_SIDE_ROWS);
+		return UI_DEFAULT;
 
 	case UI_EV_PRESS:
 		if (e->id == ID_SIDE_INDEXING)

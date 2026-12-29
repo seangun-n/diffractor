@@ -1677,11 +1677,17 @@ typedef enum df_text_id
 	DF_T_LOOKS_BOTH_FMT = 1657,
 	DF_T_LOOKS_OPTIONS = 1658,
 	DF_T_LOOKS_OPTIONS_HINT = 1659,
+	DF_T_TAG_SHOW_CLIPS = 1660,
+	DF_T_TAG_COPY_ONE = 1661,
+	DF_T_TAG_COPY_PICKED = 1662,
+	DF_T_TAG_COPY_ALL = 1663,
+	DF_T_PLACE_ALL_HINT = 1664,
+	DF_T_PLACE_OPEN_HINT = 1665,
 } df_text_id;
 
 enum
 {
-	DF_TEXT_COUNT = 1660 /* ids 0 to DF_TEXT_COUNT - 1 */
+	DF_TEXT_COUNT = 1666 /* ids 0 to DF_TEXT_COUNT - 1 */
 };
 
 typedef enum df_plural_id

@@ -1046,6 +1046,10 @@ typedef struct df_thumb_keep
    images go loses its HAS flags and asks the database again when it is next shown. Entry pointers do not survive it.
    UI thread. */
 size_t df_item_trim_thumbnails(const df_thumb_keep* keep, size_t budget_bytes);
+/* Settles the thumbnail state of a copy that comes back into a listing, as one a filter had left out does. While it was
+   in none it was told neither that its images were let go nor that what it waited on landed, and would show nothing for
+   good. It asks the database again where either may be so. UI thread. */
+void df_item_rejoin_listing(df_item* item);
 /* True when the store's images exceed budget_bytes and have grown by a quarter of it since the last trim. */
 bool df_item_thumbnails_need_trim(size_t budget_bytes);
 size_t df_item_thumbnail_bytes(void);

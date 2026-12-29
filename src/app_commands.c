@@ -1624,8 +1624,8 @@ static const ui_menu_entry menu_description_links_entries[] = {
 	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_DESCRIPTION_LINKS},
 };
 
-static const ui_menu_entry menu_tag_links_entries[] = {
-	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_TAG_LINKS},
+static const ui_menu_entry menu_tag_entries[] = {
+	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_TAG},
 };
 
 static const ui_menu menus_table[] = {
@@ -1726,8 +1726,8 @@ static const ui_menu menus_table[] = {
 	{.id = DF_MENU_DESCRIPTION_LINKS,
 	 .entries = menu_description_links_entries,
 	 .entry_count = 1},
-	{.id = DF_MENU_TAG_LINKS,
-	 .entries = menu_tag_links_entries,
+	{.id = DF_MENU_TAG,
+	 .entries = menu_tag_entries,
 	 .entry_count = 1},
 	{.id = DF_MENU_PHOTO_MORE,
 	 .label = DF_T_MORE,

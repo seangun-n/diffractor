@@ -62,6 +62,7 @@
 #include "platform_media_shell.h"
 #include "ui_document.h"
 #include "ui_media_monitor.h"
+#include "ui_place_line.h"
 #include "ui_tag_chips.h"
 
 #include <inttypes.h>
@@ -100,7 +101,6 @@ enum
 	ID_SELECTION_FORM_TITLE,
 	ID_SELECTION_PROPS,
 	ID_SELECTION_TAGS,
-	ID_SELECTION_TAG_LINKS,
 	ID_SELECTION_TAG_TEXT,
 	ID_COMPARISON_TABLE,
 	ID_COMPARE_ACTIONS,
@@ -225,7 +225,6 @@ enum
 	ID_SORT_FLIP_ICON,
 	ID_SORT_TEXT,
 	ID_SORT_WHERE,
-	ID_SORT_WHERE_LINK,
 	ID_SORT_NEW_FOLDER,
 	ID_SORT_RECURSIVE,
 	ID_SORT_DETAILS
@@ -241,7 +240,10 @@ enum
 	DF_MAX_SELECTION_ACTIONS = 16,
 	DF_MAX_GRADING_ACTIONS = 6,
 	DF_DESC_OPEN_LINK = 0x10000,
-	DF_TAG_OPEN_SEARCH = 0x10001,
+	DF_TAG_SHOW_CLIPS = 0x10100, /* the menu of a tag: DF_MENU_TAG */
+	DF_TAG_COPY_ONE = 0x10101,
+	DF_TAG_COPY_SELECTED = 0x10102,
+	DF_TAG_COPY_ALL = 0x10103,
 	DF_COLLAGE_PADDING = 8,   /* dips around the collage: the C++ panel's content padding */
 	DF_COLLAGE_MIN_CELLS = 6, /* the cells a collage offers however small its area */
 	DF_THUMB_CACHE_SLOTS = 512,
@@ -450,7 +452,6 @@ typedef struct df_items_view_block
 	char selection_form_title_buf[128];
 	ui_properties_state selection_props;
 	ui_box_state selection_tags;
-	ui_button_state selection_tag_links;
 	ui_canvas_state selection_tag_text;
 	ui_button_state selection_folder;
 	char selection_folder_buf[DF_PATH_CAP];
@@ -561,9 +562,7 @@ typedef struct df_items_view_block
 	df_chip_item places_chip_items[DF_MAX_PLACES_CHIPS];
 	ui_button_state places_header;
 	ui_box_state sort_row;
-	ui_label_state sort_where;
-	char sort_where_buf[DF_PATH_CAP];
-	ui_button_state sort_where_link;
+	ui_canvas_state sort_where;
 	ui_canvas_state playing_marks;
 	ui_button_state playing_mark;
 	ui_box_state playing_back_place;
@@ -674,7 +673,11 @@ typedef struct df_items_view_state
 	df_array tags;          /* dd_string, interned: the shown item's */
 	df_tag_chips tag_chips; /* the tags as they show */
 	uint64_t tag_item;      /* whose tags show; 0: none */
-	uint32_t tag_generation;
+	df_array menu_tags; /* dd_string: those the menu of a tag was opened over, and which of them it is for */
+	size_t menu_tag;
+	size_t menu_picked_first; /* those selected, where that one was among them */
+	size_t menu_picked;
+	df_place_line place_line;
 	df_array compare_rows;  /* df_selection_row */
 	float comparison_width; /* the panel's, when the comparison's columns were last given theirs */
 	df_array verbose_rows;  /* df_verbose_row */
@@ -892,21 +895,13 @@ static ui_def items_def[] =
       .flags = UI_TOOLTIP,
       .state = offsetof(df_items_view_block, video_full_screen)},
 
-     /* The tags are text to select and copy, which a fact is not: their icon lists them as links. */
+     /* A click on a tag lists the items that hold it. A drag selects them to copy, which a fact is not for. */
      {.kind = UI_ROW,
-      .children = 2,
+      .children = 1,
       .id = ID_SELECTION_TAGS,
       .gap = 4,
       .flags = UI_HIDDEN,
       .state = offsetof(df_items_view_block, selection_tags)},
-     {.kind = UI_BUTTON,
-      .id = ID_SELECTION_TAG_LINKS,
-      .label = DF_T_TAGS_TITLE,
-      .width = 24,
-      .style = UI_BUTTON_ICON,
-      .icon = DF_ICON_TAG,
-      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
-      .state = offsetof(df_items_view_block, selection_tag_links)},
      {.kind = UI_CANVAS,
       .id = ID_SELECTION_TAG_TEXT,
       .grow = 1,
@@ -1510,22 +1505,11 @@ static ui_def items_def[] =
       .flags = UI_HIDDEN | UI_PANEL,
       .state = offsetof(df_items_view_block, sort_row)},
      {.kind = UI_COLUMN, .children = 2, .gap = 6, .grow = 1},
-     {.kind = UI_DOCK, .children = 2},
-     {.kind = UI_LABEL,
+     {.kind = UI_CANVAS,
       .id = ID_SORT_WHERE,
-      .dock = UI_FILL,
-      .style = UI_TEXT_SMALL,
-      .state = offsetof(df_items_view_block, sort_where),
-      .buffer = offsetof(df_items_view_block, sort_where_buf),
-      .capacity = sizeof(((df_items_view_block*)0)->sort_where_buf)},
-     {.kind = UI_BUTTON,
-      .id = ID_SORT_WHERE_LINK,
-      .dock = UI_OVER,
-      .style = UI_BUTTON_LINK,
-      .flags = UI_BUTTON_ICON_ONLY | UI_HIDDEN,
-      .state = offsetof(df_items_view_block, sort_where_link),
-      .buffer = offsetof(df_items_view_block, sort_where_buf),
-      .capacity = sizeof(((df_items_view_block*)0)->sort_where_buf)},
+      .height = 22,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(df_items_view_block, sort_where)},
      {.kind = UI_ROW, .children = 3},
      {.kind = UI_DOCK, .children = 3},
      {.kind = UI_CANVAS,
@@ -4628,19 +4612,70 @@ static bool update_footer_copies(const df_view_state* s)
 	return true;
 }
 
-/* Purpose: where the listing is: its folder or search, and its one group's name where that says more. */
-static void sort_row_place(const df_view_state* s, dd_slice_u8 out)
+/* Purpose: where the listing is: its folder, which is its one group's where they are grouped so, then the rest of its
+   search, and its one group's name where that says more. */
+static void update_place_line(const df_view_state* s)
 {
-	uint8_t buf[DF_PATH_CAP];
-	const dd_string where = df_search_text(&s->search, dd_slice_of(buf, sizeof buf));
+	uint8_t text[DF_PATH_CAP];
+	char more[DF_PATH_CAP];
+	const dd_slice_u8 out = dd_slice_of(more, sizeof more);
+	const dd_string where = df_search_text(&s->search, dd_slice_of(text, sizeof text));
 	const ui_section* sec = one_heading(s) && state.sections.count == 1 ? df_array_at(&state.sections, 0) : NULL;
-	const dd_string group = sec != NULL ? sec->title : df_string_empty();
-	const bool path = sec != NULL && df_view_state_effective_group_order(s) == DF_GROUP_BY_FOLDER && group.len != 0;
-	df_text_copy(out, path ? group : where);
-	if (!path && group.len != 0 && !df_text_ieq(group, where))
+	const df_item_group* g = sec != NULL ? df_array_at(&s->listing.groups, 0) : NULL;
+	const bool by_folder = g != NULL && df_view_state_effective_group_order(s) == DF_GROUP_BY_FOLDER &&
+	                       g->key.type == DF_GROUP_KEY_GROUPED_VALUE && g->key.text1.len != 0;
+	const dd_string folder = by_folder                      ? g->key.text1
+	                         : s->search.selector_count == 1 ? s->search.selectors[0].folder
+	                                                         : df_string_empty();
+	(void)df_text_copy(out, df_string_empty());
+	if (folder.len == 0)
+	{
+		(void)df_text_copy(out, where);
+	}
+	else if (where.len >= folder.len && df_text_ieq(dd_string_make(where.p, folder.len), folder))
+	{
+		(void)df_text_copy(out, dd_string_make(where.p + folder.len, where.len - folder.len));
+	}
+	else if (df_search_has_terms(&s->search))
+	{
+		uint8_t terms[DF_PATH_CAP];
+		(void)df_text_append(out, df_cs(" "));
+		(void)df_text_append(out, df_search_format_terms(&s->search, dd_slice_of(terms, sizeof terms)));
+	}
+	const dd_string group = sec != NULL && !by_folder ? sec->title : df_string_empty();
+	if (group.len != 0 && !df_text_ieq(group, where))
 	{
 		(void)df_text_append(out, df_cs(where.len != 0 ? "  \xC2\xB7  " : ""));
 		(void)df_text_append(out, group);
+	}
+	df_place_line_set(&state.place_line, &state.block.sort_where, folder, df_cs(more), state.block.view.scale);
+	ui_update(&state.block.view, ID_SORT_WHERE);
+}
+
+/* Purpose: lists all there is in a folder of the path above the listing: without the search and the filter, and with
+   what is in the folders below where the listing has those of this one. */
+static void open_place(df_view_state* s, dd_string folder)
+{
+	const df_item_selector* shown = s->search.selector_count == 1 ? &s->search.selectors[0] : NULL;
+	const bool recursive = shown != NULL && shown->recursive && df_text_ieq(shown->folder, folder);
+	const df_item_selector selector = df_item_selector_make(folder, recursive, df_string_empty());
+	df_search search;
+	df_search_init(&search);
+	const dd_status st = df_search_add_selector(&search, &selector);
+	if (st != DD_OK)
+	{
+		df_log(df_cs("open folder of path"), dd_status_name(st));
+		return;
+	}
+	if (!df_filter_is_empty(&s->filter))
+	{
+		df_filter_clear(&s->filter);
+		df_frame_invalidate_view(DF_VIEW_INVALID_GROUP_LAYOUT | DF_VIEW_INVALID_VIEW_REDRAW |
+		                         DF_VIEW_INVALID_COMMAND_STATE | DF_VIEW_INVALID_STATUS);
+	}
+	if (!df_search_eq(&search, &s->search))
+	{
+		df_view_state_open(s, &search, (dd_view_string){0});
 	}
 }
 
@@ -4683,7 +4718,7 @@ static void update_sort_row(const df_view_state* s)
 	const dd_string text = df_view_state_sort_text(s, &reversible);
 	df_text_copy(dd_slice_of(b->sort_flip_buf, sizeof b->sort_flip_buf), text);
 	df_text_copy(dd_slice_of(b->sort_text_buf, sizeof b->sort_text_buf), text);
-	sort_row_place(s, dd_slice_of(b->sort_where_buf, sizeof b->sort_where_buf));
+	update_place_line(s);
 	ui_theme theme;
 	df_window_theme(&theme);
 	b->sort_flip_text.color = theme.accent_text;
@@ -4695,8 +4730,6 @@ static void update_sort_row(const df_view_state* s)
 	ui_show(&b->view, ID_SORT_FLIP_TEXT, reversible);
 	ui_show(&b->view, ID_SORT_FLIP_ICON, reversible);
 	ui_show(&b->view, ID_SORT_TEXT, !reversible);
-	const ui_section* sec = one && state.sections.count == 1 ? df_array_at(&state.sections, 0) : NULL;
-	ui_show(&b->view, ID_SORT_WHERE_LINK, sec != NULL && sec->actions[GALLERY_REFINE].key != 0);
 	sync_sort_row_action(ID_SORT_NEW_FOLDER, &b->sort_new_folder, GALLERY_NEW_FOLDER, one);
 	sync_sort_row_action(ID_SORT_RECURSIVE, &b->sort_recursive, GALLERY_RECURSIVE, one);
 	sync_sort_row_action(ID_SORT_DETAILS, &b->sort_details, GALLERY_DETAILS, one);
@@ -5461,7 +5494,6 @@ static void sync_selection_tags(uint64_t item, const df_array* tags)
 		return;
 	}
 	state.tag_item = 0;
-	state.tag_generation += 1;
 	df_array_free(&state.tags);
 	df_array_init(&state.tags, sizeof(dd_string));
 	dd_status result = DD_OK;
@@ -5561,7 +5593,6 @@ static void sync_selection_properties(df_view_state* s)
 	const bool transport = s->display != NULL && (df_view_state_selection_status(s).can_play_media ||
 	                                              s->display->is_compare_video);
 	ui_show(&state.block.view, ID_SELECTION_FOLDER, folder.len != 0 && details);
-	ui_show(&state.block.view, ID_SELECTION_TAG_LINKS, details);
 	ui_show(&state.block.view, ID_SELECTION_NAME, item != NULL);
 	ui_show(&state.block.view, ID_SELECTION_DETAILS, item != NULL);
 	ui_show(&state.block.view, ID_SELECTION_MORE, item != NULL);
@@ -6320,6 +6351,74 @@ static void open_description_link(dd_string url, uint16_t via)
 
 /* Purpose: answers a menu with a choice for each of texts, a list of dd_string: its item is the generation above its
    place from 1. */
+/* Purpose: opens the menu of the tag at point, in the view's dips. Returns whether there is one there.
+   Invariant: the menu keeps the tags it was opened over, as what plays next may show others by the time of a choice. */
+static bool open_tag_menu(ld_pointf point)
+{
+	const ld_rectf box = state.block.selection_tag_text.control.bounds;
+	const size_t tag = state.block.selection_tag_text.inside != 0 && state.tag_item != 0
+	                       ? df_tag_chips_at(&state.tag_chips, (ld_pointf){point.x - box.x, point.y - box.y})
+	                       : DF_NO_TAG;
+	if (tag >= state.tags.count)
+	{
+		return false;
+	}
+	df_array_free(&state.menu_tags);
+	df_array_init(&state.menu_tags, sizeof(dd_string));
+	dd_status result = df_array_append(&state.menu_tags, df_array_bytes(&state.tags));
+	if (result == DD_OK)
+	{
+		state.menu_tag = tag;
+		state.menu_picked = df_tag_chips_is_selected(&state.tag_chips, tag)
+		                        ? df_tag_chips_selected(&state.tag_chips, &state.menu_picked_first)
+		                        : 0;
+		result = ui_menu_show(&state.block.view, DF_MENU_TAG, ID_SELECTION_TAG_TEXT, 0, point);
+	}
+	if (result != DD_OK)
+	{
+		df_log(df_cs("tag menu"), dd_status_name(result));
+	}
+	return true;
+}
+
+/* Purpose: what the menu of a tag offers. Copying what is selected is offered where the tag is one of several. */
+static void reply_tag_choices(ui_reply* reply)
+{
+	const ui_choice choices[] = {
+		{.text = df_tt(DF_T_TAG_SHOW_CLIPS), .icon = DF_ICON_TAG, .command = DF_TAG_SHOW_CLIPS},
+		{.text = df_tt(DF_T_TAG_COPY_ONE), .command = DF_TAG_COPY_ONE},
+		{.text = df_tt(DF_T_TAG_COPY_PICKED), .command = DF_TAG_COPY_SELECTED},
+		{.text = df_tt(DF_T_TAG_COPY_ALL), .command = DF_TAG_COPY_ALL}};
+	for (size_t i = 0; i < sizeof choices / sizeof choices[0]; ++i)
+	{
+		if (choices[i].command != DF_TAG_COPY_SELECTED || state.menu_picked > 1)
+		{
+			(void)ui_reply_choice(reply, &choices[i]);
+		}
+	}
+}
+
+static void choose_from_tag_menu(df_view_state* s, uint32_t command)
+{
+	const dd_string* const tags = (const dd_string*)state.menu_tags.p;
+	if (state.menu_tag >= state.menu_tags.count)
+	{
+		return;
+	}
+	switch (command)
+	{
+	case DF_TAG_SHOW_CLIPS:
+		if (s != NULL)
+		{
+			open_tag_search(s, tags[state.menu_tag]);
+		}
+		break;
+	case DF_TAG_COPY_ONE: df_tags_copy((dd_view_string){tags + state.menu_tag, 1}); break;
+	case DF_TAG_COPY_SELECTED: df_tags_copy((dd_view_string){tags + state.menu_picked_first, state.menu_picked}); break;
+	default: df_tags_copy((dd_view_string){tags, state.menu_tags.count}); break;
+	}
+}
+
 static dd_status reply_link_choices(ui_reply* reply, const df_array* texts, df_icon icon, uint32_t command,
                                     uint32_t generation)
 {
@@ -8288,6 +8387,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		df_array_free(&state.sel_props);
 		df_array_free(&state.tags);
+		df_array_free(&state.menu_tags);
 		df_tag_chips_free(&state.tag_chips);
 		state.tag_item = 0;
 		ui_show(view, ID_SELECTION_TAGS, false);
@@ -8335,26 +8435,17 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			}
 			return UI_ANSWERED;
 		}
-		if (e->id == DF_MENU_TAG_LINKS && e->in.value == DF_DYN_MENU_TAG_LINKS && e->item == state.tag_generation)
+		if (e->id == DF_MENU_TAG && e->in.value == DF_DYN_MENU_TAG)
 		{
-			const dd_status result = reply_link_choices(reply, &state.tags, DF_ICON_TAG, DF_TAG_OPEN_SEARCH,
-			                                            state.tag_generation);
-			if (result != DD_OK)
-			{
-				df_log(df_cs("tag links menu"), dd_status_name(result));
-			}
+			reply_tag_choices(reply);
 			return UI_ANSWERED;
 		}
 		return df_frame_common_event(view, e, reply);
 
 	case UI_EV_COMMAND:
-		if (e->id == DF_TAG_OPEN_SEARCH)
+		if (e->id >= DF_TAG_SHOW_CLIPS && e->id <= DF_TAG_COPY_ALL)
 		{
-			const uint32_t index = (uint32_t)e->item;
-			if (s != NULL && (e->item >> 32) == state.tag_generation && index > 0 && index <= state.tags.count)
-			{
-				open_tag_search(s, *(const dd_string*)df_array_at(&state.tags, index - 1));
-			}
+			choose_from_tag_menu(s, e->id);
 			return UI_DONE;
 		}
 		if (e->id == DF_DESC_OPEN_LINK)
@@ -8562,7 +8653,24 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		if (e->id == ID_SELECTION_TAG_TEXT)
 		{
-			df_tag_chips_pointer(&state.tag_chips, view, e->id, &e->in.input);
+			const size_t clicked = df_tag_chips_pointer(&state.tag_chips, view, e->id, &e->in.input);
+			if (clicked < state.tags.count && s != NULL)
+			{
+				const dd_string tag = *(const dd_string*)df_array_at(&state.tags, clicked);
+				(void)ui_focus(view, ID_MEDIA_VIEWER); /* as a button does: the keys are for what plays */
+				open_tag_search(s, tag);
+			}
+		}
+		else if (e->id == ID_SORT_WHERE)
+		{
+			const dd_string folder = df_place_line_pointer(&state.place_line, &state.block.sort_where, view, e->id,
+			                                               &e->in.input);
+			if (folder.len != 0 && s != NULL)
+			{
+				df_frame_focus_view(); /* from the filter box too, which keeps its text while it has the keyboard */
+				(void)ui_focus(view, ID_ITEMS_TILES);
+				open_place(s, folder);
+			}
 		}
 		else if (e->id == ID_VIDEO_TIMELINE)
 		{
@@ -8686,6 +8794,22 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			                                                        : df_tt(DF_T_COMMAND_TOGGLE_DETAILS));
 			return UI_ANSWERED;
 		}
+		if (e->id == ID_SORT_WHERE)
+		{
+			const dd_string tip = df_place_line_tip(&state.place_line);
+			const size_t hot = state.place_line.hot;
+			if (tip.len == 0)
+			{
+				return UI_DEFAULT;
+			}
+			(void)ui_reply_text(reply, tip);
+			if (hot != 0)
+			{
+				(void)ui_reply_detail(reply, df_tt(hot == state.place_line.folder.len ? DF_T_PLACE_ALL_HINT
+				                                                                      : DF_T_PLACE_OPEN_HINT));
+			}
+			return UI_ANSWERED;
+		}
 		if (e->id == ID_SORT_FLIP)
 		{
 			(void)ui_reply_text(reply, df_tt(DF_T_SORTED_HINT));
@@ -8777,6 +8901,10 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 
 	case UI_EV_CONTEXT:
 	{
+		if (open_tag_menu(e->in.point))
+		{
+			return UI_DONE;
+		}
 		const df_view_menu* menu = df_view_items_ops.context_menu(s, e->in.point);
 		if (menu != NULL)
 		{
@@ -8989,14 +9117,13 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			}
 			return UI_DONE;
 		}
-		if (e->id == ID_SORT_WHERE_LINK || e->id == ID_SORT_NEW_FOLDER || e->id == ID_SORT_RECURSIVE ||
+		if (e->id == ID_SORT_NEW_FOLDER || e->id == ID_SORT_RECURSIVE ||
 		    e->id == ID_SORT_DETAILS || e->id == ID_LOOKS_DETAILS)
 		{
 			const ui_section* sec = s != NULL && state.sections.count == 1 ? df_array_at(&state.sections, 0) : NULL;
 			if (sec != NULL)
 			{
-				const gallery_action wanted = e->id == ID_SORT_WHERE_LINK   ? GALLERY_REFINE
-				                              : e->id == ID_SORT_NEW_FOLDER ? GALLERY_NEW_FOLDER
+				const gallery_action wanted = e->id == ID_SORT_NEW_FOLDER   ? GALLERY_NEW_FOLDER
 				                              : e->id == ID_SORT_RECURSIVE  ? GALLERY_RECURSIVE
 				                                                            : GALLERY_DETAILS;
 				(void)gallery_press(s, sec->actions[wanted].key);
@@ -9029,20 +9156,6 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			if (s != NULL)
 			{
 				press_face_button(s, e->id, e->item);
-			}
-			return UI_DONE;
-		}
-		if (e->id == ID_SELECTION_TAG_LINKS)
-		{
-			if (state.tags.count > 0)
-			{
-				const ld_rectf r = state.block.selection_tag_links.control.bounds;
-				const dd_status result = ui_menu_show(view, DF_MENU_TAG_LINKS, e->id, state.tag_generation,
-				                                      (ld_pointf){r.x, r.y + r.height});
-				if (result != DD_OK)
-				{
-					df_log(df_cs("tag links menu"), dd_status_name(result));
-				}
 			}
 			return UI_DONE;
 		}
@@ -9180,6 +9293,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			df_tag_chips_paint(&state.tag_chips, &e->in.paint);
 			return UI_DONE;
 		}
+		if (e->id == ID_SORT_WHERE)
+		{
+			df_place_line_paint(&state.place_line, &e->in.paint);
+			return UI_DONE;
+		}
 		if (e->id == ID_VIDEO_LOOK_MARK)
 		{
 			df_media_timeline_paint_look(s, &e->in.paint);
@@ -9243,6 +9361,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == ID_SELECTION_TAG_TEXT)
 		{
 			df_tag_chips_snapshot(&state.tag_chips, reply);
+			return UI_ANSWERED;
+		}
+		if (e->id == ID_SORT_WHERE)
+		{
+			df_place_line_snapshot(&state.place_line, reply);
 			return UI_ANSWERED;
 		}
 		return df_frame_common_event(view, e, reply);

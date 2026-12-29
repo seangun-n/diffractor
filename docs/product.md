@@ -182,10 +182,13 @@ leaves it after temporary interactions. Leaving it restores Items without rebuil
 Entering with nothing selected temporarily selects the next item; leaving clears that selection if the
 item is still selected alone. Two comparable pictures stay in comparison; a larger selection is shown as a collage.
 
-A heading above the listing stays as it scrolls. It names the folder or search shown, small and muted, over a button in
+A heading above the listing stays as it scrolls. It names where the items are over a button in
 the accent color that says how the items are sorted; pressing it turns the sort around. An order with one direction only
 is plain text. Where all the items are in one group shown as thumbnails, it is that group's heading as well, with its
-buttons at the right, and the group has none of its own.
+buttons at the right, and the group has none of its own. Each folder of the path it names is a link in the size of the
+file's name below the picture. The last one lists all there is in the folder shown, without the search and the filter;
+one before it opens that folder. What is no folder, a search's words or the group's name, is muted and no link. A path
+too long for the line loses its middle, and resting the pointer on it shows all of it.
 
 Each gallery group has a padded title and a trailing button that switches between thumbnails and detail rows.
 Details shows the file-type icon in the thumbnail slot whenever there is no thumbnail ready to draw.
@@ -486,7 +489,7 @@ holding its favorites in ten numbered places has them read in order, the unused 
 whose search is exactly `created: dec.25`, the files created on Christmas Day, takes the Christmas search above, and one
 the user changed is left as it is.
 
-**Sort tags**, the line above the tags, says how they are sorted and opens the four ways to: **Name, A to Z**,
+**Sort tags:**, the line above the tags, says how they are sorted and opens the four ways to: **Name, A to Z**,
 **Name, Z to A**, **Most files first** and **Fewest files first**, the one in use marked. Nothing moves until one is
 chosen. Tags in as many files go by name. The choice is kept, and holds for favorite tags too. Only tags move, and after files are tagged they are put in
 order again once the pointer is off the rows.

@@ -6042,11 +6042,9 @@ static void should_keep_the_panel_below_a_clip_short(dd_test* t)
 		                 abs(more.y - details.y) < 12);
 		DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_HEADING, df_cs("clip")).id);
 		DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_COMMAND_SLIDESHOW)).id);
-		DD_EXPECT_EQ_U64(t, 0, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_TAGS_TITLE)).id);
 
 		press_node(st, details, 2.0);
 		DD_EXPECT(t, df_setting()->item_details);
-		DD_EXPECT(t, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_TAGS_TITLE)).id != 0);
 		press_node(st, playback_node(t, st, UI_ROLE_BUTTON, df_tt(DF_T_DETAILS)), 4.0);
 		DD_EXPECT(t, !df_setting()->item_details);
 		df_view_items_ops.deactivate(s);

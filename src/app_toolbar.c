@@ -1023,20 +1023,15 @@ uint32_t df_toolbar_status_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		break;
 
 	case UI_EV_FOCUS:
-		if (e->id == DF_STATUS_ITEM_FILTER || e->id == DF_STATUS_FACE_FILTER)
+		/* A box hears nothing as it loses the keyboard: another control here gets it, or this bar as a whole loses it. */
+		status_state.focused_filter = 0;
+		if (e->in.value != 0 && (e->id == DF_STATUS_ITEM_FILTER || e->id == DF_STATUS_FACE_FILTER))
 		{
-			if (e->in.value != 0)
-			{
-				status_state.focused_filter = e->id == DF_STATUS_FACE_FILTER ? 2u : 1u;
-				const char* src = e->id == DF_STATUS_FACE_FILTER ? status_state.face_filter_text
-				                                                 : status_state.item_filter_text;
-				df_text_copy(dd_slice_of((uint8_t*)status_state.filter_original, sizeof status_state.filter_original),
-				             dd_string_cstr(src));
-			}
-			else
-			{
-				status_state.focused_filter = 0;
-			}
+			status_state.focused_filter = e->id == DF_STATUS_FACE_FILTER ? 2u : 1u;
+			const char* src = e->id == DF_STATUS_FACE_FILTER ? status_state.face_filter_text
+			                                                 : status_state.item_filter_text;
+			df_text_copy(dd_slice_of((uint8_t*)status_state.filter_original, sizeof status_state.filter_original),
+			             dd_string_cstr(src));
 			return UI_DONE;
 		}
 		break;

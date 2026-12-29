@@ -64,6 +64,7 @@
 #include "ui_controllers.h"
 #include "ui_controls.h"
 #include "ui_dialog.h"
+#include "ui_place_line.h"
 #include "ui_tag_chips.h"
 #include "view_batch.h"
 #include "view_duplicates.h"
@@ -6760,13 +6761,23 @@ static void expect_chip_text(dd_test* t, const df_tag_chips* chips, const char* 
 	df_array_free(&text);
 }
 
-// The tags beneath an item ran together as one line of text. Each has a box of its own now, and is what a press, a
-// drag, Shift and a double click select; what is copied reads back in the tag window, several words in quotes.
-static void should_select_and_copy_whole_tags(dd_test* t)
+/* Sends one step of the pointer to the tags, and returns the tag it clicked. */
+static size_t chip_pointer(df_tag_chips* chips, uint16_t kind, float x, float y, uint32_t clicks, uint32_t mods)
+{
+	ui_view view = {0};
+	ui_input in = {.kind = kind, .button = UI_POINTER_LEFT, .at = {x, y}};
+	in.clicks = (uint16_t)clicks;
+	in.mods = (uint16_t)mods;
+	return df_tag_chips_pointer(chips, &view, 0, &in);
+}
+
+// The tags beneath an item ran together as one line of text. Each has a box of its own now, and a click on one is for
+// listing what holds it, so that only a drag and Shift select; what is copied reads back in the tag window, several
+// words in quotes.
+static void should_click_a_tag_and_drag_to_select_several(dd_test* t)
 {
 	df_tag_chips chips = {0};
 	ui_canvas_state canvas = {0};
-	ui_view view = {0};
 	const dd_string tags[4] = {df_intern(df_cs("beach")), df_intern(df_cs("Christmas Tree")), df_intern(df_cs("dog")),
 	                           df_intern(df_cs("sunset"))};
 	DD_EXPECT_OK(t, df_tag_chips_set(&chips, &canvas, (dd_view_string){tags, 4}, 1.0f));
@@ -6774,27 +6785,220 @@ static void should_select_and_copy_whole_tags(dd_test* t)
 	DD_EXPECT(t, canvas.height_extra >= 16.0f);
 
 	/* No font is here to measure with: a box is its padding and eight for each letter, in rows 400 wide. */
-	ui_input in = {.kind = UI_IN_POINTER_DOWN, .button = UI_POINTER_LEFT, .clicks = 1, .at = {70.0f, 8.0f}};
-	df_tag_chips_pointer(&chips, &view, 0, &in);
-	expect_chip_text(t, &chips, "\"Christmas Tree\"", "a press takes the tag it is on");
-	in.kind = UI_IN_POINTER_MOVE;
-	in.at.x = 390.0f;
-	df_tag_chips_pointer(&chips, &view, 0, &in);
-	expect_chip_text(t, &chips, "\"Christmas Tree\" dog sunset", "a drag the ones it passes");
-	in.kind = UI_IN_POINTER_UP;
-	df_tag_chips_pointer(&chips, &view, 0, &in);
-	in = (ui_input){.kind = UI_IN_POINTER_DOWN, .button = UI_POINTER_LEFT, .clicks = 1, .at = {5.0f, 8.0f}};
-	in.mods = UI_MOD_SHIFT;
-	df_tag_chips_pointer(&chips, &view, 0, &in);
+	DD_EXPECT_EQ_U64(t, DF_NO_TAG, chip_pointer(&chips, UI_IN_POINTER_DOWN, 70.0f, 8.0f, 1, 0));
+	DD_EXPECT_EQ_U64(t, DF_NO_TAG, chip_pointer(&chips, UI_IN_POINTER_MOVE, 72.0f, 9.0f, 0, 0));
+	DD_EXPECT_EQ_U64(t, 1, chip_pointer(&chips, UI_IN_POINTER_UP, 72.0f, 9.0f, 0, 0));
+	expect_chip_text(t, &chips, "", "a click selects nothing, though the hand shook");
+	DD_EXPECT_EQ_U64(t, DF_NO_TAG, chip_pointer(&chips, UI_IN_POINTER_DOWN, 72.0f, 9.0f, 2, 0));
+	DD_EXPECT_EQ_U64(t, DF_NO_TAG, chip_pointer(&chips, UI_IN_POINTER_UP, 72.0f, 9.0f, 0, 0));
+
+	(void)chip_pointer(&chips, UI_IN_POINTER_DOWN, 70.0f, 8.0f, 1, 0);
+	(void)chip_pointer(&chips, UI_IN_POINTER_MOVE, 90.0f, 8.0f, 0, 0);
+	expect_chip_text(t, &chips, "\"Christmas Tree\"", "a drag takes the tag it began on");
+	(void)chip_pointer(&chips, UI_IN_POINTER_MOVE, 390.0f, 8.0f, 0, 0);
+	expect_chip_text(t, &chips, "\"Christmas Tree\" dog sunset", "and the ones it passes");
+	(void)chip_pointer(&chips, UI_IN_POINTER_MOVE, 70.0f, 8.0f, 0, 0);
+	DD_EXPECT_EQ_U64(t, DF_NO_TAG,
+	                 chip_pointer(&chips, UI_IN_POINTER_UP, 70.0f, 8.0f, 0, 0)); /* back again: no click */
+	expect_chip_text(t, &chips, "\"Christmas Tree\"", "it stays selected");
+	size_t picked = 0;
+	DD_EXPECT(t, df_tag_chips_selected(&chips, &picked) == 1 && picked == 1 && df_tag_chips_is_selected(&chips, 1));
+
+	(void)chip_pointer(&chips, UI_IN_POINTER_DOWN, 5.0f, 8.0f, 1, UI_MOD_SHIFT);
+	DD_EXPECT_EQ_U64(t, DF_NO_TAG, chip_pointer(&chips, UI_IN_POINTER_UP, 5.0f, 8.0f, 0, UI_MOD_SHIFT));
 	expect_chip_text(t, &chips, "beach \"Christmas Tree\"", "Shift the ones back to the first press");
-	in.mods = 0;
-	in.at.y = 300.0f;
-	df_tag_chips_pointer(&chips, &view, 0, &in);
+	(void)chip_pointer(&chips, UI_IN_POINTER_DOWN, 5.0f, 300.0f, 1, 0);
+	DD_EXPECT_EQ_U64(t, DF_NO_TAG, chip_pointer(&chips, UI_IN_POINTER_UP, 5.0f, 300.0f, 0, 0));
 	expect_chip_text(t, &chips, "", "a press beside them none");
-	in.clicks = 2;
-	df_tag_chips_pointer(&chips, &view, 0, &in);
-	expect_chip_text(t, &chips, "beach \"Christmas Tree\" dog sunset", "and a double click all");
 	df_tag_chips_free(&chips);
+}
+
+/* What the search found, which a filter is applied to, is what the fixture lists. */
+static void find_what_is_listed(tile_paint_fixture* p)
+{
+	df_view_state* s = &p->fx->state;
+	for (size_t i = 0; i < s->listing.items.count; ++i)
+	{
+		(void)df_item_set_add(&s->search_items, (const df_item*)df_array_at(&s->listing.items, i));
+	}
+}
+
+/* Presses button on from, moves to to where that is another, and lets go. */
+static void drag_between(ui_window* w, const ui_snapshot_node* from, const ui_snapshot_node* to, uint16_t button)
+{
+	ui_input in = {.kind = UI_IN_POINTER_DOWN, .surface = from->surface, .button = button, .clicks = 1};
+	in.at = (ld_pointf){(float)from->x + (float)from->width * 0.5f, (float)from->y + (float)from->height * 0.5f};
+	(void)ui_window_input(w, &in);
+	if (to != from)
+	{
+		in.kind = UI_IN_POINTER_MOVE;
+		in.at = (ld_pointf){(float)to->x + (float)to->width * 0.5f, (float)to->y + (float)to->height * 0.5f};
+		(void)ui_window_input(w, &in);
+	}
+	in.kind = UI_IN_POINTER_UP;
+	(void)ui_window_input(w, &in);
+}
+
+/* The place of what is shown under a role and name, with no size where it is not. */
+static ui_snapshot_node node_now(dd_test* t, tile_paint_fixture* p, uint16_t role, dd_string name)
+{
+	ui_snapshot_node found = {0};
+	ui_frame frame = {0};
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		const ui_snapshot_node* node = sidebar_named_node(shown, role, name);
+		if (node != NULL)
+		{
+			found = *node;
+		}
+		dd_block_free(&shown->block, t->alloc);
+	}
+	return found;
+}
+
+static void expect_listed(dd_test* t, const df_view_state* s, const char* want, const char* what)
+{
+	uint8_t buf[256];
+	df_expect_text_eq(t, df_cs(want), df_search_text(&s->search, dd_slice_of(buf, sizeof buf)), what, __FILE__,
+	                  __LINE__);
+}
+
+static void expect_place(dd_test* t, const df_place_line* line, const char* want, const char* what)
+{
+	char text[512];
+	text[0] = '\0';
+	for (size_t i = 0; i < line->count; ++i)
+	{
+		(void)df_text_append(dd_slice_of(text, sizeof text), line->parts[i].text);
+	}
+	df_expect_text_eq(t, df_cs(want), df_cs(text), what, __FILE__, __LINE__);
+}
+
+/* Clicks in the middle of the part that says text, and returns the folder it opens. */
+static dd_string click_place(df_place_line* line, const char* text)
+{
+	ui_canvas_state canvas = {.inside = 1};
+	ui_view view = {0};
+	dd_string folder = {0};
+	for (size_t i = 0; i < line->count; ++i)
+	{
+		const df_place_part* part = &line->parts[i];
+		if (dd_string_eq(part->text, df_cs(text)))
+		{
+			ui_input in = {.kind = UI_IN_POINTER_DOWN, .button = UI_POINTER_LEFT, .clicks = 1};
+			in.at = (ld_pointf){part->x + part->width * 0.5f, 8.0f};
+			(void)df_place_line_pointer(line, &canvas, &view, 0, &in);
+			in.kind = UI_IN_POINTER_UP;
+			folder = df_place_line_pointer(line, &canvas, &view, 0, &in);
+			break;
+		}
+	}
+	return folder;
+}
+
+// Each folder of the path above a listing opens that folder, a path too long for the line loses its middle, and the
+// words of a search after it are no link.
+static void should_make_each_folder_of_the_path_a_link(dd_test* t)
+{
+	df_place_line* line = dd_alloc(t->alloc, sizeof *line);
+	if (!DD_EXPECT(t, line != NULL))
+	{
+		return;
+	}
+	memset(line, 0, sizeof *line);
+	ui_canvas_state canvas = {0};
+	line->width = 1000.0f;
+	const dd_string folder = df_cs("E:\\Media\\Trips\\Summer clips");
+	df_place_line_set(line, &canvas, folder, df_cs(" boats"), 1.0f);
+	expect_place(t, line, "E:\\Media\\Trips\\Summer clips boats", "all of it where there is room");
+	DD_EXPECT_EQ_U64(t, 0, df_place_line_tip(line).len);
+	DD_EXPECT(t, dd_string_eq(click_place(line, "Summer clips"), folder));
+	DD_EXPECT(t, dd_string_eq(click_place(line, "Trips"), df_cs("E:\\Media\\Trips")));
+	DD_EXPECT(t, dd_string_eq(click_place(line, "Media"), df_cs("E:\\Media")));
+	DD_EXPECT(t, dd_string_eq(click_place(line, "E:\\"), df_cs("E:\\")));
+	DD_EXPECT_EQ_U64(t, 0, click_place(line, " boats").len);
+
+	/* A pixel for each part, as each is measured apart. */
+	line->width = df_window_text_width(folder, 1.0f) + 8.0f;
+	df_place_line_set(line, &canvas, folder, df_string_empty(), 1.0f);
+	expect_place(t, line, "E:\\Media\\Trips\\Summer clips", "just enough room");
+	line->width = df_window_text_width(df_cs("E:\\\xE2\x80\xA6\\Summer clips"), 1.0f) + 8.0f;
+	line->hot = 0;
+	df_place_line_set(line, &canvas, folder, df_string_empty(), 1.0f);
+	expect_place(t, line, "E:\\\xE2\x80\xA6\\Summer clips", "the middle goes first");
+	df_expect_text_eq(t, folder, df_place_line_tip(line), "and resting on it says all", __FILE__, __LINE__);
+	DD_EXPECT(t, dd_string_eq(click_place(line, "Summer clips"), folder));
+	const float narrow = df_window_text_width(df_cs("Summer"), 1.0f);
+	line->width = narrow;
+	df_place_line_set(line, &canvas, folder, df_string_empty(), 1.0f);
+	DD_EXPECT(t, line->count != 0 && line->parts[line->count - 1].folder == folder.len);
+	DD_EXPECT(t, line->parts[line->count - 1].x + line->parts[line->count - 1].width <= narrow + 4.0f);
+
+	line->width = 1000.0f;
+	df_place_line_set(line, &canvas, df_cs("\\\\nas\\clips\\2024"), df_string_empty(), 1.0f);
+	DD_EXPECT(t,
+	          dd_string_eq(click_place(line, "\\\\nas\\clips"), df_cs("\\\\nas\\clips"))); /* a server alone is none */
+	df_place_line_set(line, &canvas, df_cs("/home/clips"), df_string_empty(), 1.0f);
+	expect_place(t, line, "/home/clips", "a root of a separator alone");
+	DD_EXPECT(t, dd_string_eq(click_place(line, "home"), df_cs("/home")));
+	df_place_line_set(line, &canvas, df_string_empty(), df_cs("#beach"), 1.0f);
+	expect_place(t, line, "#beach", "a search in no folder");
+	DD_EXPECT(t, line->count == 1 && line->parts[0].folder == 0 && !line->parts[0].link);
+	dd_free(t->alloc, line, sizeof *line);
+}
+
+// The folder's name above the listing opens the folder without the search and the filter, however it is grouped. It did
+// so only where the listing was grouped by folder, and left the filter on.
+static void should_list_all_of_a_folder_from_its_path(dd_test* t)
+{
+	tile_paint_fixture* p = tile_paint_open(t, "place");
+	if (p == NULL)
+	{
+		return;
+	}
+	df_view_state* s = &p->fx->state;
+	uint8_t path[DF_PATH_CAP];
+	const dd_string folder = df_test_temps_next_folder(df_cs("place"), dd_slice_of(path, sizeof path));
+	uint8_t file[DF_PATH_CAP];
+	df_item item;
+	memset(&item, 0, sizeof item);
+	df_index_folder* held = make_tile_paint_folder(df_intern(df_path_combine(folder, df_cs("one.jpg"),
+	                                                                         dd_slice_of(file, sizeof file))),
+	                                               &item);
+	DD_EXPECT(t, held != NULL);
+	const df_group_by was = s->group_order;
+	static const df_group_by orders[] = {DF_GROUP_BY_FILE_TYPE, DF_GROUP_BY_FOLDER};
+	for (size_t i = 0; i < sizeof orders / sizeof orders[0]; ++i)
+	{
+		df_search search;
+		df_search_init(&search);
+		DD_EXPECT_OK(t, df_search_add_selector_text(&search, folder));
+		DD_EXPECT_OK(t, df_search_add_text(&search, df_cs("one")));
+		s->search = search;
+		s->group_order = orders[i];
+		df_item_set_clear(&s->search_items); /* what was opened last found nothing there */
+		DD_EXPECT_OK(t, df_item_set_add(&s->search_items, &item));
+		df_filter_wildcard(&s->filter, df_cs("one"));
+		df_view_state_update_item_groups(s);
+		df_view_items_ops.items_changed(s, false);
+		const ui_snapshot_node link = node_now(t, p, UI_ROLE_LINK, sys_path_file_name(folder));
+		if (DD_EXPECT(t, link.width != 0))
+		{
+			left_click(p->w, &link, 1);
+			DD_EXPECT(t, s->search.selector_count == 1 && !df_search_has_terms(&s->search));
+			DD_EXPECT(t, df_filter_is_empty(&s->filter));
+		}
+		(void)df_async_drain(256);
+	}
+	s->group_order = was;
+	tile_paint_close(t, p);
+	if (held != NULL)
+	{
+		df_index_folder_release(held);
+	}
 }
 
 static bool skip_every_item(void* ctx, dd_string path, df_item_edits* out)
@@ -8809,10 +9013,11 @@ static void should_leave_the_view_to_full_screen_when_a_video_is_opened(dd_test*
 	tag_window_test_end(t, &tt);
 }
 
-// Every tag of the selected item shows below its other facts, however many, each in its box: a double-click selects
-// them all, and what is selected stays so as the facts are made again, as they are while
-// a video plays. The icon before it lists the tags, each a way to the items that hold it.
-static void should_show_every_tag_as_text_to_copy(dd_test* t)
+// Every tag of the selected item shows below what plays, however many, each in its box, whether its details are open
+// or not. A drag selects several, and what is selected stays so as the facts are made again, as they are while a video
+// plays. The menu of a tag copies it, those selected or all, and it or a click lists the items that hold the tag, which
+// went missing when the list of links was folded away with the details.
+static void should_list_what_holds_a_tag_that_is_clicked(dd_test* t)
 {
 	tile_paint_fixture* p = tile_paint_open(t, "tagtext");
 	if (p == NULL)
@@ -8825,53 +9030,109 @@ static void should_show_every_tag_as_text_to_copy(dd_test* t)
 	file->metadata.tags = df_intern(df_cs("abs beach bikini gym neon outside pink ponytail r&b \"slow motion\""));
 	df_item* item = df_listing_at_order(&s->listing, 0);
 	(void)df_item_update(item, p->folders[0], file);
-	df_setting()->item_details = true; /* with them the icon that lists the tags as links */
+	const bool had_details = df_setting()->item_details;
+	df_setting()->item_details = false;
 	df_view_state_select_item(s, item->key, false, false, false);
 	df_view_state_update_selection(s);
 	df_view_items_ops.display_changed(s);
+	uint8_t before[256];
+	const dd_string search = df_search_text(&s->search, dd_slice_of(before, sizeof before));
 
-	ui_frame frame = {0};
-	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
-	dd_pack pack = {.alloc = t->alloc};
-	const ui_snapshot* shown = NULL;
-	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	const ui_snapshot_node first = node_now(t, p, UI_ROLE_TEXT, df_cs("abs"));
+	const ui_snapshot_node third = node_now(t, p, UI_ROLE_TEXT, df_cs("bikini"));
+	const ui_snapshot_node last = node_now(t, p, UI_ROLE_TEXT, df_cs("slow motion"));
+	if (DD_EXPECT(t, first.width != 0 && third.width != 0 && last.width != 0))
 	{
-		const ui_snapshot_node* text = sidebar_named_node(shown, UI_ROLE_TEXT, df_cs("slow motion"));
-		const ui_snapshot_node* icon = sidebar_named_node(shown, UI_ROLE_BUTTON, df_tt(DF_T_TAGS_TITLE));
-		if (DD_EXPECT(t, text != NULL) && DD_EXPECT(t, icon != NULL))
-		{
-			left_click(p->w, text, 2);
-			df_view_items_ops.display_changed(s);
-			const ui_snapshot* chosen = NULL;
-			if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &chosen)))
-			{
-				const ui_snapshot_node* first = sidebar_named_node(chosen, UI_ROLE_TEXT, df_cs("abs"));
-				const ui_snapshot_node* last = sidebar_named_node(chosen, UI_ROLE_TEXT, df_cs("slow motion"));
-				DD_EXPECT(t, first != NULL && (first->state & UI_STATE_SELECTED) != 0);
-				DD_EXPECT(t, last != NULL && (last->state & UI_STATE_SELECTED) != 0);
-				dd_block_free(&chosen->block, t->alloc);
-			}
+		drag_between(p->w, &first, &third, UI_POINTER_LEFT);
+		df_view_items_ops.display_changed(s);
+		DD_EXPECT(t, (node_now(t, p, UI_ROLE_TEXT, df_cs("abs")).state & UI_STATE_SELECTED) != 0);
+		DD_EXPECT(t, (node_now(t, p, UI_ROLE_TEXT, df_cs("bikini")).state & UI_STATE_SELECTED) != 0);
+		DD_EXPECT(t, (node_now(t, p, UI_ROLE_TEXT, df_cs("gym")).state & UI_STATE_SELECTED) == 0);
+		uint8_t buf[256];
+		df_expect_text_eq(t, search, df_search_text(&s->search, dd_slice_of(buf, sizeof buf)), "a drag lists nothing",
+		                  __FILE__, __LINE__);
 
-			left_click(p->w, icon, 1);
-			(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
-			const ui_snapshot* menu = NULL;
-			if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &menu)))
+		static const struct
+		{
+			uint32_t text;
+			bool on_last;
+			const char* copied;
+		} copies[] = {{DF_T_TAG_COPY_PICKED, false, "abs beach bikini"},
+		              {DF_T_TAG_COPY_ONE, true, "\"slow motion\""},
+		              {DF_T_TAG_COPY_ALL, false,
+		               "abs beach bikini gym neon outside pink ponytail r&b \"slow motion\""}};
+		df_array copied;
+		df_array_init(&copied, 1);
+		df_tag_chips_copy_to_for_test(&copied);
+		for (size_t i = 0; i < sizeof copies / sizeof copies[0]; ++i)
+		{
+			const ui_snapshot_node* const on = copies[i].on_last ? &last : &first;
+			drag_between(p->w, on, on, UI_POINTER_RIGHT);
+			const ui_snapshot_node row = node_now(t, p, UI_ROLE_MENU_ITEM, df_tt(copies[i].text));
+			DD_EXPECT(t,
+			          !copies[i].on_last || node_now(t, p, UI_ROLE_MENU_ITEM, df_tt(DF_T_TAG_COPY_PICKED)).width == 0);
+			if (DD_EXPECT(t, row.width != 0))
 			{
-				DD_EXPECT(t, sidebar_named_node(menu, UI_ROLE_MENU_ITEM, df_cs("abs")) != NULL);
-				const ui_snapshot_node* last = sidebar_named_node(menu, UI_ROLE_MENU_ITEM, df_cs("slow motion"));
-				if (DD_EXPECT(t, last != NULL))
-				{
-					left_click(p->w, last, 1);
-					(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
-					uint8_t buf[256];
-					df_expect_text_eq(t, df_cs("#\"slow motion\""),
-					                  df_search_text(&s->search, dd_slice_of(buf, sizeof buf)),
-					                  "and one chosen is searched for", __FILE__, __LINE__);
-				}
-				dd_block_free(&menu->block, t->alloc);
+				left_click(p->w, &row, 1);
+				df_expect_text_eq(t, df_cs(copies[i].copied), dd_string_make((const uint8_t*)copied.p, copied.count),
+				                  "copied", __FILE__, __LINE__);
 			}
 		}
-		dd_block_free(&shown->block, t->alloc);
+
+		/* Ctrl+C has what a drag selected, with the keyboard here from its press. */
+		drag_between(p->w, &first, &third, UI_POINTER_LEFT);
+		const ui_input ctrl_c = {.kind = UI_IN_KEY_DOWN, .surface = first.surface, .key = 'C', .mods = UI_MOD_CTRL};
+		df_array_clear(&copied);
+		(void)ui_window_input(p->w, &ctrl_c);
+		df_expect_text_eq(t, df_cs("abs beach bikini"), dd_string_make((const uint8_t*)copied.p, copied.count),
+		                  "Ctrl+C", __FILE__, __LINE__);
+		df_tag_chips_copy_to_for_test(NULL);
+		df_array_free(&copied);
+
+		left_click(p->w, &last, 1);
+		expect_listed(t, s, "#\"slow motion\"", "a click lists what holds the tag");
+	}
+	df_setting()->item_details = had_details;
+	tile_paint_close(t, p);
+}
+
+// A clip a filter left out was not told that its thumbnail had been let go meanwhile, nor that one it waited for had
+// come. It came back blank when the filter was cleared, and stayed so until something else had it read again.
+static void should_read_the_thumbnails_of_what_a_filter_had_hidden(dd_test* t)
+{
+	tile_paint_fixture* p = tile_paint_open(t, "filterback");
+	if (p == NULL)
+	{
+		return;
+	}
+	df_view_state* s = &p->fx->state;
+	find_what_is_listed(p);
+	const uint64_t key = df_listing_at_order(&s->listing, 0)->key;
+	for (size_t pass = 0; pass < 2; ++pass)
+	{
+		for (size_t i = 0; i < df_item_set_count(&s->search_items); ++i)
+		{
+			df_item* it = (df_item*)df_array_at(&s->search_items.items, i);
+			if (it->key == key)
+			{
+				/* As it was when the filter was typed: shown, or still asked for. */
+				it->flags |= pass == 0 ? (uint32_t)DF_ITEM_HAS_THUMBNAIL : 0u;
+				it->thumbnail_state = pass == 0 ? DF_THUMBNAIL_SURFACE_CACHED : DF_THUMBNAIL_DB_QUERY_IN_FLIGHT;
+			}
+		}
+		df_filter_wildcard(&s->filter, df_cs("nothing-is-called-this"));
+		df_view_state_update_item_groups(s);
+		DD_EXPECT_EQ_U64(t, 0, s->listing.items.count);
+		df_item_clear_thumb_cache_for_tests();
+		df_filter_clear(&s->filter);
+		df_view_state_update_item_groups(s);
+		df_item* back = df_listing_find(&s->listing, key);
+		if (DD_EXPECT(t, back != NULL))
+		{
+			DD_EXPECT(t, (back->flags & DF_ITEM_HAS_THUMBNAIL) == 0);
+			df_expect_bool_eq(t, true, df_item_begin_db_thumbnail_query(back) != 0, "asked for again", __FILE__,
+			                  __LINE__);
+		}
 	}
 	tile_paint_close(t, p);
 }
@@ -11870,7 +12131,8 @@ static const dd_test_case view_2_cases[] = {
 	{"Should tag a video while it plays", should_tag_a_video_while_it_plays},
 	{"Should leave the view to full screen when a video is opened",
      should_leave_the_view_to_full_screen_when_a_video_is_opened},
-	{"Should show every tag as text to copy", should_show_every_tag_as_text_to_copy},
+	{"Should read the thumbnails of what a filter had hidden", should_read_the_thumbnails_of_what_a_filter_had_hidden},
+	{"Should list what holds a tag that is clicked", should_list_what_holds_a_tag_that_is_clicked},
 	{"Should find similar looks by the strip's controls", should_find_similar_looks_by_the_strips_controls},
 	{"Should settle a set of duplicate clips", should_settle_a_set_of_duplicate_clips},
 	{"Should keep duplicate sets in their places", should_keep_duplicate_sets_in_their_places},
@@ -11925,7 +12187,9 @@ static const dd_test_case view_2_cases[] = {
      should_finish_only_the_current_run_after_a_refused_list_post},
 	{"Should keep a batch's status after its caller lets go", should_keep_a_batch_s_status_after_its_caller_lets_go},
 	{"Should copy what is selected", should_copy_what_is_selected},
-	{"Should select and copy whole tags", should_select_and_copy_whole_tags},
+	{"Should make each folder of the path a link", should_make_each_folder_of_the_path_a_link},
+	{"Should list all of a folder from its path", should_list_all_of_a_folder_from_its_path},
+	{"Should click a tag and drag to select several", should_click_a_tag_and_drag_to_select_several},
 	{"Should keep a file's faces when a tag is written", should_keep_a_file_s_faces_when_a_tag_is_written},
 	{"Should preserve thumbnail texture slots after upload failure",
      should_preserve_thumbnail_texture_slots_after_upload_failure},
