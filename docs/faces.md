@@ -711,6 +711,7 @@ window ([§6.4](#64-the-face-database)), no face found, or more than one. It cha
 
 Below the one photo or video shown in Items, **Faces** lists every face found in it that is not hidden: its picture, then
 who it is - **Confirmed**, or **Suggested** for an offer, outlined in dashes with a question mark - or **Needs a name**, outlined in amber.
+Those that need a name come first, then those suggested, then those confirmed.
 A tall picture gives up height, down to half the pane, for the first row of them to be in sight. A video's are the faces of its whole
 length ([§3.3](#33-videos)), whatever frame is shown. Pointing at a face, or coming to it with Tab, shows its buttons over the
 picture: **Name face**, which opens the naming popup, **Hide** and **Not a face** along the bottom, and on a suggestion

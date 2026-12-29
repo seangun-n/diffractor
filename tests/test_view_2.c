@@ -9430,6 +9430,117 @@ static void should_list_the_faces_of_the_shown_item(dd_test* t)
 	item_faces_end(t, &f);
 }
 
+/* What each face below the shown item is said to be, from left to right: N needs a name, S suggested, C confirmed. */
+static void item_face_kinds(dd_test* t, tile_paint_fixture* p, char out[8])
+{
+	ui_frame frame = {0};
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	size_t count = 0;
+	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		const ui_snapshot_node_list nodes = ui_snapshot_nodes(shown);
+		for (size_t i = 0; i < nodes.len && count < 7; ++i)
+		{
+			const dd_string name = ui_snapshot_string(shown, nodes.p[i].name);
+			const char kind = nodes.p[i].role != UI_ROLE_TEXT || nodes.p[i].height <= 0 ? '\0'
+			                  : dd_string_eq(name, df_tt(DF_T_FACES_NEEDS_NAME))        ? 'N'
+			                  : dd_string_eq(name, df_tt(DF_T_FACES_SUGGESTED))         ? 'S'
+			                  : dd_string_eq(name, df_tt(DF_T_FACES_CONFIRMED))         ? 'C'
+			                                                                            : '\0';
+			if (kind != '\0')
+			{
+				out[count++] = kind;
+			}
+		}
+		dd_block_free(&shown->block, t->alloc);
+	}
+	out[count] = '\0';
+}
+
+// The faces to do something about come first: those with no name, those suggested, then those settled. The next face
+// slides under the pointer as one is settled, and the second click of a double click must not settle that one too.
+static void should_list_the_shown_items_faces_by_what_they_need(dd_test* t)
+{
+	item_faces_test f;
+	if (!item_faces_begin(t, &f))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	df_view_state* s = &p->fx->state;
+	df_face_search* fs = p->fx->index.faces;
+	df_face_book* book = &fs->book;
+
+	/* Dot and Cal are confirmed too, Cal on the first of the shown photo's four faces. */
+	const dd_string shown = df_intern(df_cs("c:\\itemfaces0.jpg"));
+	const dd_string dots = df_intern(df_cs("c:\\itemfaces2.jpg"));
+	df_faces_record record;
+	df_faces_record_init(&record);
+	record.model = df_faces_model_id();
+	record.extent = (ld_size){64, 64};
+	record.status = DF_FACES_RECORD_READ;
+	DD_EXPECT(t, add_test_face(&record.faces, 0.1, 5, 0.0f));
+	(void)df_face_store_add(f.store, dots, &record);
+	df_array_clear(&record.faces);
+	DD_EXPECT(t, add_test_face(&record.faces, 0.0, 4, 0.0f));
+	DD_EXPECT(t, add_test_face(&record.faces, 0.2, 0, 0.3f));
+	DD_EXPECT(t, add_test_face(&record.faces, 0.4, 1, 0.0f));
+	DD_EXPECT(t, add_test_face(&record.faces, 0.6, 5, 0.3f));
+	(void)df_face_store_add(f.store, shown, &record);
+	df_face_store_publish(f.store);
+	for (size_t i = 0; i < 2; ++i)
+	{
+		df_array one;
+		df_array_init(&one, sizeof(df_faces_found_face));
+		DD_EXPECT(t, add_test_face(&one, i == 0 ? 0.0 : 0.1, i == 0 ? 4 : 5, 0.0f));
+		const df_faces_found_face* made = (const df_faces_found_face*)df_array_at(&one, 0);
+		df_face_ref ref = {0};
+		ref.path = i == 0 ? shown : dots;
+		ref.has_signature = true;
+		ref.signature.model = df_faces_model_id();
+		ref.box = made->box;
+		ref.signature.hash = made->hash;
+		df_placement_batch batch = {0};
+		batch.name = i == 0 ? df_cs("Cal") : df_cs("Dot");
+		batch.person = df_face_book_create(book, batch.name);
+		df_array_init(&batch.faces, sizeof(df_face_ref));
+		(void)df_array_append(&batch.faces, dd_view_of(&ref, sizeof ref));
+		df_placed_faces placed;
+		df_placed_faces_init(&placed);
+		DD_EXPECT(t, df_face_book_place(book, (df_placement_batch_view){&batch, 1}, DF_FACE_ACTION_ASSIGN,
+		                                df_face_book_generation(book), &placed));
+		df_placed_faces_free(&placed);
+		df_array_free(&batch.faces);
+		df_array_free(&one);
+	}
+	df_faces_record_free(&record);
+	df_overview_release(f.overview);
+	f.overview = df_faces_make_overview(f.store, no_face_regions, NULL, book, never_cancelled, NULL,
+	                                    df_faces_defaults(), NULL, NULL);
+	df_faces_set_active_overview(f.overview);
+
+	show_tile_item(p, 0);
+	df_face_search_configure(fs, true, true, true);
+	df_view_items_faces_changed(s);
+	char kinds[8];
+	item_face_kinds(t, p, kinds);
+	df_expect_text_eq(t, df_cs("NSSC"), dd_string_cstr(kinds), "no name, suggested, confirmed", __FILE__, __LINE__);
+	DD_EXPECT(t, press_face_button(t, p, df_tt(DF_T_BUTTON_CONFIRM)));
+	item_face_kinds(t, p, kinds);
+	df_expect_text_eq(t, df_cs("NSCC"), dd_string_cstr(kinds), "one confirmed joins those", __FILE__, __LINE__);
+	DD_EXPECT(t, press_face_button(t, p, df_tt(DF_T_BUTTON_CONFIRM)));
+	item_face_kinds(t, p, kinds);
+	df_expect_text_eq(t, df_cs("NSCC"), dd_string_cstr(kinds), "a second click at once is not for the next", __FILE__,
+	                  __LINE__);
+	sys_sleep_ms(450);
+	DD_EXPECT(t, press_face_button(t, p, df_tt(DF_T_BUTTON_CONFIRM)));
+	item_face_kinds(t, p, kinds);
+	df_expect_text_eq(t, df_cs("NCCC"), dd_string_cstr(kinds), "a click of its own is", __FILE__, __LINE__);
+	item_faces_end(t, &f);
+}
+
 static bool shows_named(dd_test* t, tile_paint_fixture* p, uint32_t role, dd_string name)
 {
 	dd_pack pack = {.alloc = t->alloc};
@@ -11524,6 +11635,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should find similar looks by the strip's controls", should_find_similar_looks_by_the_strips_controls},
 	{"Should settle a set of duplicate clips", should_settle_a_set_of_duplicate_clips},
 	{"Should list the faces of the shown item", should_list_the_faces_of_the_shown_item},
+	{"Should list the shown items faces by what they need", should_list_the_shown_items_faces_by_what_they_need},
 	{"Should select faces with Shift and show buttons under the pointer",
      should_select_faces_with_shift_and_show_buttons_under_the_pointer},
 	{"Should mark a suggested face apart from a confirmed one",

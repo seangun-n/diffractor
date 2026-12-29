@@ -645,6 +645,11 @@ typedef struct df_items_view_state
 	bool faces_ticked; /* the section's buttons act on the ticked faces, not on all of them */
 	char faces_said[DF_LINE_CAP]; /* what Ctrl+Z took back, in the heading until faces change again */
 	bool faces_say_new;           /* not yet shown once: the change it tells of is not the next one */
+	uint64_t
+		face_pressed_at; /* df_now_ms: when a button of a face was last pressed, and which button of which face, where */
+	uint64_t face_pressed_place;
+	uint32_t face_pressed;
+	uint32_t face_pressed_button;
 	bool faces_spent;     /* the selection was used by one of the section's buttons: the change that makes ends it */
 	bool faces_by_key;    /* the keyboard was brought to a face by a key, not by a press */
 	df_face_spot faces_anchor; /* the face last selected on its own, where Shift's range starts */
@@ -6821,20 +6826,24 @@ static void pick_face(uint64_t index, bool shift)
 	sync_faces_buttons();
 }
 
-/* Purpose: puts the faces that need a name before the others, each kind in the order it had. Answers how many need one. */
-static uint32_t needs_name_first(df_array* faces)
+/* Purpose: puts the faces that need a name first, then those suggested, then those confirmed, each kind in the order it
+   had. Answers how many need a name. */
+static uint32_t order_item_faces(df_array* faces)
 {
 	uint32_t unnamed = 0;
+	uint32_t offered = 0;
 	df_face_on_picture* at = (df_face_on_picture*)faces->p;
 	for (size_t i = 0; i < faces->count; ++i)
 	{
-		if (at[i].name.len != 0)
-		{
-			continue;
-		}
 		const df_face_on_picture face = at[i];
-		memmove(at + unnamed + 1, at + unnamed, (i - unnamed) * sizeof *at);
-		at[unnamed++] = face;
+		const bool needs_name = face.name.len == 0;
+		if (needs_name || face.offered)
+		{
+			const size_t to = needs_name ? unnamed : unnamed + offered;
+			memmove(at + to + 1, at + to, (i - to) * sizeof *at);
+			at[to] = face;
+			++*(needs_name ? &unnamed : &offered);
+		}
 	}
 	return unnamed;
 }
@@ -6955,7 +6964,7 @@ static void sync_item_faces(df_view_state* s)
 				df_log(df_cs("item faces"), dd_status_name(listed));
 			}
 		}
-		const uint32_t unnamed = needs_name_first(&faces);
+		const uint32_t unnamed = order_item_faces(&faces);
 		const uint32_t count = (uint32_t)df_min_size(faces.count, DF_MAX_ITEM_FACES);
 		df_face_spot spots[DF_MAX_ITEM_FACES];
 		bool cut[DF_MAX_ITEM_FACES];
@@ -7010,6 +7019,11 @@ static void sync_item_faces(df_view_state* s)
 	df_face_store_release(store);
 }
 
+enum
+{
+	FACE_PRESS_MS = 400
+};
+
 /* Purpose: does what a face's button says, unless what it was drawn for has been replaced since. */
 static void press_face_button(df_view_state* s, uint32_t id, uint64_t index)
 {
@@ -7020,6 +7034,18 @@ static void press_face_button(df_view_state* s, uint32_t id, uint64_t index)
 		return;
 	}
 	df_item_face_cell* cell = &state.block.face_cells[index];
+	/* A face just settled goes to the end, and the next takes its place: a second click of one press is not for that. */
+	const uint64_t now = df_now_ms();
+	const bool again = now - state.face_pressed_at < FACE_PRESS_MS && index == state.face_pressed_place &&
+	                   id == state.face_pressed_button && cell->face != state.face_pressed;
+	state.face_pressed_at = now;
+	state.face_pressed_place = index;
+	state.face_pressed_button = id;
+	if (again)
+	{
+		return;
+	}
+	state.face_pressed = cell->face;
 	state.faces_spent = false; /* it is this face's alone: the others selected stay so */
 	if (id != ID_FACE_NAME)
 	{
