@@ -8256,6 +8256,35 @@ static void dlg_window_close(dd_test* t, dlg_test_window* dw)
 	test_ui_host_destroy(t, &dw->hc);
 }
 
+// docs/design.md#crash-loop-protection: the option a crash turned off is turned back on from the message that says so,
+// and only by its button.
+static void should_turn_video_decoding_back_on_from_its_message(dd_test* t)
+{
+	const bool saved = df_setting()->use_d3d11va;
+	for (uint32_t turn = 0; turn < 2; ++turn)
+	{
+		dlg_test_window dw;
+		if (!dlg_window_open(t, &dw))
+		{
+			return;
+		}
+		df_setting()->use_d3d11va = false;
+		df_offer_video_decode_again();
+		ui_view* v = df_dialog_current();
+		if (DD_EXPECT(t, v != NULL))
+		{
+			(void)ui_window_act(dw.w, &(ui_action){.kind = UI_DO_PRESS,
+			                                       .via = UI_VIA_TEST,
+			                                       .view = v->index,
+			                                       .id = turn == 0 ? 9 : 10});
+		}
+		df_expect_bool_eq(t, turn == 0, df_setting()->use_d3d11va,
+		                  turn == 0 ? "Turn it back on does" : "Leave it off leaves it", __FILE__, __LINE__);
+		dlg_window_close(t, &dw);
+	}
+	df_setting()->use_d3d11va = saved;
+}
+
 static void dlg_key(ui_window* w, uint16_t key)
 {
 	const ui_input down = {.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .key = key};
@@ -11479,6 +11508,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should fit a dialog to content that arrives after it shows",
      should_fit_a_dialog_to_content_that_arrives_after_it_shows},
 	{"Should take a dialog off the open dialogs as it goes", should_take_a_dialog_off_the_open_dialogs_as_it_goes},
+	{"Should turn video decoding back on from its message", should_turn_video_decoding_back_on_from_its_message},
 	{"Should list a batch's results once they wait on Close", should_list_a_batch_s_results_once_they_wait_on_close},
 	{"Should open the selection with the first application listed",
      should_open_the_selection_with_the_first_application_listed},

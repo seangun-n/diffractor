@@ -3154,6 +3154,12 @@ void df_view_state_open_av_session(const df_view_state* self, struct df_display_
 		ctx->display = d;
 		ctx->player = self->player;
 		ctx->generation = generation;
+		if (!df_av_can_use_hw())
+		{
+			df_log(df_cs("df_display_open"),
+			       !df_setting()->use_d3d11va ? df_cs("hardware video decode is off in Options - decoding in software")
+			                                  : df_cs("the graphics card is not in use - decoding in software"));
+		}
 		df_av_player_open(self->player, item, auto_play && !(has_start_at && self->has_opened_face), video_track,
 		                  audio_track, df_av_can_use_hw(), resume, open_av_session_cb, ctx, file, rendered_stream,
 		                  &subtitles, has_start_at, start_at);

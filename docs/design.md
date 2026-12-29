@@ -604,7 +604,8 @@ user can act must not hold it in a loop. Reporting is [crash.md](crash.md)'s, an
   start is also what a kill or a power loss during launch looks like.
 - **Hardware video decoding.** A run that crashed while decoding video on the GPU leaves libdesktop's
   `SYS_GUARD_HW_VIDEO_DECODE` guard set; the next start turns `use_d3d11va` off and keeps GPU rendering
-  (`apply_gpu_crash_guard`).
+  (`apply_gpu_crash_guard`). Once its window is up it says so, with a button that turns it back on
+  (`df_offer_video_decode_again`): the option stays off otherwise, and playback without it can be choppy.
 
 ## Where this lives
 

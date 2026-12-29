@@ -2976,30 +2976,44 @@ typedef struct df_hw_decode_choice
 	AVBufferRef* device;
 } df_hw_decode_choice;
 
+/* Why a video plays without the graphics card: choppy playback is most often this, and nothing on screen says so. */
+static void log_software_decode(const AVCodecParameters* par, const char* why)
+{
+	char msg[192];
+	snprintf(msg, sizeof msg, "%s %" PRId32 " x %" PRId32 " - decoding in software: %s",
+	         par != NULL ? avcodec_get_name(par->codec_id) : "video", par != NULL ? par->width : 0,
+	         par != NULL ? par->height : 0, why);
+	df_log(df_cs("choose_hw_decode"), df_cs(msg));
+}
+
 static df_hw_decode_choice choose_hw_decode(const AVCodecParameters* par, const AVCodec* software_codec)
 {
 	df_hw_decode_choice empty = {NULL, NULL};
 	const df_av_hw_decode_target target = df_av_platform_hw_decode_target();
 	if (par == NULL || !df_av_hw_decode_target_is_available(target))
 	{
+		log_software_decode(par, "there is no hardware decoding here");
 		return empty;
 	}
 
 	const enum AVPixelFormat format = (enum AVPixelFormat)par->format;
 	if (!df_av_hw_decode_eligible(par->codec_id, format))
 	{
+		log_software_decode(par, "its format is not one the graphics card is asked for");
 		return empty;
 	}
 
 	const AVCodec* codec = par->codec_id == AV_CODEC_ID_AV1 ? avcodec_find_decoder_by_name("av1") : software_codec;
 	if (codec == NULL || find_hw_config(codec, target) == NULL)
 	{
+		log_software_decode(par, "its decoder has no hardware path");
 		return empty;
 	}
 
 	AVBufferRef* device = acquire_hw_decode_device(target.device_type);
 	if (device == NULL)
 	{
+		log_software_decode(par, "the hardware decode device could not be made");
 		return empty;
 	}
 

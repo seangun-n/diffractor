@@ -55,6 +55,10 @@ void df_desktop_background_invoke(struct df_view_state* s);
 /* Scans for removable drives and offers to eject them. UI thread only. */
 void df_eject_invoke(struct df_view_state* s);
 
+/* Says that hardware video decoding was turned off after a run that ended while it was in use, and offers to turn it
+   back on. UI thread only. */
+void df_offer_video_decode_again(void);
+
 /* Shows the Open With dialog for the current selection: a box that filters a list of the tools and the applications
    that open it, the recent ones first. Running one is remembered among the recent applications. UI thread only. */
 void df_open_with_invoke(struct df_view_state* s);

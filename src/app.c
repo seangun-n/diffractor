@@ -16,6 +16,7 @@
 #include "app_command_status.h"
 #include "app_commands.h"
 #include "app_crash_report.h"
+#include "app_dialogs.h"
 #include "app_mcp.h"
 #include "app_perf.h"
 #include "app_record.h"
@@ -157,6 +158,7 @@ typedef struct df_app_state
 	bool console_mode;
 	bool safe_start;
 	bool startup_settled;
+	bool video_decode_turned_off;
 	bool is_active;
 	bool show_bars;
 	bool task_running;
@@ -484,6 +486,7 @@ static void apply_gpu_crash_guard(void)
 	if (df_setting()->use_d3d11va)
 	{
 		df_setting()->use_d3d11va = false;
+		state.video_decode_turned_off = true;
 		df_log(
 			df_cs("apply_gpu_crash_guard"),
 			df_cs(
@@ -518,6 +521,11 @@ static void mark_startup_settled(void)
 	{
 		(void)df_dialog_message(DF_ICON_ERROR, df_tt(DF_T_SAFE_START_TITLE), df_tt(DF_T_SAFE_START_MESSAGE), NULL,
 		                        NULL);
+	}
+	else if (state.video_decode_turned_off)
+	{
+		state.video_decode_turned_off = false;
+		df_offer_video_decode_again();
 	}
 }
 

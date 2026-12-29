@@ -1636,6 +1636,10 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Show duplicate files of every kind as a list"),
 	DD_STR("Opens this clip, with the others of its set in the list."),
 	DD_STR("The video itself is saved differently"),
+	DD_STR("Playing video with the graphics card was turned off"),
+	DD_STR("Last time, Diffractor closed unexpectedly while a video was playing, so it no longer uses the graphics card to play video. Playback can look choppy that way.\n\nYou can turn it back on here, or later in Options, Advanced: \"Use hardware acceleration to decode video\"."),
+	DD_STR("Turn it back on"),
+	DD_STR("Leave it off"),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3263,6 +3267,10 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("duplicate_other_files"),
 	DD_STR("duplicate_open_hint"),
 	DD_STR("duplicate_saved_otherwise"),
+	DD_STR("video_decode_off_title"),
+	DD_STR("video_decode_off_message"),
+	DD_STR("video_decode_turn_on"),
+	DD_STR("video_decode_leave_off"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

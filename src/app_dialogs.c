@@ -405,6 +405,31 @@ static void update_check_worker(dd_view_u8 payload)
 	(void)df_ui_post(update_check_done_ui, DF_PAYLOAD(res)); /* plain data: undelivered only with the window gone */
 }
 
+static void on_video_decode_button(void* ctx, uint32_t button)
+{
+	(void)ctx;
+	if (button == DF_DIALOG_CUSTOM1)
+	{
+		df_setting()->use_d3d11va = true;
+		df_settings_write();
+		df_log(df_cs("on_video_decode_button"), df_cs("hardware video decode turned back on"));
+	}
+}
+
+void df_offer_video_decode_again(void)
+{
+	const df_dialog_spec spec = {
+		.title = df_tt(DF_T_VIDEO_DECODE_OFF_TITLE),
+		.icon = DF_ICON_LIGHTBULB,
+		.text = df_tt(DF_T_VIDEO_DECODE_OFF_MESSAGE),
+		.buttons = {DF_DIALOG_CUSTOM1, DF_DIALOG_CANCEL},
+		.button_text = {df_tt(DF_T_VIDEO_DECODE_TURN_ON), df_tt(DF_T_VIDEO_DECODE_LEAVE_OFF)},
+		.default_button = DF_DIALOG_CUSTOM1,
+		.width = 480.0f,
+	};
+	(void)df_dialog_show(&spec, on_video_decode_button, NULL);
+}
+
 void df_show_update_dialog(df_view_state* s)
 {
 	if (df_package_updates())
