@@ -90,7 +90,8 @@ bool df_clip_links_find(const df_array* seen, bool cuts, const df_cancel* cancel
 
 /* ---- What is remembered -------------------------------------------------------------------------------------- */
 
-/* What the user has said are not duplicates, and what the files' video and sound were found to be. It is kept beside the
+/* What the user has said are not duplicates, which sets' tags they combined, and what the files' video and sound were
+   found to be. It is kept beside the
    settings and not in the index, which can be made again. UI thread. */
 typedef struct df_duplicate_memory
 {
@@ -98,6 +99,7 @@ typedef struct df_duplicate_memory
 	df_array apart;   /* internal */
 	df_array content; /* internal */
 	df_hash by_file;  /* a file's key -> index in content */
+	df_array combined; /* uint64_t */
 } df_duplicate_memory;
 
 void df_duplicate_memory_init(df_duplicate_memory* self);
@@ -111,6 +113,10 @@ bool df_duplicate_memory_save(const df_duplicate_memory* self);
 void df_duplicate_memory_set_content(df_duplicate_memory* self, dd_string path, int64_t modified, uint64_t content);
 /* 0 where it is not known. */
 uint64_t df_duplicate_memory_content(const df_duplicate_memory* self, dd_string path, int64_t modified);
+
+/* The tags of a set of clips were combined; key names the clips with the tags they then had. */
+void df_duplicate_memory_set_combined(df_duplicate_memory* self, uint64_t key);
+bool df_duplicate_memory_is_combined(const df_duplicate_memory* self, uint64_t key);
 
 /* ---- The sets ------------------------------------------------------------------------------------------------ */
 
@@ -145,9 +151,8 @@ void df_clip_sets_free(df_clip_sets* self);
 void df_clip_sets_find(const df_clip_links* links, const df_duplicate_memory* memory,
                        const bool shown[DF_CLIP_LIKENESS_COUNT], df_clip_sets* out);
 
-/* The user says the clips of set are not duplicates of one another. */
-void df_duplicate_memory_set_apart(df_duplicate_memory* self, const df_clip_links* links, const df_clip_sets* sets,
-                                   const df_clip_set* set);
+/* The user says the clips with these looks are not duplicates of one another, or with apart false takes that back. */
+void df_duplicate_memory_set_apart(df_duplicate_memory* self, dd_view_u64 looks, bool apart);
 
 #ifdef __cplusplus
 }

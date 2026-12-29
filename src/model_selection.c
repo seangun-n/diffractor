@@ -1160,7 +1160,7 @@ dd_status df_view_state_populate_single_file_controls(df_view_state* self, const
 	return st;
 }
 
-static dd_status push_comparison(df_array* rows, dd_string label, dd_string first, dd_string second, bool show_both)
+static dd_status push_comparison(df_array* rows, dd_string label, dd_string first, dd_string second)
 {
 	if (first.len == 0 && second.len == 0)
 	{
@@ -1170,7 +1170,8 @@ static dd_status push_comparison(df_array* rows, dd_string label, dd_string firs
 	if (st == DD_OK)
 	{
 		df_selection_row* row = df_array_at(rows, rows->count - 1);
-		row->other_value = !show_both && dd_string_eq(first, second) ? df_cs("=") : df_intern(second);
+		row->other_value = df_intern(second);
+		row->differs = !dd_string_eq(first, second);
 	}
 	return st;
 }
@@ -1207,7 +1208,7 @@ static dd_status comparison_group(df_array* rows, dd_string label, comparison_gr
 	}
 	if (st == DD_OK)
 	{
-		st = push_comparison(rows, label, left, comparison_group_text(&facts, dd_slice_of(b, sizeof b)), false);
+		st = push_comparison(rows, label, left, comparison_group_text(&facts, dd_slice_of(b, sizeof b)));
 	}
 	df_array_free(&facts);
 	return st;
@@ -1248,41 +1249,39 @@ dd_status df_view_state_populate_comparison_controls(df_view_state* self, const 
 		df_text_id label;
 		dd_string a;
 		dd_string b;
-		bool both;
 	} facts[] = {
-		{DF_T_SORT_BY_NAME, i1->name, i2->name, true},
+		{DF_T_SORT_BY_NAME, i1->name, i2->name},
 		{DF_T_PROP_NAME_RATING,
 	     i1->rating != 0 ? df_format_rating(i1->rating, dd_slice_of(rating1, sizeof rating1)) : df_string_empty(),
-	     i2->rating != 0 ? df_format_rating(i2->rating, dd_slice_of(rating2, sizeof rating2)) : df_string_empty(),
-	     false},
+	     i2->rating != 0 ? df_format_rating(i2->rating, dd_slice_of(rating2, sizeof rating2)) : df_string_empty()},
 		{DF_T_PROP_NAME_LABEL, md1->label.len != 0 ? df_format_label(md1->label) : df_string_empty(),
-	     md2->label.len != 0 ? df_format_label(md2->label) : df_string_empty(), false},
+	     md2->label.len != 0 ? df_format_label(md2->label) : df_string_empty()},
 		{DF_T_FOLDER_TITLE, folders ? i1->folder->path : df_string_empty(),
-	     folders ? i2->folder->path : df_string_empty(), false},
+	     folders ? i2->folder->path : df_string_empty()},
 		{DF_T_SIZE_TITLE, format_size_text(i1->size, dd_slice_of(size1, sizeof size1)),
-	     format_size_text(i2->size, dd_slice_of(size2, sizeof size2)), true},
+	     format_size_text(i2->size, dd_slice_of(size2, sizeof size2))},
 		{DF_T_PROP_NAME_ORIGINAL, format_item_date_text(i1, dd_slice_of(date1, sizeof date1)),
-	     format_item_date_text(i2, dd_slice_of(date2, sizeof date2)), true},
+	     format_item_date_text(i2, dd_slice_of(date2, sizeof date2))},
 		{DF_T_PROP_NAME_MODIFIED, df_format_date(utc_to_local(i1->modified), dd_slice_of(mod1, sizeof mod1)),
-	     df_format_date(utc_to_local(i2->modified), dd_slice_of(mod2, sizeof mod2)), true},
-		{DF_T_PIXELS_TITLE, pixels1, pixels2, true},
+	     df_format_date(utc_to_local(i2->modified), dd_slice_of(mod2, sizeof mod2))},
+		{DF_T_PIXELS_TITLE, pixels1, pixels2},
 		{DF_T_PROP_NAME_DURATION,
 	     md1->duration ? df_format_duration(md1->duration, dd_slice_of(time1, sizeof time1)) : df_string_empty(),
-	     md2->duration ? df_format_duration(md2->duration, dd_slice_of(time2, sizeof time2)) : df_string_empty(), true},
-		{DF_T_PROP_NAME_VIDEOCODEC, md1->video_codec, md2->video_codec, false},
-		{DF_T_PROP_NAME_AUDIOCODEC, md1->audio_codec, md2->audio_codec, false},
-		{DF_T_PROP_NAME_PIXELFORMAT, md1->pixel_format, md2->pixel_format, false},
-		{DF_T_PROP_NAME_PLACE, md1->location_place, md2->location_place, false},
-		{DF_T_PROP_NAME_STATE, md1->location_state, md2->location_state, false},
-		{DF_T_PROP_NAME_COUNTRY, md1->location_country, md2->location_country, false},
-		{DF_T_PROP_NAME_DESCRIPTION, md1->description, md2->description, false},
-		{DF_T_PROP_NAME_COMMENT, md1->comment, md2->comment, false},
-		{DF_T_PROP_NAME_SYNOPSIS, md1->synopsis, md2->synopsis, false},
+	     md2->duration ? df_format_duration(md2->duration, dd_slice_of(time2, sizeof time2)) : df_string_empty()},
+		{DF_T_PROP_NAME_VIDEOCODEC, md1->video_codec, md2->video_codec},
+		{DF_T_PROP_NAME_AUDIOCODEC, md1->audio_codec, md2->audio_codec},
+		{DF_T_PROP_NAME_PIXELFORMAT, md1->pixel_format, md2->pixel_format},
+		{DF_T_PROP_NAME_PLACE, md1->location_place, md2->location_place},
+		{DF_T_PROP_NAME_STATE, md1->location_state, md2->location_state},
+		{DF_T_PROP_NAME_COUNTRY, md1->location_country, md2->location_country},
+		{DF_T_PROP_NAME_DESCRIPTION, md1->description, md2->description},
+		{DF_T_PROP_NAME_COMMENT, md1->comment, md2->comment},
+		{DF_T_PROP_NAME_SYNOPSIS, md1->synopsis, md2->synopsis},
 	};
 	dd_status st = DD_OK;
 	for (size_t i = 0; i < sizeof facts / sizeof facts[0] && st == DD_OK; ++i)
 	{
-		st = push_comparison(out_rows, df_tt(facts[i].label), facts[i].a, facts[i].b, facts[i].both);
+		st = push_comparison(out_rows, df_tt(facts[i].label), facts[i].a, facts[i].b);
 	}
 	const struct
 	{
@@ -1305,7 +1304,7 @@ dd_status df_view_state_populate_comparison_controls(df_view_state* self, const 
 	};
 	for (size_t i = 0; i < sizeof audio / sizeof audio[0] && st == DD_OK; ++i)
 	{
-		st = push_comparison(out_rows, df_prop_key_text(df_prop_key_of(audio[i].prop)), audio[i].a, audio[i].b, false);
+		st = push_comparison(out_rows, df_prop_key_text(df_prop_key_of(audio[i].prop)), audio[i].a, audio[i].b);
 	}
 	const struct
 	{

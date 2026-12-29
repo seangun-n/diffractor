@@ -247,6 +247,12 @@ struct df_screen_recording* df_frame_recording(void);
 dd_string df_frame_start_recording(const struct df_screen_recording_request* request, dd_slice_u8 out_error);
 dd_string df_frame_finish_recording(dd_slice_u8 out_summary);
 void df_frame_run_test_action(dd_string action);
+/* Whether the file at path can go to the Recycle Bin. */
+bool df_frame_can_recycle(dd_string path);
+/* Deletes items as df_frame_delete_items does once the user has agreed, which the caller has asked. done, where the
+   program is still running, hears whether they were. UI thread. */
+void df_frame_delete_items_agreed(const struct df_item_set* items, bool recycle, void (*done)(void* ctx, bool deleted),
+                                  void* ctx);
 void df_frame_set_delete_hook_for_tests(void (*fn)(void* ctx, const struct df_item_set* items), void* ctx);
 /* Deletes items permanently, as a confirmed Delete does, without asking. Tests. */
 void df_frame_delete_items_unasked_for_tests(const struct df_item_set* items);

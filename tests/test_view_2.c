@@ -9052,37 +9052,76 @@ static void tag_clip(dd_test* t, tile_paint_fixture* p, const char* name, const 
 	(void)df_async_drain(1024);
 }
 
-// The Duplicate clips page, by its own buttons: a set shows both of its clips, Compare lists them side by side, Combine
-// tags gives the chosen one what the other has and deletes nothing, and Not duplicates is remembered.
-static void should_settle_a_set_of_duplicate_clips(dd_test* t)
+typedef struct deleted_names
 {
-	tile_paint_fixture* p = tile_paint_open(t, "duplicates");
-	if (p == NULL)
+	size_t count;
+	char last[64];
+} deleted_names;
+
+static void note_deleted(void* ctx, const df_item_set* items)
+{
+	deleted_names* d = (deleted_names*)ctx;
+	for (size_t i = 0; i < items->items.count; ++i)
 	{
-		return;
+		++d->count;
+		(void)df_text_copy(dd_slice_of(d->last, sizeof d->last), ((const df_item*)df_array_at(&items->items, i))->name);
 	}
-	const df_settings_looks saved = df_setting()->looks;
-	df_setting()->looks = (df_settings_looks){0};
-	df_database db; /* not open: nothing is kept of what is read */
-	df_database_init(&db, &p->fx->index);
-	df_database_serve(&db);
-	df_async_set_test_database(&db);
+}
+
+static bool shows_named(dd_test* t, tile_paint_fixture* p, uint32_t role, dd_string name)
+{
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	if (!DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		return false;
+	}
+	const bool found = sidebar_named_node(shown, role, name) != NULL;
+	dd_block_free(&shown->block, t->alloc);
+	return found;
+}
+
+typedef struct duplicates_fixture
+{
+	tile_paint_fixture* p;
+	df_settings_looks looks;
+	df_database db;
 	uint8_t root_buf[DF_PATH_CAP];
 	uint8_t memory_buf[DF_PATH_CAP];
+	dd_string root;
+	dd_string memory;
+} duplicates_fixture;
+
+/* The page open on a folder of clips: evening.avi, tagged sunset, and clip_0412.avi are one film; with two_sets, other.avi
+   and second.avi are another. */
+static bool duplicates_open(dd_test* t, duplicates_fixture* f, bool two_sets)
+{
+	memset(f, 0, sizeof *f);
+	tile_paint_fixture* p = f->p = tile_paint_open(t, "duplicates");
+	if (p == NULL)
+	{
+		return false;
+	}
+	f->looks = df_setting()->looks;
+	df_setting()->looks = (df_settings_looks){0};
+	df_database_init(&f->db, &p->fx->index); /* not open: nothing is kept of what is read */
+	df_database_serve(&f->db);
+	df_async_set_test_database(&f->db);
 	uint8_t path_buf[DF_PATH_CAP];
-	const dd_string root = df_test_temps_next_folder(df_cs("duplicates-page"), dd_slice_of(root_buf, sizeof root_buf));
-	(void)sys_dir_create_chain(root, NULL);
-	const dd_string memory = df_test_temps_next_path(df_cs(".txt"), dd_slice_of(memory_buf, sizeof memory_buf));
-	df_duplicates_remember_in_for_test(memory);
-	static const char* const names[] = {"evening.avi", "clip_0412.avi", "other.avi"};
-	for (size_t i = 0; i < 3; ++i)
+	f->root = df_test_temps_next_folder(df_cs("duplicates-page"), dd_slice_of(f->root_buf, sizeof f->root_buf));
+	(void)sys_dir_create_chain(f->root, NULL);
+	f->memory = df_test_temps_next_path(df_cs(".txt"), dd_slice_of(f->memory_buf, sizeof f->memory_buf));
+	df_duplicates_remember_in_for_test(f->memory);
+	static const char* const names[] = {"evening.avi", "clip_0412.avi", "other.avi", "second.avi"};
+	for (size_t i = 0; i < (two_sets ? 4u : 3u); ++i)
 	{
 		const df_test_scene scenes[] = {{i < 2 ? 0xe0c040u : 0x20a0e0u, 0x102030u}, {0x2030c0u, 0xe0e0e0u}};
 		df_array bytes;
 		df_array_init(&bytes, sizeof(uint8_t));
 		DD_EXPECT_OK(t, df_make_test_clip(scenes, 2, &bytes));
-		DD_EXPECT(t, df_test_write_file(df_path_combine(root, df_cs(names[i]), dd_slice_of(path_buf, sizeof path_buf)),
-		                                df_array_bytes(&bytes)));
+		DD_EXPECT(t,
+		          df_test_write_file(df_path_combine(f->root, df_cs(names[i]), dd_slice_of(path_buf, sizeof path_buf)),
+		                             df_array_bytes(&bytes)));
 		df_array_free(&bytes);
 	}
 
@@ -9090,14 +9129,14 @@ static void should_settle_a_set_of_duplicate_clips(dd_test* t)
 	df_index_state* index = &p->fx->index;
 	df_index_roots roots;
 	df_index_roots_init(&roots);
-	index_roots_add_folder(&roots, root);
+	index_roots_add_folder(&roots, f->root);
 	df_index_state_index_roots(index, &roots, (dd_view_string){NULL, 0});
 	df_index_roots_free(&roots);
 	df_index_state_cache_load_complete(index);
 	df_index_state_index_folders(index, &df_test_cancel, df_test_cancel_gen, true);
 	df_index_state_scan_uncached(index, &df_test_cancel, df_test_cancel_gen);
 	(void)df_async_drain(1024);
-	(void)df_test_fixture_browse(p->fx, root);
+	(void)df_test_fixture_browse(p->fx, f->root);
 	(void)df_async_drain(1024);
 	df_view_state_update_item_groups(s);
 	tag_clip(t, p, "evening.avi", "sunset");
@@ -9109,6 +9148,59 @@ static void should_settle_a_set_of_duplicate_clips(dd_test* t)
 	DD_EXPECT_OK(t, ui_window_set_view(p->w, 1, df_view_duplicates_ops.view(), df_view_duplicates_ops.fn, s));
 	df_view_duplicates_ops.activate(s, (ld_size){900, 600});
 	duplicates_settle(p);
+	return true;
+}
+
+static void duplicates_close(dd_test* t, duplicates_fixture* f)
+{
+	df_view_duplicates_ops.deactivate(&f->p->fx->state);
+	(void)df_async_drain(1024);
+	df_setting()->looks = f->looks;
+	tile_paint_close(t, f->p);
+	df_duplicates_reset();
+	df_async_set_test_database(NULL);
+}
+
+static bool duplicates_has_file(const duplicates_fixture* f, const char* name)
+{
+	uint8_t path_buf[DF_PATH_CAP];
+	return df_rename_path_exists(df_path_combine(f->root, df_cs(name), dd_slice_of(path_buf, sizeof path_buf)), false);
+}
+
+/* The enabled button in the window with this name. at: its middle. */
+static bool find_button(dd_test* t, tile_paint_fixture* p, dd_string name, ld_pointf* at)
+{
+	dd_pack pack = {.alloc = t->alloc};
+	const ui_snapshot* shown = NULL;
+	ui_frame frame = {0};
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	if (!DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
+	{
+		return false;
+	}
+	const ui_snapshot_node* node = sidebar_named_node(shown, UI_ROLE_BUTTON, name);
+	const bool found = node != NULL && (node->state & UI_STATE_DISABLED) == 0;
+	if (found)
+	{
+		*at = (ld_pointf){(float)node->x + (float)node->width * 0.5f, (float)node->y + (float)node->height * 0.5f};
+	}
+	dd_block_free(&shown->block, t->alloc);
+	return found;
+}
+
+// The Duplicate clips page, by its own buttons: a set shows both of its clips, Compare lists them side by side, Combine
+// tags gives the chosen one what the other has, deletes nothing and is done with, and Not duplicates is remembered.
+static void should_settle_a_set_of_duplicate_clips(dd_test* t)
+{
+	duplicates_fixture f;
+	if (!duplicates_open(t, &f, false))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	df_view_state* s = &p->fx->state;
+	uint32_t clips = 0;
+	ld_pointf at = {0};
 	if (DD_EXPECT(t, df_duplicates_set_count_for_test() == 1))
 	{
 		DD_EXPECT(t, df_duplicates_clip_count(&clips) && clips == 2);
@@ -9121,6 +9213,7 @@ static void should_settle_a_set_of_duplicate_clips(dd_test* t)
 		}
 		df_expect_u64_eq(t, 1, tagged, "one of the two has the tag", __FILE__, __LINE__);
 
+		DD_EXPECT(t, find_button(t, p, df_tt(DF_T_DUPLICATE_COMBINE), &at));
 		const size_t untagged = dd_string_eq(df_duplicates_cell_text_for_test(0, 0, 2), df_cs("sunset")) ? 1u : 0u;
 		df_duplicates_combine_for_test(0, untagged);
 		duplicates_settle(p);
@@ -9131,12 +9224,11 @@ static void should_settle_a_set_of_duplicate_clips(dd_test* t)
 			df_expect_text_eq(t, df_cs("sunset"), df_duplicates_cell_text_for_test(0, 1, 2), "and the second", __FILE__,
 			                  __LINE__);
 		}
-		for (size_t i = 0; i < 3; ++i)
-		{
-			DD_EXPECT(t, df_rename_path_exists(df_path_combine(root, df_cs(names[i]),
-			                                                   dd_slice_of(path_buf, sizeof path_buf)),
-			                                   false));
-		}
+		DD_EXPECT(t, df_duplicates_set_for_test(0)->likeness == DF_CLIP_SAME_FILM);
+		DD_EXPECT(t, shows_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_DUPLICATE_COMBINED)));
+		DD_EXPECT(t, !find_button(t, p, df_tt(DF_T_DUPLICATE_COMBINED), &at));
+		DD_EXPECT(t, duplicates_has_file(&f, "evening.avi") && duplicates_has_file(&f, "clip_0412.avi") &&
+		                 duplicates_has_file(&f, "other.avi"));
 
 		/* The page keeps no key it has no use for, so the window's Escape leaves it. */
 		const ui_input escape = {.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .key = UI_KEY_ESCAPE};
@@ -9145,6 +9237,7 @@ static void should_settle_a_set_of_duplicate_clips(dd_test* t)
 		df_duplicates_open(s);
 		df_view_duplicates_ops.activate(s, (ld_size){900, 600});
 		duplicates_settle(p);
+		DD_EXPECT(t, shows_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_DUPLICATE_COMBINED)));
 
 		DD_EXPECT(t, press_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_DUPLICATE_COMPARE)));
 		(void)df_async_drain(1024);
@@ -9153,6 +9246,24 @@ static void should_settle_a_set_of_duplicate_clips(dd_test* t)
 		df_expect_i32_eq(t, DF_VIEW_TYPE_ITEMS, (int32_t)s->view_mode, "Compare leaves the page", __FILE__, __LINE__);
 		df_expect_u64_eq(t, 2, s->listing.items.count, "for its two clips", __FILE__, __LINE__);
 		df_expect_u64_eq(t, 2, s->selected.items.count, "both selected", __FILE__, __LINE__);
+		/* Fact by fact, each with its own value; those that are not the same are marked. */
+		df_view_state_load_display_state(s);
+		(void)df_async_drain(1024);
+		df_array rows;
+		df_array_init(&rows, sizeof(df_selection_row));
+		DD_EXPECT_OK(t, df_view_state_create_selection_controls(s, false, &rows));
+		size_t same = 0;
+		size_t differ = 0;
+		for (size_t i = 0; i < rows.count; ++i)
+		{
+			const df_selection_row* r = (const df_selection_row*)df_array_at(&rows, i);
+			DD_EXPECT(t, r->differs == !dd_string_eq(r->value, r->other_value));
+			DD_EXPECT(t, r->differs || r->value.len > 0);
+			same += r->differs ? 0u : 1u;
+			differ += r->differs ? 1u : 0u;
+		}
+		DD_EXPECT(t, same > 0 && differ > 0);
+		df_array_free(&rows);
 		(void)df_view_state_browse_back(s);
 		df_expect_i32_eq(t, DF_VIEW_TYPE_DUPLICATES, (int32_t)s->view_mode, "Back returns", __FILE__, __LINE__);
 
@@ -9160,18 +9271,140 @@ static void should_settle_a_set_of_duplicate_clips(dd_test* t)
 		DD_EXPECT(t, press_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_DUPLICATE_NOT)));
 		DD_EXPECT(t, df_duplicates_set_count_for_test() == 0);
 		df_view_duplicates_ops.deactivate(s);
-		df_duplicates_remember_in_for_test(memory); /* the program starts again */
+		df_duplicates_remember_in_for_test(f.memory); /* the program starts again */
 		df_view_duplicates_ops.activate(s, (ld_size){900, 600});
 		duplicates_settle(p);
 		DD_EXPECT(t, df_duplicates_set_count_for_test() == 0);
 		DD_EXPECT(t, df_duplicates_clip_count(&clips) && clips == 0);
 	}
-	df_view_duplicates_ops.deactivate(s);
-	(void)df_async_drain(1024);
-	df_setting()->looks = saved;
-	tile_paint_close(t, p);
-	df_duplicates_reset();
-	df_async_set_test_database(NULL);
+	duplicates_close(t, &f);
+}
+
+// What is done with a set moves no card: the clip under the pointer is the one a second click meets. Every clip's picture
+// opens it, in any set.
+static void should_keep_duplicate_sets_in_their_places(dd_test* t)
+{
+	duplicates_fixture f;
+	if (!duplicates_open(t, &f, true))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	df_view_state* s = &p->fx->state;
+	uint8_t names[2][2][64];
+	dd_string name[2][2];
+	if (DD_EXPECT(t, df_duplicates_set_count_for_test() == 2))
+	{
+		for (size_t i = 0; i < 4; ++i)
+		{
+			name[i / 2][i % 2] = df_text_copy(dd_slice_of(names[i / 2][i % 2], sizeof names[0][0]),
+			                                  df_duplicates_cell_text_for_test(i / 2, i % 2, 0));
+		}
+		DD_EXPECT(t, press_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_DUPLICATE_NOT)));
+		DD_EXPECT(t, df_duplicates_set_count_for_test() == 1);
+		/* The second click of a double click is not for the button's new words. */
+		df_duplicates_apart_for_test(0, true);
+		DD_EXPECT(t, df_duplicates_set_count_for_test() == 1);
+		DD_EXPECT(t, shows_named(t, p, UI_ROLE_BUTTON, df_tt(DF_T_DUPLICATE_APART_UNDO)));
+		df_duplicates_apart_for_test(0, false);
+		duplicates_settle(p);
+		DD_EXPECT(t, df_duplicates_set_count_for_test() == 2);
+
+		const size_t tags_at = dd_string_eq(name[0][0], df_cs("clip_0412.avi")) ||
+		                               dd_string_eq(name[0][1], df_cs("clip_0412.avi"))
+		                           ? 0u
+		                           : 1u;
+		const size_t untagged = dd_string_eq(name[tags_at][0], df_cs("clip_0412.avi")) ? 0u : 1u;
+		df_duplicates_combine_for_test(tags_at, untagged);
+		duplicates_settle(p);
+		for (size_t i = 0; i < 4; ++i)
+		{
+			df_expect_text_eq(t, name[i / 2][i % 2], df_duplicates_cell_text_for_test(i / 2, i % 2, 0), "in its place",
+			                  __FILE__, __LINE__);
+		}
+
+		for (size_t i = 0; i < 4; ++i)
+		{
+			if (i >= 2)
+			{
+				const ui_input wheel = {.kind = UI_IN_WHEEL, .at = {450.0f, 300.0f}, .delta = {0.0f, 2000.0f}};
+				(void)ui_window_input(p->w, &wheel);
+				duplicates_settle(p);
+			}
+			const ld_rectf b = df_duplicates_picture_for_test(i / 2, i % 2);
+			ui_input in = {.kind = UI_IN_POINTER_MOVE, .at = {b.x + b.width * 0.5f, b.y + b.height * 0.5f}};
+			(void)ui_window_input(p->w, &in);
+			in.kind = UI_IN_POINTER_DOWN;
+			in.button = UI_POINTER_LEFT;
+			in.clicks = 1;
+			(void)ui_window_input(p->w, &in);
+			in.kind = UI_IN_POINTER_UP;
+			(void)ui_window_input(p->w, &in);
+			(void)df_async_drain(1024);
+			df_view_state_update_item_groups(s);
+			df_view_state_update_selection(s);
+			df_expect_i32_eq(t, DF_VIEW_TYPE_ITEMS, (int32_t)s->view_mode, "its picture opens it", __FILE__, __LINE__);
+			if (DD_EXPECT(t, s->selected.items.count == 1))
+			{
+				df_expect_text_eq(t, name[i / 2][i % 2], ((const df_item*)df_array_at(&s->selected.items, 0))->name,
+				                  "and no other", __FILE__, __LINE__);
+			}
+			(void)df_view_state_browse_back(s);
+			duplicates_settle(p);
+		}
+	}
+	duplicates_close(t, &f);
+}
+
+static void press_dialog_node(dd_test* t, ui_window* w, dd_string name);
+
+// A copy is deleted from the page after a question that says what only it has; the last one is not offered.
+static void should_delete_a_duplicate_after_asking(dd_test* t)
+{
+	duplicates_fixture f;
+	if (!duplicates_open(t, &f, false))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	df_dialog_reset();
+	df_dialog_set_window_for_test(p->w);
+	deleted_names deleted = {.count = 0};
+	df_frame_set_delete_hook_for_tests(note_deleted, &deleted);
+	ld_pointf at = {0};
+	if (DD_EXPECT(t, df_duplicates_set_count_for_test() == 1))
+	{
+		const size_t tagged = dd_string_eq(df_duplicates_cell_text_for_test(0, 0, 2), df_cs("sunset")) ? 0u : 1u;
+		/* The one with nothing of its own: no Combine. */
+		df_duplicates_delete_for_test(0, 1 - tagged);
+		DD_EXPECT(t, df_dialog_is_open());
+		DD_EXPECT(t, !find_button(t, p, df_tt(DF_T_DUPLICATE_COMBINE_DELETE), &at));
+		press_dialog_node(t, p->w, df_cs("Cancel"));
+		df_dialog_reset();
+		df_expect_u64_eq(t, 0, deleted.count, "Cancel deletes nothing", __FILE__, __LINE__);
+
+		/* The one with the tag: Combine gives it to the other first. */
+		df_duplicates_delete_for_test(0, tagged);
+		press_dialog_node(t, p->w, df_tt(DF_T_DUPLICATE_COMBINE_DELETE));
+		duplicates_settle(p);
+		df_expect_text_eq(t, df_cs("sunset"), df_duplicates_cell_text_for_test(0, 1 - tagged, 2), "the copy that stays",
+		                  __FILE__, __LINE__);
+		if (df_expect_u64_eq(t, 1, deleted.count, "one was deleted", __FILE__, __LINE__))
+		{
+			df_expect_text_eq(t, df_cs("evening.avi"), dd_string_cstr(deleted.last), "the one asked about", __FILE__,
+			                  __LINE__);
+		}
+		DD_EXPECT(t, df_duplicates_set_count_for_test() == 0);
+		df_expect_text_eq(t, df_cs("evening.avi"), df_duplicates_cell_text_for_test(0, tagged, 0), "and still shown",
+		                  __FILE__, __LINE__);
+		DD_EXPECT(t, !find_button(t, p, df_tt(DF_T_DUPLICATE_DELETE), &at));
+		df_duplicates_delete_for_test(0, 1 - tagged);
+		DD_EXPECT(t, !df_dialog_is_open());
+	}
+	df_frame_set_delete_hook_for_tests(NULL, NULL);
+	df_dialog_reset();
+	df_dialog_set_window_for_test(NULL);
+	duplicates_close(t, &f);
 }
 
 static void no_face_regions(void* ctx, dd_string path, df_picture_evidence* out)
@@ -9530,28 +9763,16 @@ static void should_list_the_shown_items_faces_by_what_they_need(dd_test* t)
 	DD_EXPECT(t, press_face_button(t, p, df_tt(DF_T_BUTTON_CONFIRM)));
 	item_face_kinds(t, p, kinds);
 	df_expect_text_eq(t, df_cs("NSCC"), dd_string_cstr(kinds), "one confirmed joins those", __FILE__, __LINE__);
+	df_view_items_hold_face_press_for_test(true);
 	DD_EXPECT(t, press_face_button(t, p, df_tt(DF_T_BUTTON_CONFIRM)));
 	item_face_kinds(t, p, kinds);
 	df_expect_text_eq(t, df_cs("NSCC"), dd_string_cstr(kinds), "a second click at once is not for the next", __FILE__,
 	                  __LINE__);
-	sys_sleep_ms(450);
+	df_view_items_hold_face_press_for_test(false);
 	DD_EXPECT(t, press_face_button(t, p, df_tt(DF_T_BUTTON_CONFIRM)));
 	item_face_kinds(t, p, kinds);
 	df_expect_text_eq(t, df_cs("NCCC"), dd_string_cstr(kinds), "a click of its own is", __FILE__, __LINE__);
 	item_faces_end(t, &f);
-}
-
-static bool shows_named(dd_test* t, tile_paint_fixture* p, uint32_t role, dd_string name)
-{
-	dd_pack pack = {.alloc = t->alloc};
-	const ui_snapshot* shown = NULL;
-	bool found = false;
-	if (DD_EXPECT_OK(t, ui_window_snapshot(p->w, &pack, &shown)))
-	{
-		found = sidebar_named_node(shown, role, name) != NULL;
-		dd_block_free(&shown->block, t->alloc);
-	}
-	return found;
 }
 
 static bool press_item_faces(dd_test* t, tile_paint_fixture* p, uint32_t role, dd_string name)
@@ -11634,6 +11855,8 @@ static const dd_test_case view_2_cases[] = {
 	{"Should show every tag as text to copy", should_show_every_tag_as_text_to_copy},
 	{"Should find similar looks by the strip's controls", should_find_similar_looks_by_the_strips_controls},
 	{"Should settle a set of duplicate clips", should_settle_a_set_of_duplicate_clips},
+	{"Should keep duplicate sets in their places", should_keep_duplicate_sets_in_their_places},
+	{"Should delete a duplicate after asking", should_delete_a_duplicate_after_asking},
 	{"Should list the faces of the shown item", should_list_the_faces_of_the_shown_item},
 	{"Should list the shown items faces by what they need", should_list_the_shown_items_faces_by_what_they_need},
 	{"Should select faces with Shift and show buttons under the pointer",

@@ -205,6 +205,8 @@ void df_view_items_faces_changed(df_view_state* s);
 void df_view_items_say_faces_undone(dd_string text);
 /* For tests: presses on a face count as made with Shift held. */
 void df_view_items_hold_shift_for_test(bool held);
+/* held: a press of a face's button is the second click of the one before, whenever it comes; else it is one of its own. */
+void df_view_items_hold_face_press_for_test(bool held);
 /* Shows the buttons of the face the pointer is on, or a key brought the keyboard to, and hides the others'. The playback
    tick calls it, since nothing tells the view what is pointed at. UI thread. */
 void df_view_items_sync_face_hover(void);

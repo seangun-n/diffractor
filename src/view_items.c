@@ -647,6 +647,7 @@ typedef struct df_items_view_state
 	bool faces_say_new;           /* not yet shown once: the change it tells of is not the next one */
 	uint64_t
 		face_pressed_at; /* df_now_ms: when a button of a face was last pressed, and which button of which face, where */
+	uint64_t face_press_held_ms; /* a test's: a second click however slow the machine is */
 	uint64_t face_pressed_place;
 	uint32_t face_pressed;
 	uint32_t face_pressed_button;
@@ -659,6 +660,7 @@ typedef struct df_items_view_state
 	uint64_t tag_item;      /* whose tags show; 0: none */
 	uint32_t tag_generation;
 	df_array compare_rows;  /* df_selection_row */
+	float comparison_width; /* the panel's, when the comparison's columns were last given theirs */
 	df_array verbose_rows;  /* df_verbose_row */
 	df_array verbose_bytes; /* uint8_t */
 	dd_arena verbose_titles;
@@ -5452,6 +5454,32 @@ static void settle_selection_name(void)
 	ui_update(&b->view, ID_SELECTION_NAME);
 }
 
+/* The comparison's two columns share what its names leave of the panel's width, until the user drags one. */
+static void settle_comparison_columns(void)
+{
+	df_items_view_block* b = &state.block;
+	const float width = b->media_scroll.control.bounds.width;
+	if (width <= 0.0f || fabsf(width - state.comparison_width) < 1.0f)
+	{
+		return;
+	}
+	state.comparison_width = width;
+	const float each = fmaxf(80.0f, (width - 132.0f) * 0.5f); /* 100: the names; 32: the panel's edges and the bar */
+	b->comparison_table.widths[0] = each;
+	b->comparison_table.widths[1] = each;
+	ui_update(&b->view, ID_COMPARISON_TABLE);
+}
+
+/* The comparison's rows whose two values are not the same stand out, as selected ones do: nothing is selected there. */
+static void mark_differing_rows(void)
+{
+	for (size_t i = 0; i < state.compare_rows.count; ++i)
+	{
+		df_selection_row* r = (df_selection_row*)df_array_at(&state.compare_rows, i);
+		r->item_state = r->differs ? UI_ITEM_SELECTED : 0;
+	}
+}
+
 static void sync_selection_properties(df_view_state* s)
 {
 	if (state.sel_props.stride == 0)
@@ -5489,6 +5517,7 @@ static void sync_selection_properties(df_view_state* s)
 	ui_update(&state.block.view, ID_SELECTION_DETAILS);
 	state.selection_name = item != NULL ? item->name : df_string_empty();
 	settle_selection_name();
+	settle_comparison_columns();
 	if (item != NULL)
 	{
 		const int32_t rating = item->rating;
@@ -5521,18 +5550,20 @@ static void sync_selection_properties(df_view_state* s)
 		static const ui_field columns[] = {
 			{.use = UI_USE_KEY, .type = UI_TYPE_U64, .at = offsetof(df_selection_row, key)},
 			{.use = UI_USE_TITLE, .type = UI_TYPE_STRING, .at = offsetof(df_selection_row, label)},
+			{.use = UI_USE_STATE, .type = UI_TYPE_U8, .at = offsetof(df_selection_row, item_state)},
 			{.use = UI_USE_COLUMN,
 		     .type = UI_TYPE_STRING,
 		     .at = offsetof(df_selection_row, value),
 		     .text = DD_STR("A"),
-		     .width = 112},
+		     .width = 150},
 			{.use = UI_USE_COLUMN,
 		     .type = UI_TYPE_STRING,
 		     .at = offsetof(df_selection_row, other_value),
 		     .text = DD_STR("B"),
-		     .width = 112},
+		     .width = 150},
 		};
 		state.compare_rows = rows;
+		mark_differing_rows();
 		rows = (df_array){0};
 		result = ui_bind(&state.block.view, ID_COMPARISON_TABLE,
 		                 (ui_binding){.fields = columns,
@@ -7036,8 +7067,9 @@ static void press_face_button(df_view_state* s, uint32_t id, uint64_t index)
 	df_item_face_cell* cell = &state.block.face_cells[index];
 	/* A face just settled goes to the end, and the next takes its place: a second click of one press is not for that. */
 	const uint64_t now = df_now_ms();
-	const bool again = now - state.face_pressed_at < FACE_PRESS_MS && index == state.face_pressed_place &&
-	                   id == state.face_pressed_button && cell->face != state.face_pressed;
+	const bool again = now - state.face_pressed_at < (uint64_t)FACE_PRESS_MS + state.face_press_held_ms &&
+	                   index == state.face_pressed_place && id == state.face_pressed_button &&
+	                   cell->face != state.face_pressed;
 	state.face_pressed_at = now;
 	state.face_pressed_place = index;
 	state.face_pressed_button = id;
@@ -8202,6 +8234,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			df_tag_chips_settle(&state.tag_chips, view, ID_SELECTION_TAG_TEXT, &state.block.selection_tag_text);
 			settle_selection_name();
+			settle_comparison_columns();
 			place_playing_marks(s);
 			df_view_items_sync_face_hover();
 			df_view_items_settle_faces_room();
@@ -8225,6 +8258,12 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == ID_VERBOSE_TREE)
 		{
 			show_verbose_detail(e->in.selection.focus);
+			return UI_DONE;
+		}
+		if (e->id == ID_COMPARISON_TABLE)
+		{
+			mark_differing_rows();
+			ui_update(view, ID_COMPARISON_TABLE);
 			return UI_DONE;
 		}
 		if (e->id == ID_ITEMS_TILES)
@@ -9862,4 +9901,10 @@ void df_view_items_line_up(bool primary, bool shift)
 void df_view_items_line_down(bool primary, bool shift)
 {
 	items_line_step(true, primary, shift);
+}
+
+void df_view_items_hold_face_press_for_test(bool held)
+{
+	state.face_press_held_ms = held ? UINT64_C(3600000) : 0;
+	state.face_pressed_at = held ? state.face_pressed_at : 0;
 }

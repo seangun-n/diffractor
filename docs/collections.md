@@ -218,8 +218,15 @@ side at one moment of the film. A link on it leads to the list of copied files o
 - **Dark or plain clips are not taken for one another**: a picture needs some light and shade to count as evidence.
 - **Every clip of a set is like its first**, never only like its neighbour ([§7.2](#72-groups-are-proven-similarities-are-anchored)).
 - **A set is settled by the user.** *Compare side by side* lists its clips, both selected; Back returns to the page.
-  *Combine tags* asks which clip gets all the tags and adds to it those only the others have. *Not duplicates* puts the
-  set away for good, also after a clip is renamed or tagged, until another copy joins it. Nothing on the page deletes.
+  *Combine tags* asks which clip gets all the tags and adds to it those only the others have; the button then says *Tags
+  combined* until a clip's tags change. *Not duplicates* puts the set away for good, also after a clip is renamed or
+  tagged, until another copy joins it; until the page is closed the same button takes it back.
+- **Deleting is asked about, one copy at a time.** *Delete this copy*, under each clip and in its context menu, asks
+  first and says which tags and face names no other copy has, and where the file goes. *Combine, then delete* gives those
+  to a copy that stays, and deletes only once they have been written. The last copy is not offered.
+- **Nothing moves while the page is open.** Sets, and the clips in each, keep the places they had when the page opened,
+  whatever is done to them: a deleted clip stays, dimmed, and says what became of it. What is settled goes with *Close
+  Duplicates*. Going to a clip and back is not closing it.
 - The answers and what was read of the files are in `diffractor-duplicates.txt` beside the settings, not in the cache, so
   that rebuilding the index keeps them. The sidebar counts the page's clips once they have been found.
 

@@ -685,9 +685,12 @@ void df_toolbar_sync(df_view_state* s)
 
 	/* A page is left as Back does it. Faces, which is come back to with everything as it was, is closed. */
 	const bool faces = s->view_mode == DF_VIEW_TYPE_FACES;
-	title_state.close_view.icon = faces ? DF_ICON_CLOSE : DF_ICON_BACK;
+	const bool duplicates = s->view_mode == DF_VIEW_TYPE_DUPLICATES;
+	title_state.close_view.icon = faces || duplicates ? DF_ICON_CLOSE : DF_ICON_BACK;
 	df_text_copy(dd_slice_of((uint8_t*)title_state.close_view_text, sizeof title_state.close_view_text),
-	             df_tt(faces ? DF_T_FACES_CLOSE : DF_T_COMMAND_BROWSE_BACK));
+	             df_tt(faces        ? DF_T_FACES_CLOSE
+	                   : duplicates ? DF_T_DUPLICATE_CLOSE
+	                                : DF_T_COMMAND_BROWSE_BACK));
 
 	char search_buf[DF_PATH_CAP];
 	const dd_string stext = df_search_text(&s->search, dd_slice_of((uint8_t*)search_buf, sizeof search_buf));

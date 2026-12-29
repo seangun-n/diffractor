@@ -2359,6 +2359,8 @@ typedef struct df_delete_ctx
 {
 	df_item_set items;
 	bool will_recycle;
+	void (*done)(void* ctx, bool deleted); /* or null */
+	void* done_ctx;
 } df_delete_ctx;
 
 typedef struct df_delete_work_msg
@@ -2432,6 +2434,10 @@ static void delete_work_finish_ui(df_delete_work_msg* msg)
 	}
 	df_index_state_queue_validate_changed_folders(vs->item_index, (dd_view_string){(const dd_string*)msg->touched.p,
 	                                                                               msg->touched.count});
+	if (msg->ctx->done != NULL)
+	{
+		msg->ctx->done(msg->ctx->done_ctx, msg->deleted);
+	}
 	delete_work_msg_free(msg);
 	(void)sys_atomic_add_u32(&s_delete_pending, UINT32_MAX);
 }
@@ -2513,6 +2519,47 @@ static void delete_dialog_cb(void* ctx_ptr, uint32_t button)
 	df_item_set_free(&ctx->items);
 	const dd_allocator* alloc = df_alloc();
 	alloc->free(alloc->ctx, ctx, sizeof *ctx);
+}
+
+bool df_frame_can_recycle(dd_string path)
+{
+	uint8_t scratch_buf[4096];
+	dd_arena scratch;
+	dd_arena_init(&scratch, dd_slice_u8_make(scratch_buf, sizeof scratch_buf));
+	return sys_trash_can((dd_view_string){&path, 1}, &scratch);
+}
+
+void df_frame_delete_items_agreed(const df_item_set* items, bool recycle, void (*done)(void* ctx, bool deleted),
+                                  void* done_ctx)
+{
+	if (state.test_delete_hook != NULL)
+	{
+		state.test_delete_hook(state.test_delete_hook_ctx, items);
+		done(done_ctx, true);
+		return;
+	}
+	const df_process_result can_process = df_view_state_can_process_items_and_mark_errors(
+		df_view_state_instance(), items, DF_PROCESS_LOCAL_FILE_OR_FOLDER);
+	if (df_process_result_fail(&can_process))
+	{
+		char err_buf[DF_MESSAGE_CAP];
+		(void)df_dialog_message(DF_ICON_ERROR, df_tt(DF_T_COMMAND_DELETE),
+		                        df_process_result_to_string(&can_process, dd_slice_of(err_buf, sizeof err_buf)), NULL,
+		                        NULL);
+		done(done_ctx, false);
+		return;
+	}
+	const dd_allocator* alloc = df_alloc();
+	df_delete_ctx* ctx = (df_delete_ctx*)alloc->alloc(alloc->ctx, sizeof *ctx);
+	if (ctx == NULL)
+	{
+		done(done_ctx, false);
+		return;
+	}
+	*ctx = (df_delete_ctx){.will_recycle = recycle, .done = done, .done_ctx = done_ctx};
+	df_item_set_init(&ctx->items);
+	(void)df_item_set_copy(&ctx->items, items);
+	execute_delete_items(ctx);
 }
 
 void df_frame_delete_items(const df_item_set* items)

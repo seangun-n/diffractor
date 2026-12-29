@@ -589,6 +589,8 @@ typedef struct df_selection_row
 	uint32_t group; /* consecutive facts on the same selection-panel line; 0 starts a new line */
 	bool has_link;
 	bool important;
+	bool differs;       /* a comparison's: the two values are not the same */
+	uint8_t item_state; /* the table's that shows it: UI_ITEM_* */
 } df_selection_row;
 
 /* ---- View state ---------------------------------------------------------------------------------------------- */

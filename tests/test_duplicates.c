@@ -270,6 +270,19 @@ static void should_compare_a_whole_collection_in_moments(dd_test* t)
 
 /* ---- What is remembered -------------------------------------------------------------------------------------- */
 
+static void say_apart(sets_fixture* f, size_t i, bool apart)
+{
+	const df_clip_set* set = set_at(f, i);
+	uint64_t looks[4];
+	size_t n = 0;
+	for (uint32_t k = 0; k < set->count && n < 4; ++k)
+	{
+		const df_set_member* m = (const df_set_member*)df_array_at(&f->sets.members, set->first + k);
+		looks[n++] = ((const df_set_clip*)df_array_at(&f->links.clips, m->clip))->look_key;
+	}
+	df_duplicate_memory_set_apart(&f->memory, (dd_view_u64){looks, n}, apart);
+}
+
 // Not duplicates is an answer for good: it holds after the program starts again, and after the clips are renamed and
 // tagged. One more copy than was answered for is asked about.
 static void should_keep_what_is_not_a_duplicate(dd_test* t)
@@ -291,15 +304,22 @@ static void should_keep_what_is_not_a_duplicate(dd_test* t)
 	sets_find(t, &f);
 	if (DD_EXPECT(t, f.sets.sets.count == 2))
 	{
-		df_duplicate_memory_set_apart(&f.memory, &f.links, &f.sets, set_at(&f, 0));
-		df_duplicate_memory_set_apart(&f.memory, &f.links, &f.sets, set_at(&f, 1));
+		say_apart(&f, 0, true);
+		say_apart(&f, 0, false); /* and thought better of it */
+		sets_find(t, &f);
+		DD_EXPECT(t, f.sets.sets.count == 2);
+		say_apart(&f, 0, true);
+		say_apart(&f, 1, true);
 	}
+	df_duplicate_memory_set_combined(&f.memory, UINT64_C(0xFEDCBA9876543210));
+	DD_EXPECT(t, !df_duplicate_memory_is_combined(&f.memory, 1));
 	DD_EXPECT(t, df_duplicate_memory_save(&f.memory));
 	sets_close(&f);
 
 	sets_open(&f);
 	df_duplicate_memory_load(&f.memory, path);
 	DD_EXPECT(t, df_duplicate_memory_content(&f.memory, df_cs("/v/a.mp4"), 1) == 77);
+	DD_EXPECT(t, df_duplicate_memory_is_combined(&f.memory, UINT64_C(0xFEDCBA9876543210)));
 	(void)add_clip(&f.seen, "/w/renamed.mp4", 1, 60, 0, 12, 0);
 	add_clip(&f.seen, "/w/tagged.mp4", 1, 60, 0, 12, 0)->clip.modified = 9;
 	(void)add_clip(&f.seen, "/v/c.mp4", 2, 60, 0, 12, 0);

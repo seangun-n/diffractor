@@ -38,6 +38,12 @@ const df_clip_set* df_duplicates_set_for_test(size_t i);
 /* The words of the clip'th cell of the set'th card: its name, facts and tags. */
 dd_string df_duplicates_cell_text_for_test(size_t set, size_t clip, uint32_t line);
 void df_duplicates_combine_for_test(size_t set, size_t clip);
+/* Asks to delete a clip, as its button does. */
+void df_duplicates_delete_for_test(size_t set, size_t clip);
+/* As the Not duplicates button; at once: as the second click of a double click. */
+void df_duplicates_apart_for_test(size_t set, bool at_once);
+/* Where its picture is, in the page's dips. */
+ld_rectf df_duplicates_picture_for_test(size_t set, size_t clip);
 
 #ifdef __cplusplus
 }

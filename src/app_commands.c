@@ -1366,6 +1366,8 @@ static const ui_menu_entry menu_media_details_entries[] = {
 static const ui_menu_entry menu_tag_order_entries[] = {{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_TAG_ORDER}};
 
 static const ui_menu_entry menu_keep_clip_entries[] = {{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_KEEP_CLIP}};
+static const ui_menu_entry menu_duplicate_clip_entries[] = {
+	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_DUPLICATE_CLIP}};
 
 static const ui_menu_entry menu_sidebar_entries[] = {
 	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_SIDEBAR_ROWS},
@@ -1738,6 +1740,10 @@ static const ui_menu menus_table[] = {
 	{.id = DF_MENU_KEEP_CLIP,
 	 .label = DF_T_DUPLICATE_COMBINE,
 	 .entries = menu_keep_clip_entries,
+	 .entry_count = 1},
+	{.id = DF_MENU_DUPLICATE_CLIP,
+	 .label = DF_T_DUPLICATE_CLIPS,
+	 .entries = menu_duplicate_clip_entries,
 	 .entry_count = 1},
 	{.id = DF_MENU_TAG_ORDER,
 	 .label = DF_T_SIDEBAR_TAGS_SORT,

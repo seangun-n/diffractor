@@ -654,6 +654,7 @@ void df_duplicate_memory_init(df_duplicate_memory* self)
 	memset(self, 0, sizeof *self);
 	df_array_init(&self->apart, sizeof(apart_pair));
 	df_array_init(&self->content, sizeof(file_content));
+	df_array_init(&self->combined, sizeof(uint64_t));
 	df_hash_init(&self->by_file);
 }
 
@@ -661,6 +662,7 @@ void df_duplicate_memory_free(df_duplicate_memory* self)
 {
 	df_array_free(&self->apart);
 	df_array_free(&self->content);
+	df_array_free(&self->combined);
 	df_hash_free(&self->by_file);
 }
 
@@ -710,6 +712,27 @@ uint64_t df_duplicate_memory_content(const df_duplicate_memory* self, dd_string 
 	return held->modified == modified ? held->content : 0;
 }
 
+bool df_duplicate_memory_is_combined(const df_duplicate_memory* self, uint64_t key)
+{
+	const uint64_t* p = (const uint64_t*)self->combined.p;
+	for (size_t i = 0; i < self->combined.count; ++i)
+	{
+		if (p[i] == key)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void df_duplicate_memory_set_combined(df_duplicate_memory* self, uint64_t key)
+{
+	if (!df_duplicate_memory_is_combined(self, key))
+	{
+		(void)df_array_append(&self->combined, dd_view_of(&key, sizeof key));
+	}
+}
+
 /* The number text begins with, moving text past it; false where there is none. */
 static bool take_number(const char** text, int base, uint64_t* out)
 {
@@ -720,11 +743,12 @@ static bool take_number(const char** text, int base, uint64_t* out)
 	return found;
 }
 
-/* One line of the file: "apart look look copies", or "content file modified content". */
+/* One line of the file: "apart look look copies", "content file modified content", or "combined set". */
 static void read_memory_line(df_duplicate_memory* self, const char* line)
 {
 	static const char apart[] = "apart ";
 	static const char content[] = "content ";
+	static const char combined[] = "combined ";
 	uint64_t a = 0;
 	uint64_t b = 0;
 	uint64_t n = 0;
@@ -744,12 +768,21 @@ static void read_memory_line(df_duplicate_memory* self, const char* line)
 			put_content(self, a, (int64_t)n, b);
 		}
 	}
+	else if (strncmp(line, combined, sizeof combined - 1) == 0)
+	{
+		line += sizeof combined - 1;
+		if (take_number(&line, 16, &a))
+		{
+			df_duplicate_memory_set_combined(self, a);
+		}
+	}
 }
 
 void df_duplicate_memory_load(df_duplicate_memory* self, dd_string path)
 {
 	df_array_clear(&self->apart);
 	df_array_clear(&self->content);
+	df_array_clear(&self->combined);
 	df_hash_clear(&self->by_file);
 	self->path = df_intern(path);
 	df_array bytes;
@@ -807,6 +840,12 @@ bool df_duplicate_memory_save(const df_duplicate_memory* self)
 		append_line(&bytes, line,
 		            snprintf(line, sizeof line, "content %016" PRIx64 " %" PRId64 " %016" PRIx64 "\n", c->file,
 		                     c->modified, c->content));
+	}
+	for (size_t i = 0; i < self->combined.count; ++i)
+	{
+		append_line(&bytes, line,
+		            snprintf(line, sizeof line, "combined %016" PRIx64 "\n",
+		                     *(const uint64_t*)df_array_at(&self->combined, i)));
 	}
 	char err[DF_LINE_CAP];
 	const dd_string failed = df_save_file_replacing(self->path, df_array_bytes(&bytes), false,
@@ -1118,24 +1157,31 @@ void df_clip_sets_find(const df_clip_links* links, const df_duplicate_memory* me
 	df_array_free(&members);
 }
 
-void df_duplicate_memory_set_apart(df_duplicate_memory* self, const df_clip_links* links, const df_clip_sets* sets,
-                                   const df_clip_set* set)
+void df_duplicate_memory_set_apart(df_duplicate_memory* self, dd_view_u64 looks, bool apart)
 {
-	for (uint32_t i = 0; i < set->count; ++i)
+	for (size_t i = 0; i < looks.len; ++i)
 	{
-		const df_set_member* x = (const df_set_member*)df_array_at(&sets->members, set->first + i);
-		const uint64_t look = clip_at(links, x->clip)->look_key;
 		uint32_t copies = 0;
-		for (uint32_t k = 0; k < set->count; ++k)
+		for (size_t k = 0; k < looks.len; ++k)
 		{
-			const df_set_member* y = (const df_set_member*)df_array_at(&sets->members, set->first + k);
-			copies += clip_at(links, y->clip)->look_key == look ? 1u : 0u;
+			copies += looks.p[k] == looks.p[i] ? 1u : 0u;
 		}
-		for (uint32_t k = i + 1; k < set->count; ++k)
+		for (size_t k = i + 1; k < looks.len; ++k)
 		{
-			const df_set_member* y = (const df_set_member*)df_array_at(&sets->members, set->first + k);
-			const uint64_t other = clip_at(links, y->clip)->look_key;
-			put_apart(self, look, other, other == look ? copies : 0u);
+			if (apart)
+			{
+				put_apart(self, looks.p[i], looks.p[k], looks.p[k] == looks.p[i] ? copies : 0u);
+				continue;
+			}
+			for (size_t n = self->apart.count; n-- > 0;)
+			{
+				const apart_pair* held = (const apart_pair*)df_array_at(&self->apart, n);
+				if ((held->a == looks.p[i] && held->b == looks.p[k]) ||
+				    (held->a == looks.p[k] && held->b == looks.p[i]))
+				{
+					df_array_remove(&self->apart, n);
+				}
+			}
 		}
 	}
 }
