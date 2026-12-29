@@ -488,8 +488,9 @@ static const ui_def sidebar_drive_def[] = {
 };
 /* The line above the tags: how they are sorted, which opens the list of ways to. */
 static const ui_def sidebar_sort_def[] = {
-	{.kind = UI_ROW, .children = 3, .pad_x = 4, .gap = 12, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_ROW, .children = 2, .pad_x = 4, .gap = 12, .align = UI_ALIGN_CENTRE},
 	{.kind = UI_LABEL, .style = UI_TEXT_STRONG, .field = ROW_TITLE},
+	{.kind = UI_ROW, .children = 2, .grow = 1, .gap = 2, .align = UI_ALIGN_CENTRE},
 	{.kind = UI_LABEL, .grow = 1, .style = UI_TEXT_LINK, .field = ROW_BADGE},
 	{.kind = UI_ICON, .style = UI_ICON_RECORD, .icon = DF_ICON_DOWN}, /* link_icon_color */
 };
