@@ -2745,10 +2745,12 @@ static void check_playing_marks(dd_test* t, ui_window* window, test_ui_host_ctx*
 		}
 		/* On the map its line is at the very bottom for the last clip, and at the very top for the first. */
 		float map_height = 0.0f;
-		DD_EXPECT(t, fabsf(df_view_items_playing_line_for_tests(&map_height) - map_height * 0.5f) < map_height * 0.1f);
+		float line = df_view_items_playing_line_for_tests(&map_height);
+		DD_EXPECT(t, map_height > 0.0f && fabsf(line - map_height * 0.5f) < map_height * 0.1f);
 		display->item1_key = df_listing_at_order(&state->listing, 59)->key;
 		playing_marks_shown(t, window, host, state, key, &button, &tile);
-		DD_EXPECT(t, df_view_items_playing_line_for_tests(&map_height) == map_height && map_height > 18.0f);
+		line = df_view_items_playing_line_for_tests(&map_height);
+		DD_EXPECT(t, line == map_height && map_height > 18.0f);
 		/* Another clip, above what shows now. */
 		display->item1_key = df_listing_at_order(&state->listing, 0)->key;
 		playing_marks_shown(t, window, host, state, key, &button, &tile);
