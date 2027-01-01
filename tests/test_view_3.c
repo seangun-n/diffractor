@@ -5518,7 +5518,7 @@ static void expect_playback_options(dd_test* t, zoom_stage* st, const ui_snapsho
 	st->hc.now_sec = 2.0;
 	ui_window_tick(st->w, st->hc.now_sec);
 	zoom_stage_frame(st);
-	const ui_snapshot_node tip = playback_node(t, st, UI_ROLE_TEXT, name);
+	const ui_snapshot_node tip = playback_node(t, st, UI_ROLE_TEXT, df_tt(DF_T_TIP_PLAYBACK_OPTIONS));
 	DD_EXPECT(t, tip.id != 0 && tip.surface != options.surface);
 
 	zoom_stage_press(st, at, 2.1);
