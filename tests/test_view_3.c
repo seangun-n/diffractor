@@ -1064,6 +1064,7 @@ static void should_reverse_a_sort_chosen_again(dd_test* t)
 		{DF_SORT_BY_DATE_MODIFIED, &st->sort_dates_descending, "date modified"},
 		{DF_SORT_BY_LAST_PLAYED, &st->sort_dates_descending, "last played"},
 		{DF_SORT_BY_TAG_COUNT, &st->sort_sizes_ascending, "number of tags"},
+		{DF_SORT_BY_PLAYS, &st->sort_sizes_ascending, "number of plays"},
 		{DF_SORT_BY_DEF, &st->sort_names_descending, "the default, by name"},
 	};
 	df_view_state_set_group_order(s, true, DF_GROUP_BY_FILE_TYPE, true, DF_SORT_BY_DEF);
@@ -1091,6 +1092,7 @@ static void should_reverse_a_sort_chosen_again(dd_test* t)
 		const char* turned;
 	} words[] = {
 		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_TAG_COUNT, "Most Tags", "Least Tags"},
+		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_PLAYS, "Most Played", "Least Played"},
 		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_LAST_PLAYED, "Recently Played", "Least Recently Played"},
 		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_NAME, "Name A to Z", "Name Z to A"},
 		{DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_SIZE, "Largest First", "Smallest First"},

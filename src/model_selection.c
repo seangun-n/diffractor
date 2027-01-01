@@ -3739,8 +3739,30 @@ void df_view_state_set_menu_open_for_test(bool open)
 	g_menu_open_for_test = open;
 }
 
+void df_view_state_record_plays(df_view_state* self)
+{
+	if (self->ended_plays > 0 && self->item_index != NULL)
+	{
+		df_index_state_record_played(self->item_index, self->ended_path, self->ended_plays);
+		self->ended_recorded = sys_utc_now();
+	}
+	self->ended_plays = 0;
+}
+
+/* A short video that repeats is recorded once a minute, with how often it played, not each time around: the folder is
+   written and listed again for it. */
+static bool plays_are_due(const df_view_state* self)
+{
+	return self->ended_plays > 0 && (self->display == NULL || self->display->item1_key != self->ended_key ||
+	                                 sys_utc_now() - self->ended_recorded >= INT64_C(600000000));
+}
+
 void df_view_state_tick(df_view_state* self, double time_now)
 {
+	if (self != NULL && plays_are_due(self))
+	{
+		df_view_state_record_plays(self);
+	}
 	if (self != NULL && self->open_query_pending && self->has_unpublished_open)
 	{
 		start_open_query(self);
@@ -3803,16 +3825,18 @@ void df_view_state_tick(df_view_state* self, double time_now)
 			if (is_media_end && display_item != NULL && display_type->group == &df_file_group_video &&
 			    self->item_index != NULL)
 			{
-				/* A short video that repeats is recorded once a minute, not each time around: nothing has played since,
-				   so the order is the same. */
-				const int64_t now = sys_utc_now();
-				if (display_item->key != self->ended_key || now - self->ended_recorded >= INT64_C(600000000))
+				if (display_item->key != self->ended_key)
 				{
 					uint8_t path_buf[DF_PATH_CAP];
+					df_view_state_record_plays(self); /* the last one's */
 					self->ended_key = display_item->key;
-					self->ended_recorded = now;
-					df_index_state_record_played(self->item_index,
-					                             df_item_path(display_item, dd_slice_of(path_buf, sizeof path_buf)));
+					self->ended_path = df_intern(df_item_path(display_item, dd_slice_of(path_buf, sizeof path_buf)));
+					self->ended_recorded = 0;
+				}
+				self->ended_plays += 1;
+				if (plays_are_due(self))
+				{
+					df_view_state_record_plays(self);
 				}
 			}
 

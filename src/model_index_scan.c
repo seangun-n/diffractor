@@ -1040,6 +1040,7 @@ typedef struct df_played_payload
 	df_index_state* self;
 	dd_string path; /* interned */
 	int64_t when;
+	uint32_t plays;
 } df_played_payload;
 
 static void record_played_task(dd_view_u8 payload)
@@ -1049,7 +1050,7 @@ static void record_played_task(dd_view_u8 payload)
 		return;
 	}
 	const df_played_payload* p = (const df_played_payload*)payload.p;
-	const dd_status st = df_played_record(p->path, p->when);
+	const dd_status st = df_played_record(p->path, p->when, p->plays);
 	if (st != DD_OK)
 	{
 		df_log(df_cs("last played"), dd_status_name(st));
@@ -1058,9 +1059,9 @@ static void record_played_task(dd_view_u8 payload)
 	df_index_state_queue_deferred_validation(p->self, sys_path_folder(p->path), false);
 }
 
-void df_index_state_record_played(df_index_state* self, dd_string path)
+void df_index_state_record_played(df_index_state* self, dd_string path, uint32_t plays)
 {
-	const df_played_payload p = {self, df_intern(path), sys_utc_now()};
+	const df_played_payload p = {self, df_intern(path), sys_utc_now(), plays};
 	const dd_status st = df_async_post(DF_QUEUE_WORK, record_played_task, DF_PAYLOAD(p));
 	if (st != DD_OK && !df_app_is_closing())
 	{
@@ -4562,6 +4563,7 @@ static bool only_playback_differs(const df_index_folder* before, const df_index_
 	{
 		df_index_file file = before->files[i];
 		file.last_played = after->files[i].last_played;
+		file.plays = after->files[i].plays;
 		file.metadata.media_position = after->files[i].metadata.media_position;
 		if (memcmp(&file, &after->files[i], sizeof file) != 0) /* unlike padding only asks for a pass too many */
 		{

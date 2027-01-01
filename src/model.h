@@ -782,6 +782,8 @@ typedef struct df_view_state
 	double playback_end_last_position;
 	uint64_t ended_key; /* the video that last played to its end, and when that was recorded: sys time, UTC */
 	int64_t ended_recorded;
+	dd_string ended_path; /* interned */
+	uint32_t ended_plays; /* how often it has since: yet to be recorded */
 
 	bool has_pending_edit_crop;
 	df_pending_edit_crop pending_edit_crop;
@@ -1040,6 +1042,8 @@ dd_status df_view_state_selected_tags(const df_view_state* self, df_array* out_c
 
 void df_view_state_load_display_state(df_view_state* self);
 void df_view_state_close(const df_view_state* self);
+/* Records the times a repeating video has played to its end since it was last recorded. */
+void df_view_state_record_plays(df_view_state* self);
 void df_view_state_tick(df_view_state* self, double time_now);
 
 /* Lists the clips that look like item, a video, closest first (docs/looks.md). */

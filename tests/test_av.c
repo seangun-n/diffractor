@@ -2814,6 +2814,7 @@ static dd_string shown_order(const df_listing* listing, dd_slice_u8 out)
 
 // Sort by Last played puts the video that most recently reached its end first and what never did last, whichever way
 // the dates run. Only reaching the end counts: a video stopped part way is not played, and one skipped ahead in is.
+// Sort by Number of plays counts every time, those of a video that repeats too, which are written once a minute.
 static void should_sort_by_the_videos_last_played_to_their_end(dd_test* t)
 {
 	uint8_t root_buf[DF_PATH_CAP];
@@ -2833,7 +2834,8 @@ static void should_sort_by_the_videos_last_played_to_their_end(dd_test* t)
 		dd_arena_free(&scratch);
 	}
 	/* Played long ago, by this folder's own account. */
-	DD_EXPECT_OK(t, df_played_record(df_path_combine(root, df_cs("d.mp4"), dd_slice_of(path_buf, sizeof path_buf)), 1000));
+	DD_EXPECT_OK(t, df_played_record(df_path_combine(root, df_cs("d.mp4"), dd_slice_of(path_buf, sizeof path_buf)),
+	                                 1000, 2));
 
 	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_DEFERRED);
 	if (!DD_EXPECT(t, fx != NULL))
@@ -2868,14 +2870,20 @@ static void should_sort_by_the_videos_last_played_to_their_end(dd_test* t)
 			df_view_state_tick(s, now + 0.1);
 			if (i == 2)
 			{
-				df_av_session_seek(session, df_av_session_end_time(session) - 1.0, false, false);
-				for (int32_t step = 0; step < 300 && df_av_session_is_playing(session); ++step)
+				for (uint32_t play = 1; play <= 3; ++play)
 				{
-					df_av_session_process_io(session, no_wake, NULL, no_wake, NULL);
-					(void)df_av_session_process_video(session, no_wake, NULL, INT32_MAX);
-					now += 0.02;
-					(void)df_av_session_update_for_present(session, now, NULL);
-					df_view_state_tick(s, now);
+					df_av_session_seek(session, df_av_session_end_time(session) - 1.0, false, false);
+					df_av_session_set_state(session, DF_AV_PLAY_PLAYING);
+					for (int32_t step = 0; step < 300 && df_av_session_is_playing(session); ++step)
+					{
+						df_av_session_process_io(session, no_wake, NULL, no_wake, NULL);
+						(void)df_av_session_process_video(session, no_wake, NULL, INT32_MAX);
+						now += 0.02;
+						(void)df_av_session_update_for_present(session, now, NULL);
+						df_view_state_tick(s, now);
+					}
+					df_expect_u32_eq(t, play - 1, s->ended_plays, "the first is written at once, the rest wait",
+					                 __FILE__, __LINE__);
 				}
 			}
 			else
@@ -2901,6 +2909,27 @@ static void should_sort_by_the_videos_last_played_to_their_end(dd_test* t)
 	df_view_state_update_item_groups(s);
 	df_expect_text_eq(t, df_cs("d.mp4 c.mp4 a.mp4 b.mp4"), shown_order(&s->listing, order),
 	                  "oldest first, what was never played still last", __FILE__, __LINE__);
+
+	/* Another video shows, so what the last one's repeats were counted to is written. */
+	df_view_state_select_by_name(s, df_cs(names[0]), false);
+	df_view_state_update_selection(s);
+	df_view_state_tick(s, df_av_now());
+	DD_EXPECT(t, s->ended_plays == 0);
+	(void)df_async_drain(1024);
+	const bool ascending = df_setting()->sort_sizes_ascending;
+	df_setting()->sort_sizes_ascending = false;
+	df_view_state_set_group_order(s, true, DF_GROUP_BY_FILE_TYPE, true, DF_SORT_BY_PLAYS);
+	DD_EXPECT(t, df_test_fixture_browse(fx, root));
+	df_expect_text_eq(t, df_cs("c.mp4 d.mp4 a.mp4 b.mp4"), shown_order(&s->listing, order),
+	                  "three plays, two, and none by name", __FILE__, __LINE__);
+	df_view_state_choose_sort(s, DF_SORT_BY_PLAYS);
+	df_view_state_update_item_groups(s);
+	df_expect_text_eq(t, df_cs("a.mp4 b.mp4 d.mp4 c.mp4"), shown_order(&s->listing, order),
+	                  "chosen again it starts with what was never played", __FILE__, __LINE__);
+	bool reversible = false;
+	df_expect_text_eq(t, df_cs("Least Played"), df_view_state_sort_text(s, &reversible), "and says so", __FILE__,
+	                  __LINE__);
+	df_setting()->sort_sizes_ascending = ascending;
 
 	df_setting()->auto_play = auto_play;
 	df_setting()->auto_advance = auto_advance;

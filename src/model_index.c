@@ -1723,6 +1723,7 @@ static void populate_df_item_from_file(df_item* item, uint64_t key, const df_ind
 		item->file_created = file->file_created;
 		item->modified = file->file_modified;
 		item->last_played = file->last_played;
+		item->plays = file->plays;
 		item->media_created = df_index_file_created(file);
 		item->crc32c = file->crc32c;
 		item->duplicates = file->duplicates;
@@ -4104,21 +4105,25 @@ static bool take_played_times(dd_string folder_path, df_array* files)
 	for (size_t i = 0; st == DD_OK && i < times.count; ++i)
 	{
 		const df_played_entry* entry = (const df_played_entry*)df_array_at(&times, i);
-		st = df_hash_put(&by_name, df_hash_string_nocase(entry->name), (uint64_t)entry->played);
+		st = df_hash_put(&by_name, df_hash_string_nocase(entry->name), (uint64_t)i + 1);
 	}
 
 	bool changed = false;
 	for (size_t i = 0; st == DD_OK && i < files->count; ++i)
 	{
 		df_index_file* file = (df_index_file*)df_array_at(files, i);
-		uint64_t played = 0;
+		uint64_t at = 0;
 		if (file->ft != NULL && file->ft->group == &df_file_group_video)
 		{
-			(void)df_hash_get(&by_name, df_hash_string_nocase(file->name), &played);
+			(void)df_hash_get(&by_name, df_hash_string_nocase(file->name), &at);
 		}
-		if (file->last_played != (int64_t)played)
+		const df_played_entry* entry = at != 0 ? (const df_played_entry*)df_array_at(&times, (size_t)at - 1) : NULL;
+		const int64_t played = entry != NULL ? entry->played : 0;
+		const uint32_t plays = entry != NULL ? entry->plays : 0;
+		if (file->last_played != played || file->plays != plays)
 		{
-			file->last_played = (int64_t)played;
+			file->last_played = played;
+			file->plays = plays;
 			changed = true;
 		}
 	}

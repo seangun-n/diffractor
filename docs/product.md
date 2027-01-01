@@ -661,6 +661,11 @@ the Related group leave them out, and a search typed never does.
 **Sort by Number of tags** lists what holds the most tags first and what holds none last, in a tie by name. It shares
 size's direction: with smallest items first, what is still to be tagged leads.
 
+**Sort by Number of plays** lists the videos that most often reached their end first and those that never did last, or the
+other way round with smallest items first; a tie goes by name. Every time counts, a video repeating included, though a
+short one that repeats is written once a minute and as another is shown. The counts are kept with the times below, and a
+video with a time from before they were counts as played once.
+
 **Sort by Last played** lists the videos that most recently reached their end first, or last with oldest dates
 first; a video that never did follows them all either way. Reaching the end is what counts, skipping ahead on the way
 or not; stopping part way does not. The times are in one hidden file, `.diffractor-played`, in each folder a video was

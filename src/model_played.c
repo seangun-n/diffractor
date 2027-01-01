@@ -6,7 +6,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Purpose: Reads and writes the hidden file that keeps when a folder's videos were last played to their end. It is
-// UTF-8 text: a heading with the format's version, then a line for each video, its time and its name.
+// UTF-8 text: a heading with the format's version, then a line for each video, its time and its name. One played more than
+// once has a second line after that, x, how often and its name, which versions that keep only times pass over.
 
 #include "model_played.h"
 
@@ -53,6 +54,17 @@ static dd_string next_line(dd_string text, size_t* pos)
 	return (dd_string){text.p + start, end - start};
 }
 
+/* The number line starts with, *at moved past its digits; 0 where there is none. */
+static int64_t leading_number(dd_string line, size_t* at)
+{
+	int64_t n = 0;
+	while (*at < line.len && line.p[*at] >= '0' && line.p[*at] <= '9' && n <= (INT64_MAX - 9) / 10)
+	{
+		n = n * 10 + (line.p[(*at)++] - '0');
+	}
+	return n;
+}
+
 static dd_status parse_entries(dd_string text, df_array* out_entries)
 {
 	size_t pos = 0;
@@ -63,23 +75,33 @@ static dd_status parse_entries(dd_string text, df_array* out_entries)
 	while (pos < text.len)
 	{
 		const dd_string line = next_line(text, &pos);
-		int64_t played = 0;
-		size_t i = 0;
-		while (i < line.len && line.p[i] >= '0' && line.p[i] <= '9' && played <= (INT64_MAX - 9) / 10)
-		{
-			played = played * 10 + (line.p[i++] - '0');
-		}
-		if (i == 0 || i + 1 >= line.len || line.p[i] != ' ' || played == 0)
+		const bool counts = line.len > 0 && line.p[0] == 'x';
+		size_t i = counts ? 1 : 0;
+		const int64_t number = leading_number(line, &i);
+		if (number == 0 || i + 1 >= line.len || line.p[i] != ' ')
 		{
 			continue; /* not a time and a name: a damaged line loses only itself */
+		}
+		const dd_string name = {line.p + i + 1, line.len - i - 1};
+		if (counts)
+		{
+			df_played_entry* above = out_entries->count > 0
+			                             ? (df_played_entry*)df_array_at(out_entries, out_entries->count - 1)
+			                             : NULL;
+			if (above != NULL && dd_string_eq(above->name, name))
+			{
+				above->plays = number < UINT32_MAX ? (uint32_t)number : UINT32_MAX;
+			}
+			continue;
 		}
 		df_played_entry* entry = (df_played_entry*)df_array_push(out_entries);
 		if (entry == NULL)
 		{
 			return DD_NO_MEMORY;
 		}
-		entry->name = df_intern((dd_string){line.p + i + 1, line.len - i - 1});
-		entry->played = played;
+		entry->name = df_intern(name);
+		entry->played = number;
+		entry->plays = 1;
 	}
 	return DD_OK;
 }
@@ -137,6 +159,13 @@ static dd_status append_text(df_array* bytes, dd_string text)
 	return st;
 }
 
+static dd_status append_line(df_array* bytes, const char* number, dd_string name)
+{
+	dd_status st = append_text(bytes, df_cs(number));
+	st = st == DD_OK ? append_text(bytes, name) : st;
+	return st == DD_OK ? append_text(bytes, df_cs("\n")) : st;
+}
+
 /* Writes bytes beside path and puts them in its place, hidden before they arrive, so the folder never shows them. */
 static dd_status write_hidden(dd_string path, dd_view_u8 bytes)
 {
@@ -186,16 +215,13 @@ static dd_status write_entries(dd_string folder, const df_array* entries)
 	for (size_t i = 0; st == DD_OK && i < entries->count; ++i)
 	{
 		const df_played_entry* entry = (const df_played_entry*)df_array_at(entries, i);
-		char time_buf[32];
-		(void)snprintf(time_buf, sizeof time_buf, "%" PRId64 " ", entry->played);
-		st = append_text(&bytes, df_cs(time_buf));
-		if (st == DD_OK)
+		char number[32];
+		(void)snprintf(number, sizeof number, "%" PRId64 " ", entry->played);
+		st = append_line(&bytes, number, entry->name);
+		if (st == DD_OK && entry->plays > 1)
 		{
-			st = append_text(&bytes, entry->name);
-		}
-		if (st == DD_OK)
-		{
-			st = append_text(&bytes, df_cs("\n"));
+			(void)snprintf(number, sizeof number, "x%" PRIu32 " ", entry->plays);
+			st = append_line(&bytes, number, entry->name);
 		}
 	}
 	if (st == DD_OK)
@@ -218,7 +244,7 @@ static size_t find_entry(const df_array* entries, dd_string name)
 	return entries->count;
 }
 
-static dd_status set_entry(df_array* entries, dd_string name, int64_t played)
+static dd_status set_entry(df_array* entries, dd_string name, int64_t played, uint32_t plays)
 {
 	for (size_t i = 0; i < name.len; ++i)
 	{
@@ -236,14 +262,15 @@ static dd_status set_entry(df_array* entries, dd_string name, int64_t played)
 	}
 	entry->name = df_intern(name);
 	entry->played = played;
+	entry->plays = plays;
 	return DD_OK;
 }
 
-dd_status df_played_record(dd_string path, int64_t when)
+dd_status df_played_record(dd_string path, int64_t when, uint32_t plays)
 {
 	const dd_string folder = sys_path_folder(path);
 	const dd_string name = sys_path_file_name(path);
-	if (folder.len == 0 || name.len == 0 || when <= 0)
+	if (folder.len == 0 || name.len == 0 || when <= 0 || plays == 0)
 	{
 		return DD_INVALID_ARGUMENT;
 	}
@@ -253,7 +280,9 @@ dd_status df_played_record(dd_string path, int64_t when)
 	dd_status st = df_played_read(folder, &entries);
 	if (st == DD_OK)
 	{
-		st = set_entry(&entries, name, when);
+		const size_t at = find_entry(&entries, name);
+		const uint32_t before = at < entries.count ? ((const df_played_entry*)df_array_at(&entries, at))->plays : 0;
+		st = set_entry(&entries, name, when, plays < UINT32_MAX - before ? before + plays : UINT32_MAX);
 	}
 	if (st == DD_OK)
 	{
@@ -324,6 +353,7 @@ dd_status df_played_move(df_folder_move_view files, bool* out_changed)
 		}
 		entry->name = files.p[i].to;
 		entry->played = ((const df_played_entry*)df_array_at(&from->entries, at))->played;
+		entry->plays = ((const df_played_entry*)df_array_at(&from->entries, at))->plays;
 		df_array_remove(&from->entries, at);
 		from->changed = true;
 	}
@@ -332,10 +362,10 @@ dd_status df_played_move(df_folder_move_view files, bool* out_changed)
 	{
 		const df_played_entry* entry = (const df_played_entry*)df_array_at(&taken, i);
 		played_folder* to = folder_of(&folders, sys_path_folder(entry->name));
-		const dd_status st = to == NULL ? DD_NO_MEMORY
-		                     : to->read != DD_OK
-		                         ? to->read
-		                         : set_entry(&to->entries, sys_path_file_name(entry->name), entry->played);
+		const dd_status st = to == NULL          ? DD_NO_MEMORY
+		                     : to->read != DD_OK ? to->read
+		                                         : set_entry(&to->entries, sys_path_file_name(entry->name),
+		                                                     entry->played, entry->plays);
 		if (st == DD_OK)
 		{
 			to->changed = true;

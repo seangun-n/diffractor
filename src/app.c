@@ -44,6 +44,7 @@
 #include "model_index.h"
 #include "model_items.h"
 #include "model_locations.h"
+#include "model_played.h"
 #include "model_search.h"
 #include "platform_media_shell.h"
 #include "ui_dialog.h"
@@ -4957,6 +4958,10 @@ void df_app_stop(void* ctx)
 	/* The pool first, so no task it runs can post to a database queue that has stopped; then the database workers,
 	   which write what is pending and close their databases on their own threads (database_stopping). */
 	df_async_stop_pool();
+	if (vs->ended_plays > 0)
+	{
+		(void)df_played_record(vs->ended_path, sys_utc_now(), vs->ended_plays); /* no worker writes the file now */
+	}
 	df_async_stop();
 	df_command_status_discard_at_shutdown();
 	df_mcp_end_jobs();

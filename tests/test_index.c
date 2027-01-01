@@ -1197,6 +1197,22 @@ static int64_t stored_played_time(dd_test* t, dd_string folder, const char* name
 	return played;
 }
 
+/* How often it says name was played; 0: never. */
+static uint32_t stored_plays(dd_test* t, dd_string folder, const char* name)
+{
+	df_array entries;
+	df_array_init(&entries, sizeof(df_played_entry));
+	DD_EXPECT_OK(t, df_played_read(folder, &entries));
+	uint32_t plays = 0;
+	for (size_t i = 0; i < entries.count; ++i)
+	{
+		const df_played_entry* entry = (const df_played_entry*)df_array_at(&entries, i);
+		plays = dd_string_eq(entry->name, df_cs(name)) ? entry->plays : plays;
+	}
+	df_array_free(&entries);
+	return plays;
+}
+
 // A folder is copied to be changed, under a lock every reader of the index waits for. A pass that finds copies writes
 // a folder once for each thing it found, however many files it changed, not once a file: in a folder of thousands that
 // kept playback and everything else waiting for many seconds.
@@ -1305,7 +1321,7 @@ static void should_not_sum_the_collection_again_when_a_video_was_played(dd_test*
 	df_index_state_scan_uncached(&storage->index, &df_test_cancel, df_test_cancel_gen);
 
 	/* Another program's index wrote the time, so the folder is read for it. */
-	DD_EXPECT_OK(t, df_played_record(path, sys_utc_now()));
+	DD_EXPECT_OK(t, df_played_record(path, sys_utc_now(), 1));
 	df_view_test_clear_invalidated();
 	df_index_state_queue_validate_changed_folders(&storage->index, (dd_view_string){&root, 1});
 	df_expect_bool_eq(t, true, last_played_of(&storage->index, path) > 0, "the time is read", __FILE__, __LINE__);
@@ -1369,7 +1385,7 @@ static void should_keep_when_a_video_was_last_played_in_its_folder(dd_test* t)
 	df_expect_i64_eq(t, 0, last_played_of(&storage->index, path), "never played", __FILE__, __LINE__);
 
 	const int64_t start = sys_utc_now();
-	df_index_state_record_played(&storage->index, path);
+	df_index_state_record_played(&storage->index, path, 1);
 	df_expect_bool_eq(t, true, last_played_of(&storage->index, path) >= start, "the index has the time at once",
 	                  __FILE__, __LINE__);
 	df_expect_i64_eq(t, 0, last_played_of(&storage->index, unplayed), "for the video that played alone", __FILE__,
@@ -1414,10 +1430,10 @@ static void should_move_last_played_times_with_their_videos(dd_test* t)
 	const dd_string b = df_intern(combine_path(root, df_cs("b.mp4"), room));
 	const dd_string c = df_intern(combine_path(root, df_cs("c.mp4"), room));
 	const dd_string to = df_intern(combine_path(dest, df_cs("renamed.mp4"), room));
-	DD_EXPECT_OK(t, df_played_record(a, 100));
-	DD_EXPECT_OK(t, df_played_record(b, 200));
-	DD_EXPECT_OK(t, df_played_record(c, 300));
-	DD_EXPECT_OK(t, df_played_record(a, 150));
+	DD_EXPECT_OK(t, df_played_record(a, 100, 1));
+	DD_EXPECT_OK(t, df_played_record(b, 200, 1));
+	DD_EXPECT_OK(t, df_played_record(c, 300, 1));
+	DD_EXPECT_OK(t, df_played_record(a, 150, 1));
 
 	const df_folder_move moves[] = {{a, b}, {b, a}, {c, to}};
 	bool changed = false;
@@ -1429,10 +1445,25 @@ static void should_move_last_played_times_with_their_videos(dd_test* t)
 	df_expect_i64_eq(t, 300, stored_played_time(t, dest, "renamed.mp4"), "for the other, renamed", __FILE__, __LINE__);
 
 	const dd_string own = df_intern(combine_path(root, df_cs(DF_PLAYED_FILE_NAME), room));
+	df_expect_u32_eq(t, 2, stored_plays(t, root, "b.mp4"), "with how often it was played", __FILE__, __LINE__);
+	df_expect_u32_eq(t, 1, stored_plays(t, root, "a.mp4"), "as b's went to a", __FILE__, __LINE__);
+
+	/* A file from before plays were counted: what it has a time for was played once. A count with no time above it, or
+	   for another video, is passed over, as versions that keep only times pass over every count. */
+	const char* before = "Diffractor last played 1\n70 x1 a.mp4\nx4 b.mp4\n80 b.mp4\nx5 b.mp4\nx0 b.mp4\n90 c.mp4\n";
+	DD_EXPECT_OK(t, sys_path_delete(own, NULL));
+	DD_EXPECT(t, df_test_write_file(own, dd_view_of(before, strlen(before))));
+	df_expect_u32_eq(t, 1, stored_plays(t, root, "x1 a.mp4"), "a name that looks like a count", __FILE__, __LINE__);
+	df_expect_u32_eq(t, 5, stored_plays(t, root, "b.mp4"), "a count", __FILE__, __LINE__);
+	df_expect_u32_eq(t, 1, stored_plays(t, root, "c.mp4"), "a time alone", __FILE__, __LINE__);
+	DD_EXPECT_OK(t, df_played_record(c, 95, 3));
+	df_expect_u32_eq(t, 4, stored_plays(t, root, "c.mp4"), "which more plays add to", __FILE__, __LINE__);
+	df_expect_i64_eq(t, 80, stored_played_time(t, root, "b.mp4"), "the others staying", __FILE__, __LINE__);
+
 	const char* later = "Diffractor last played 9\nunknown\n";
 	DD_EXPECT_OK(t, sys_path_delete(own, NULL)); /* Windows opens no hidden file to write it over */
 	DD_EXPECT(t, df_test_write_file(own, dd_view_of(later, strlen(later))));
-	DD_EXPECT_STATUS(t, DD_UNSUPPORTED, df_played_record(a, 400));
+	DD_EXPECT_STATUS(t, DD_UNSUPPORTED, df_played_record(a, 400, 1));
 	df_array bytes;
 	df_array_init(&bytes, 1);
 	DD_EXPECT_OK(t, df_test_read_file(own, &bytes));

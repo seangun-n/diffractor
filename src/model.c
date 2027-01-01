@@ -3495,6 +3495,7 @@ static bool* sort_direction(df_group_by group, df_sort_by order)
 	{
 	case DF_SORT_BY_NAME: return &st->sort_names_descending;
 	case DF_SORT_BY_TAG_COUNT:
+	case DF_SORT_BY_PLAYS:
 	case DF_SORT_BY_SIZE: return &st->sort_sizes_ascending;
 	case DF_SORT_BY_DATE_CREATED:
 	case DF_SORT_BY_DATE_MODIFIED:
@@ -3559,6 +3560,7 @@ dd_string df_view_state_sort_text(const df_view_state* self, bool* reversible)
 	case DF_SORT_BY_NAME: return df_tt(st->sort_names_descending ? DF_T_SORTED_NAME_Z_TO_A : DF_T_SORTED_NAME_A_TO_Z);
 	case DF_SORT_BY_SIZE: return df_tt(smallest ? DF_T_SORTED_SMALLEST_FIRST : DF_T_SORTED_LARGEST_FIRST);
 	case DF_SORT_BY_TAG_COUNT: return df_tt(smallest ? DF_T_SORTED_LEAST_TAGS : DF_T_SORTED_MOST_TAGS);
+	case DF_SORT_BY_PLAYS: return df_tt(smallest ? DF_T_SORTED_LEAST_PLAYED : DF_T_SORTED_MOST_PLAYED);
 	case DF_SORT_BY_DATE_CREATED: return df_tt(newest ? DF_T_SORTED_NEWEST_CREATED : DF_T_SORTED_OLDEST_CREATED);
 	case DF_SORT_BY_DATE_ORIGINAL: return df_tt(newest ? DF_T_SORTED_NEWEST_ORIGINAL : DF_T_SORTED_OLDEST_ORIGINAL);
 	case DF_SORT_BY_DATE_MODIFIED:

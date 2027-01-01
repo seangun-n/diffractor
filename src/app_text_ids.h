@@ -1690,11 +1690,15 @@ typedef enum df_text_id
 	DF_T_FACES_CLEAR_NAME_HINT = 1670,
 	DF_T_FACES_STACK_OPEN_FMT = 1671,
 	DF_T_FACES_TIP_TICK_VIDEO = 1672,
+	DF_T_COMMAND_SORT_PLAYS = 1673,
+	DF_T_SORT_BY_PLAYS = 1674,
+	DF_T_SORTED_MOST_PLAYED = 1675,
+	DF_T_SORTED_LEAST_PLAYED = 1676,
 } df_text_id;
 
 enum
 {
-	DF_TEXT_COUNT = 1673 /* ids 0 to DF_TEXT_COUNT - 1 */
+	DF_TEXT_COUNT = 1677 /* ids 0 to DF_TEXT_COUNT - 1 */
 };
 
 typedef enum df_plural_id
