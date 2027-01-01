@@ -88,6 +88,8 @@ enum
 	PICTURE_READS = 2, /* at once, so a drive that seeks is not asked for a page of frames together */
 	TIMER_TICK = 1,
 	TICK_MS = 250,
+	TIMER_OPEN = 2,
+	OPEN_WAIT_MS = 300, /* a second click that comes later than this is a click of its own */
 	FIND_AGAIN_MS = 3000,
 	FACTS_MS = 1000,
 	SAVE_EVERY = 20,
@@ -305,6 +307,10 @@ typedef struct dup_state
 	df_clip_sets sets; /* as last found, in an order of their own */
 	df_array cards;    /* dup_set */
 	df_array members;  /* dup_member */
+	df_search opened;  /* the listing last opened from here */
+	bool has_opened;
+	dd_string waiting; /* interned: the clip that was clicked and is about to open */
+	float left_at;     /* how far down the page was when it was last left */
 	df_hash skipped; /* files whose drive was not there when they were to be read: df_item_key -> 1 */
 	uint32_t shown;  /* cards */
 	dup_picture pictures[PICTURES];
@@ -471,6 +477,29 @@ static void write_cell(dup_cell* cell, const dup_member* m, bool open, const ui_
 	show_part(&cell->remove.control, live && open);
 }
 
+static bool has_tags_to_combine(const dup_set* card);
+
+/* What tells clips that are the same film apart. */
+static df_text_id what_films_differ_in(const dup_set* card)
+{
+	dd_string name = {NULL, 0};
+	bool names_differ = false;
+	for (uint32_t i = 0; i < cells_of(card); ++i)
+	{
+		const dup_member* m = member_at(card, i);
+		if (is_live(m))
+		{
+			const dd_string its = sys_path_file_name(m->clip.path);
+			names_differ |= name.len > 0 && !dd_string_eq(name, its);
+			name = its;
+		}
+	}
+	const bool tags_differ = has_tags_to_combine(card);
+	return names_differ || live_cells(card) < 2
+	           ? (tags_differ ? DF_T_DUPLICATE_ONLY_NAMES : DF_T_DUPLICATE_ONLY_THE_NAME)
+	           : (tags_differ ? DF_T_DUPLICATE_ONLY_FOLDERS : DF_T_DUPLICATE_ONLY_THE_FOLDER);
+}
+
 static dd_string what_differs(const dup_set* card)
 {
 	const df_clip_set* set = &card->set;
@@ -480,7 +509,7 @@ static dd_string what_differs(const dup_set* card)
 	             : set->pictures_differ ? DF_T_DUPLICATE_SMALLER_PICTURE
 	             : set->likeness != DF_CLIP_SAME_FILM
 	                 ? (set->sizes_differ ? DF_T_DUPLICATE_SMALLER_FILE : DF_T_DUPLICATE_SAVED_OTHERWISE)
-	                 : DF_T_DUPLICATE_ONLY_NAMES);
+	                 : what_films_differ_in(card));
 }
 
 /* Puts in missing the tags that the clips from (bits by cell) have and none of the clips to has. */
@@ -1302,8 +1331,16 @@ static void paint_cell(const ui_paint_event* p, const dup_member* m)
 /* Leaves the page for a listing. Back comes back to it. */
 static void open_listing(const df_search* search, dd_view_string selected)
 {
+	if (state.s != NULL && df_search_eq(&state.s->search, search))
+	{
+		/* The clips are still listed from the last time, so opening them adds no step to go back from. */
+		df_history_state_return_to_items(&state.s->history, search, (dd_view_string){NULL, 0},
+		                                 (dd_view_string){NULL, 0});
+	}
 	if (state.s != NULL && df_view_state_open(state.s, search, selected))
 	{
+		state.opened = *search;
+		state.has_opened = true;
 		state.s->view_mode = DF_VIEW_TYPE_ITEMS;
 		df_frame_view_changed(DF_VIEW_TYPE_ITEMS);
 	}
@@ -1859,6 +1896,45 @@ static bool is_cell_part(uint32_t id, uint32_t part, uint32_t* cell)
 	return true;
 }
 
+/* Opens the clip that was clicked, unless it has gone in the meantime. */
+static void open_waiting(void)
+{
+	const dd_string path = state.waiting;
+	state.waiting = df_string_empty();
+	(void)ui_view_timer(&state.block.view, TIMER_OPEN, 0);
+	for (size_t set = 0; path.len > 0 && set < state.cards.count; ++set)
+	{
+		for (uint32_t i = 0; i < cells_of(set_at(set)); ++i)
+		{
+			if (is_live(member_at(set_at(set), i)) && dd_string_eq(member_at(set_at(set), i)->clip.path, path))
+			{
+				open_clips(set, 1u << i);
+				return;
+			}
+		}
+	}
+}
+
+/* One click opens a clip, and people double-click too. Opening waits for the second click, which would otherwise land on
+   whatever the clips' own page has in that place. */
+static void open_clicked(size_t set, uint32_t cell)
+{
+	const dd_string path = member_at(set_at(set), cell)->clip.path;
+	const bool second = state.waiting.len > 0 && dd_string_eq(state.waiting, path);
+	state.waiting = path;
+	if (second)
+	{
+		open_waiting();
+		return;
+	}
+	(void)ui_view_timer(&state.block.view, TIMER_OPEN, OPEN_WAIT_MS);
+}
+
+void df_duplicates_open_waiting_for_test(void)
+{
+	open_waiting();
+}
+
 static uint32_t duplicates_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
 {
 	(void)app;
@@ -1870,12 +1946,20 @@ static uint32_t duplicates_fn(void* app, ui_view* view, const ui_event* e, ui_re
 	case UI_EV_OPENED:
 		(void)ui_view_timer(view, TIMER_TICK, TICK_MS);
 		(void)ui_focus(view, 0);
+		/* The keyboard goes to the page's first control, and the page with it: back to where it was left. */
+		state.block.scroll.scroll.offset.y = state.left_at;
+		ui_update(view, ID_DUP_SCROLL);
 		return UI_DONE;
 
 	case UI_EV_TIMER:
 		if (e->id == TIMER_TICK)
 		{
 			tick();
+			return UI_DONE;
+		}
+		if (e->id == TIMER_OPEN)
+		{
+			open_waiting();
 			return UI_DONE;
 		}
 		break;
@@ -1922,7 +2006,7 @@ static uint32_t duplicates_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			         dd_string_eq(pressed_path, member_at(set_at(set), cell)->clip.path))
 			{
 				pressed_path = df_string_empty();
-				open_clips(set, 1u << cell);
+				open_clicked(set, cell);
 				return UI_DONE;
 			}
 		}
@@ -1943,7 +2027,7 @@ static uint32_t duplicates_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		if (is_cell_part(e->id, CELL_NAME, &cell))
 		{
-			open_clips((size_t)e->item, 1u << cell);
+			open_clicked((size_t)e->item, cell);
 			return UI_DONE;
 		}
 		if (is_cell_part(e->id, CELL_DELETE, &cell))
@@ -2168,6 +2252,7 @@ static void duplicates_activate(df_view_state* s, ld_size extent)
 static void duplicates_deactivate(df_view_state* s)
 {
 	state.active = false;
+	state.left_at = state.block.scroll.scroll.offset.y;
 	state.find_due = false;
 	(void)df_cancel_begin(&state.check_cancel);
 	save_memory();
@@ -2227,7 +2312,21 @@ void df_duplicates_open(df_view_state* s)
 {
 	ensure_ready();
 	forget_places();
+	state.left_at = 0.0f;
 	df_view_state_open_in_history(s, DF_VIEW_TYPE_DUPLICATES, NULL);
+}
+
+bool df_duplicates_return(df_view_state* s)
+{
+	const df_history_entry* before = NULL;
+	if (!state.has_opened || s->view_mode != DF_VIEW_TYPE_ITEMS || !df_search_eq(&state.opened, &s->search) ||
+	    !df_history_state_entry_at(&s->history, -1, &before) || before->view != DF_VIEW_TYPE_DUPLICATES)
+	{
+		return false;
+	}
+	df_view_state_stop(s);
+	df_view_state_browse_back(s);
+	return s->view_mode == DF_VIEW_TYPE_DUPLICATES;
 }
 
 bool df_duplicates_clip_count(uint32_t* out)
@@ -2320,4 +2419,9 @@ void df_duplicates_apart_for_test(size_t set, bool at_once)
 {
 	set_at(set)->apart_ms = at_once ? df_now_ms() : 0;
 	set_apart(set, !set_at(set)->apart);
+}
+
+dd_string df_duplicates_differs_for_test(size_t set)
+{
+	return set < state.block.repeat.count ? df_cs(state.block.cards[set].differs_buf) : df_string_empty();
 }

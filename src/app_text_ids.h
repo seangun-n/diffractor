@@ -1683,11 +1683,14 @@ typedef enum df_text_id
 	DF_T_TAG_COPY_ALL = 1663,
 	DF_T_PLACE_ALL_HINT = 1664,
 	DF_T_PLACE_OPEN_HINT = 1665,
+	DF_T_DUPLICATE_ONLY_THE_NAME = 1666,
+	DF_T_DUPLICATE_ONLY_FOLDERS = 1667,
+	DF_T_DUPLICATE_ONLY_THE_FOLDER = 1668,
 } df_text_id;
 
 enum
 {
-	DF_TEXT_COUNT = 1666 /* ids 0 to DF_TEXT_COUNT - 1 */
+	DF_TEXT_COUNT = 1669 /* ids 0 to DF_TEXT_COUNT - 1 */
 };
 
 typedef enum df_plural_id

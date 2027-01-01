@@ -12,6 +12,7 @@
 // says how a search was answered, or that the collection is being read the first time.
 
 #include "view_items.h"
+#include "view_duplicates.h"
 #include "view_media.h"
 #include "view_movie.h"
 
@@ -7087,6 +7088,11 @@ static void sync_named_people(df_face_book* book, dd_string path)
    there are none or that the item has not been read. Called as a video plays, so what has not changed is left alone. */
 static void sync_item_faces(df_view_state* s)
 {
+	/* A closed view keeps no changes to what it shows, so nothing may be noted as listed before it is open again. */
+	if (!ui_view_shown(&state.block.view))
+	{
+		return;
+	}
 	const bool one = s->display != NULL && df_display_state_is_one(s->display);
 	const df_item* item = one ? df_listing_find(&s->listing, s->display->item1_key) : NULL;
 	df_face_search* fs = s->item_index != NULL ? s->item_index->faces : NULL;
@@ -7534,6 +7540,17 @@ static void items_end_comparison(df_view_state* s)
 	sync_media_pane(s);
 	(void)ui_focus(&state.block.view, ID_MEDIA_VIEWER);
 	df_frame_invalidate_view(DF_VIEW_INVALID_APP_LAYOUT | DF_VIEW_INVALID_TOOLTIP);
+}
+
+/* Escape out of clips that were opened from the Duplicates page goes back to the page. */
+static bool escape_to_duplicates(df_view_state* s)
+{
+	/* What the picture or the listing is in the middle of goes first. */
+	const df_display_state* d = s->display;
+	const bool busy = s->is_full_screen || (d != NULL && d->comparing) || !df_filter_is_empty(&s->filter) ||
+	                  (d != NULL && (d->c64 != NULL || df_display_state_is_playing_slideshow(d) ||
+	                                 df_display_state_is_zoom_mode(d)));
+	return !busy && df_duplicates_return(s);
 }
 
 static bool items_cancel_comparison(df_view_state* s)
@@ -8073,12 +8090,40 @@ static ld_rectf tiles_map(const ui_tiles_state* t, float* scale)
 	return (ld_rectf){room.width - width, 0.0f, width, drawn};
 }
 
+/* Purpose: where on the map the playing clip's line is: at its very top for the first row, at its very bottom for the
+   last, and in step with what the map draws between. */
 static float playing_mark_y(const ui_tiles_state* t, const playing_place* at)
 {
 	float scale;
 	const ld_rectf map = tiles_map(t, &scale);
-	const float half = (float)PLAYING_MARK_HEIGHT * 0.5f;
-	return df_clamp_f32((at->tile.y + at->tile.height * 0.5f) * scale, half, fmaxf(half, map.height - half));
+	const float middle = at->tile.y + at->tile.height * 0.5f;
+	const ui_binding* b = &t->items.binding;
+	const uint32_t count = b->order != NULL ? b->order_count : b->count;
+	const playing_place first = count > 0 ? tiles_place_of(t, 0) : (playing_place){0};
+	const playing_place last = count > 0 ? tiles_place_of(t, count - 1) : (playing_place){0};
+	const float from = first.tile.y + first.tile.height * 0.5f;
+	const float to = last.tile.y + last.tile.height * 0.5f;
+	if (!first.found || !last.found || to <= from)
+	{
+		return df_clamp_f32(middle * scale, 0.0f, map.height);
+	}
+	return df_clamp_f32((middle - from) / (to - from), 0.0f, 1.0f) * map.height;
+}
+
+/* Where what takes a press on the line starts: round the line, but inside the map. */
+static float playing_press_y(const ui_tiles_state* t, const playing_place* at)
+{
+	float scale;
+	const float room = tiles_map(t, &scale).height - (float)PLAYING_MARK_HEIGHT;
+	return df_clamp_f32(playing_mark_y(t, at) - (float)PLAYING_MARK_HEIGHT * 0.5f, 0.0f, fmaxf(0.0f, room));
+}
+
+float df_view_items_playing_line_for_tests(float* map_height)
+{
+	const playing_place at = find_playing(state.bound_model);
+	float scale;
+	*map_height = tiles_map(&state.block.tiles, &scale).height;
+	return at.found ? playing_mark_y(&state.block.tiles, &at) : -1.0f;
 }
 
 /* -1: the clip is above what shows; 1: below; 0: it shows, at least in part. */
@@ -8101,7 +8146,7 @@ static void place_playing_marks(const df_view_state* s)
 	float scale;
 	const ld_rectf map = tiles_map(&b->tiles, &scale);
 	const bool mapped = at.found && map.width > 0.0f;
-	const int16_t before = (int16_t)(mapped ? lroundf(playing_mark_y(&b->tiles, &at)) - PLAYING_MARK_HEIGHT / 2 : 0);
+	const int16_t before = (int16_t)(mapped ? lroundf(playing_press_y(&b->tiles, &at)) : 0);
 	const int16_t wide = (int16_t)lroundf(map.width);
 	ui_def* const mark_before = items_def_of(ID_PLAYING_MARK_BEFORE);
 	ui_def* const mark = items_def_of(ID_PLAYING_MARK);
@@ -8292,17 +8337,20 @@ static void paint_playing_marks(const ui_paint_event* p, const df_view_state* s)
 	}
 	if (map.width > 0.0f)
 	{
-		const float mid = top + playing_mark_y(t, &at) * k;
+		/* All of the line stays on the map, and all of the arrow beside it. */
+		const float thick = 2.0f * k;
+		const float mid = top + df_clamp_f32(playing_mark_y(t, &at) * k, thick, fmaxf(thick, map.height * k - thick));
 		const float x = left + map.x * k;
 		const float half = (float)PLAYING_MARK_ARROW * 0.75f * k;
+		const float arrow = df_clamp_f32(mid, top + half, fmaxf(top + half, top + map.height * k - half));
 		const ld_rect bar = {(int32_t)lroundf(x), (int32_t)lroundf(mid - 2.0f * k), p->pixels.right,
 		                     (int32_t)lroundf(mid + 2.0f * k)};
 		const ld_rect round = {bar.left, bar.top - 1, bar.right, bar.bottom + 1};
 		draw_list_fill_rect(p->rec, round, ui_color_draw(UINT32_C(0xFF101010)));
 		draw_list_fill_rect(p->rec, bar, ink);
-		draw_list_fill_triangle(p->rec, (ld_pointf){x - (float)PLAYING_MARK_ARROW * k, mid - half},
+		draw_list_fill_triangle(p->rec, (ld_pointf){x - (float)PLAYING_MARK_ARROW * k, arrow - half},
 		                        (ld_pointf){x + 2.0f * k, mid},
-		                        (ld_pointf){x - (float)PLAYING_MARK_ARROW * k, mid + half}, ink);
+		                        (ld_pointf){x - (float)PLAYING_MARK_ARROW * k, arrow + half}, ink);
 	}
 }
 
@@ -8504,6 +8552,11 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		if (e->id == ID_ITEMS_TILES)
 		{
+			/* The list takes the Escape key itself while a clip is selected, and only says that nothing is now. */
+			if (e->in.selection.count == 0 && e->via == UI_VIA_KEY && escape_to_duplicates(s))
+			{
+				return UI_DONE;
+			}
 			s->selection_anchor_key = e->in.selection.anchor;
 			if (e->in.selection.focus != 0)
 			{
@@ -9609,7 +9662,7 @@ static void items_display_changed(df_view_state* s)
 
 static bool items_escape(df_view_state* s)
 {
-	return items_cancel_comparison(s);
+	return items_cancel_comparison(s) || escape_to_duplicates(s);
 }
 
 static const df_view_bars items_bars_def = {

@@ -197,6 +197,8 @@ void df_view_items_c64_frame_changed(const df_view_state* state);
 void df_view_items_trim_offscreen(df_view_state* s, bool force);
 /* The tile collection's control id, for tests to address its events. */
 uint32_t df_view_items_tiles_id_for_tests(void);
+/* Where the playing clip's line is on the map beside the tiles, or -1, and how high the map is drawn. */
+float df_view_items_playing_line_for_tests(float* map_height);
 uint32_t df_view_items_sort_details_id_for_tests(void);
 
 /* The faces found, or whom they are taken for, may have changed: the shown item's are listed again. UI thread. */

@@ -2743,9 +2743,16 @@ static void check_playing_marks(dd_test* t, ui_window* window, test_ui_host_ctx*
 			const float centre = (float)tile.y + (float)tile.height * 0.5f;
 			DD_EXPECT(t, tile.width != 0 && fabsf(centre - middle) < 3.0f);
 		}
+		/* On the map its line is at the very bottom for the last clip, and at the very top for the first. */
+		float map_height = 0.0f;
+		DD_EXPECT(t, fabsf(df_view_items_playing_line_for_tests(&map_height) - map_height * 0.5f) < map_height * 0.1f);
+		display->item1_key = df_listing_at_order(&state->listing, 59)->key;
+		playing_marks_shown(t, window, host, state, key, &button, &tile);
+		DD_EXPECT(t, df_view_items_playing_line_for_tests(&map_height) == map_height && map_height > 18.0f);
 		/* Another clip, above what shows now. */
 		display->item1_key = df_listing_at_order(&state->listing, 0)->key;
 		playing_marks_shown(t, window, host, state, key, &button, &tile);
+		DD_EXPECT(t, df_view_items_playing_line_for_tests(&map_height) == 0.0f);
 		DD_EXPECT(t, button.width != 0 && (float)button.y < middle);
 		/* A preview under the pointer has the tiles laid out again: until they are, the marks stay. */
 		tiles->rows_valid = 0;
@@ -9591,8 +9598,14 @@ static void should_keep_duplicate_sets_in_their_places(dd_test* t)
 		                           ? 0u
 		                           : 1u;
 		const size_t untagged = dd_string_eq(name[tags_at][0], df_cs("clip_0412.avi")) ? 0u : 1u;
+		df_expect_text_eq(t, df_tt(DF_T_DUPLICATE_ONLY_NAMES), df_duplicates_differs_for_test(tags_at),
+		                  "one of them has a tag", __FILE__, __LINE__);
+		df_expect_text_eq(t, df_tt(DF_T_DUPLICATE_ONLY_THE_NAME), df_duplicates_differs_for_test(1 - tags_at),
+		                  "neither has tags", __FILE__, __LINE__);
 		df_duplicates_combine_for_test(tags_at, untagged);
 		duplicates_settle(p);
+		df_expect_text_eq(t, df_tt(DF_T_DUPLICATE_ONLY_THE_NAME), df_duplicates_differs_for_test(tags_at),
+		                  "the same tags now", __FILE__, __LINE__);
 		for (size_t i = 0; i < 4; ++i)
 		{
 			df_expect_text_eq(t, name[i / 2][i % 2], df_duplicates_cell_text_for_test(i / 2, i % 2, 0), "in its place",
@@ -9616,6 +9629,20 @@ static void should_keep_duplicate_sets_in_their_places(dd_test* t)
 			(void)ui_window_input(p->w, &in);
 			in.kind = UI_IN_POINTER_UP;
 			(void)ui_window_input(p->w, &in);
+			df_expect_i32_eq(t, DF_VIEW_TYPE_DUPLICATES, (int32_t)s->view_mode, "a second click may come", __FILE__,
+			                 __LINE__);
+			if (i % 2 == 0)
+			{
+				df_duplicates_open_waiting_for_test();
+			}
+			else
+			{
+				in.kind = UI_IN_POINTER_DOWN;
+				in.clicks = 2;
+				(void)ui_window_input(p->w, &in);
+				in.kind = UI_IN_POINTER_UP;
+				(void)ui_window_input(p->w, &in);
+			}
 			(void)df_async_drain(1024);
 			df_view_state_update_item_groups(s);
 			df_view_state_update_selection(s);
@@ -9625,10 +9652,21 @@ static void should_keep_duplicate_sets_in_their_places(dd_test* t)
 				df_expect_text_eq(t, name[i / 2][i % 2], ((const df_item*)df_array_at(&s->selected.items, 0))->name,
 				                  "and no other", __FILE__, __LINE__);
 			}
-			(void)df_view_state_browse_back(s);
+			/* Escape leaves full screen first, and then goes back to the page, the first time and after that. */
+			s->is_full_screen = true;
+			(void)df_view_items_ops.escape(s);
+			df_expect_i32_eq(t, DF_VIEW_TYPE_ITEMS, (int32_t)s->view_mode, "full screen first", __FILE__, __LINE__);
+			s->is_full_screen = false;
+			DD_EXPECT(t, df_view_items_ops.escape(s));
+			df_expect_i32_eq(t, DF_VIEW_TYPE_DUPLICATES, (int32_t)s->view_mode, "Escape returns", __FILE__, __LINE__);
 			duplicates_settle(p);
 		}
 	}
+	/* A folder that was opened on its own has nothing to go back to. */
+	(void)df_test_fixture_browse(p->fx, f.root);
+	(void)df_async_drain(1024);
+	s->view_mode = DF_VIEW_TYPE_ITEMS;
+	DD_EXPECT(t, !df_view_items_ops.escape(s));
 	duplicates_close(t, &f);
 }
 
@@ -10420,6 +10458,34 @@ static void should_mark_a_suggested_face_apart_from_a_confirmed_one(dd_test* t)
 	show_tile_item(p, 1);
 	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
 	df_expect_u32_eq(t, 0, df_view_items_face_marks_for_tests(0), "one confirmed has none", __FILE__, __LINE__);
+	item_faces_end(t, &f);
+}
+
+// A name given in Faces, with Items closed behind it, was noted as listed though a closed view cannot show its section: the
+// faces below the clip were gone on return, until another clip was chosen.
+static void should_show_the_faces_below_an_item_after_a_change_made_elsewhere(dd_test* t)
+{
+	item_faces_test f;
+	if (!item_faces_begin(t, &f))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	df_view_state* s = &p->fx->state;
+	show_tile_item(p, 0);
+	df_face_search_configure(p->fx->index.faces, true, true, true);
+	df_view_items_faces_changed(s);
+	ui_frame frame = {0};
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	DD_EXPECT(t, shows_named(t, p, UI_ROLE_LINK, df_cs("Robin")));
+
+	DD_EXPECT_OK(t, ui_window_set_view(p->w, 1, NULL, NULL, NULL));
+	(void)df_face_book_create(&p->fx->index.faces->book, df_cs("Somebody new"));
+	df_view_items_faces_changed(s);
+	DD_EXPECT_OK(t, ui_window_set_view(p->w, 1, df_view_items_ops.view(), df_view_items_ops.fn, s));
+	df_view_items_faces_changed(s);
+	(void)ui_window_frame(p->w, &p->hc.scratch, &frame);
+	DD_EXPECT(t, shows_named(t, p, UI_ROLE_LINK, df_cs("Robin")));
 	item_faces_end(t, &f);
 }
 
@@ -12143,6 +12209,8 @@ static const dd_test_case view_2_cases[] = {
      should_select_faces_with_shift_and_show_buttons_under_the_pointer},
 	{"Should mark a suggested face apart from a confirmed one",
      should_mark_a_suggested_face_apart_from_a_confirmed_one},
+	{"Should show the faces below an item after a change made elsewhere",
+     should_show_the_faces_below_an_item_after_a_change_made_elsewhere},
 	{"Should leave the first row of faces in sight below a tall video",
      should_leave_the_first_row_of_faces_in_sight_below_a_tall_video},
 	{"Should keep the clip a face opened selected", should_keep_the_clip_a_face_opened_selected},

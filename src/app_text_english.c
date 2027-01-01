@@ -1678,6 +1678,9 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Copy all tags"),
 	DD_STR("Shows everything in this folder, without the search and the filter."),
 	DD_STR("Opens this folder."),
+	DD_STR("Only the name differs"),
+	DD_STR("Only the folder and tags differ"),
+	DD_STR("Only the folder differs"),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3347,6 +3350,9 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("tag_copy_all"),
 	DD_STR("place_all_hint"),
 	DD_STR("place_open_hint"),
+	DD_STR("duplicate_only_the_name"),
+	DD_STR("duplicate_only_folders"),
+	DD_STR("duplicate_only_the_folder"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

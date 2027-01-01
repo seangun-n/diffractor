@@ -24,6 +24,8 @@ extern const df_view_ops df_view_duplicates_ops;
 
 /* Opens the page, as an entry of the history that Back leads to. */
 void df_duplicates_open(df_view_state* s);
+/* From the clips it opened, with nothing else opened since: back to the page, where it was left. Else false. */
+bool df_duplicates_return(df_view_state* s);
 /* The clips in its sets, once it has found them this session. Any thread. */
 bool df_duplicates_clip_count(uint32_t* out);
 
@@ -42,8 +44,12 @@ void df_duplicates_combine_for_test(size_t set, size_t clip);
 void df_duplicates_delete_for_test(size_t set, size_t clip);
 /* As the Not duplicates button; at once: as the second click of a double click. */
 void df_duplicates_apart_for_test(size_t set, bool at_once);
+/* What a card says its clips differ in. */
+dd_string df_duplicates_differs_for_test(size_t set);
 /* Where its picture is, in the page's dips. */
 ld_rectf df_duplicates_picture_for_test(size_t set, size_t clip);
+/* Ends the wait for a second click on a clip. */
+void df_duplicates_open_waiting_for_test(void);
 
 #ifdef __cplusplus
 }

@@ -226,7 +226,8 @@ side at one moment of the film. A link on it leads to the list of copied files o
   to a copy that stays, and deletes only once they have been written. The last copy is not offered.
 - **Nothing moves while the page is open.** Sets, and the clips in each, keep the places they had when the page opened,
   whatever is done to them: a deleted clip stays, dimmed, and says what became of it. What is settled goes with *Close
-  Duplicates*. Going to a clip and back is not closing it.
+  Duplicates*. Going to a clip and back is not closing it. Escape and Back
+  both lead from the clips to the page as it was left; out of full screen, Escape takes a second press.
 - The answers and what was read of the files are in `diffractor-duplicates.txt` beside the settings, not in the cache, so
   that rebuilding the index keeps them. The sidebar counts the page's clips once they have been found.
 
