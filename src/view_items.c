@@ -9206,7 +9206,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		if (e->id == ID_VIDEO_OPTIONS)
 		{
-			(void)ui_reply_text(reply, df_tt(DF_T_COMMAND_PLAYBACK_MENU));
+			(void)ui_reply_text(reply, df_tt(DF_T_TIP_PLAYBACK_OPTIONS));
 			return UI_ANSWERED;
 		}
 		if (e->id == ID_SELECTION_NAME)

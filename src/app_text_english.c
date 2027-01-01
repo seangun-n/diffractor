@@ -1689,6 +1689,15 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Number of plays"),
 	DD_STR("Most Played"),
 	DD_STR("Least Played"),
+	DD_STR("Show only clips here with this in the file name. Press Esc or the x to clear it."),
+	DD_STR("Size of the previews"),
+	DD_STR("Size of the face pictures"),
+	DD_STR("Show only people with this in their name"),
+	DD_STR("Playback options: volume, repeat, autoplay and more"),
+	DD_STR("Choose how clips are grouped and sorted"),
+	DD_STR("Show only the photos here. Press again to show everything."),
+	DD_STR("Show only the videos here. Press again to show everything."),
+	DD_STR("Show only the audio files here. Press again to show everything."),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3369,6 +3378,15 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("sort_by_plays"),
 	DD_STR("sorted_most_played"),
 	DD_STR("sorted_least_played"),
+	DD_STR("tip_filter_items"),
+	DD_STR("tip_preview_size"),
+	DD_STR("tip_face_size"),
+	DD_STR("tip_filter_people"),
+	DD_STR("tip_playback_options"),
+	DD_STR("tip_grouped_by"),
+	DD_STR("tip_only_photos"),
+	DD_STR("tip_only_videos"),
+	DD_STR("tip_only_audio"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

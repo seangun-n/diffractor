@@ -265,9 +265,10 @@ which sit in panels that wrap into as many columns as the available width allows
 
 The item list owns its filters, recursion, grouping, sorting, density and size controls. The filter box,
 thumbnail size, media type filters, recursion, totals and grouping sit in the status bar, in reach
-however far the list scrolls. Media type buttons count the unfiltered results and show which filters are active;
+however far the list scrolls. Media type buttons count the unfiltered results and show which filters are active, and are there only where the results
+hold more than one kind or one is pressed;
 the totals to their right count only what is displayed. The final button names the current grouping and opens
-the Group/Sort menu. Density is chosen per group. Optional query-specific rows head the results and only
+the Group/Sort menu. Each says what it does when pointed at. Esc in the filter box clears it. Density is chosen per group. Optional query-specific rows head the results and only
 navigate or present: they change no grouping, sorting, focus or selection. The first of them, when there
 is one, says how a search was answered or that the collection is being read for the first time
 ([navigation and search](#navigation-and-search)). A captured control keeps its value and position while its
@@ -945,7 +946,9 @@ another, and Enter accepts what it holds; after Down or Up the first Enter only 
 Under them are tags as buttons that put
 a tag into the editor or take it out: the removable ones - every tag the selection has - first, then the common and
 the favourite ones. The common ones are the 20 whole tags on the most files, never one on no file. The window is as tall as they need, up to the main window's height. The tags last accepted are there again the next time, selected, so typing replaces them, as does the first tag pressed; the next ones pressed join it.
-The window opens in the lower right corner of the main one, over as little of what plays as it can.
+The window opens in the lower right corner of the main one, over as little of what plays as it can: while a tag is
+being typed, those offered take the place of the others, as it is no taller for them, and over full screen it does not
+name the one item it is for. Once accepted it closes, and how far the writing is shows only after half a second of it.
 What it writes goes to the items selected as it opened. A video that ends while the window is open stops there,
 and a slideshow waits. Escape and
 Cancel write nothing. The Tags view reviews a tag renamed or removed everywhere.

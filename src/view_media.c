@@ -300,6 +300,7 @@ static ui_def media_def[] = {
       .id = ID_PIC_OPTIONS,
       .label = DF_T_COMMAND_PLAYBACK_MENU,
       .style = UI_BUTTON_MENU,
+      .flags = UI_TOOLTIP,
       .icon = DF_ICON_MEDIA_OPTIONS,
       .group = DF_MENU_PLAYBACK,
       .state = offsetof(df_media_view_block, pic_options)},
@@ -1737,6 +1738,11 @@ static uint32_t media_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == ID_OVERLAY_NAME && media_state.overlay_file.len != 0)
 		{
 			(void)ui_reply_text(reply, media_state.overlay_file);
+			return UI_ANSWERED;
+		}
+		if (e->id == ID_PIC_OPTIONS || e->id == ID_OVERLAY_OPTIONS)
+		{
+			(void)ui_reply_text(reply, df_tt(DF_T_TIP_PLAYBACK_OPTIONS));
 			return UI_ANSWERED;
 		}
 		if (e->id == ID_OVERLAY_TO_CLIPS)

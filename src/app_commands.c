@@ -400,17 +400,17 @@ static const ui_command cmd_table[DF_COMMAND_COUNT] = {
 	},
 	[DF_CMD_FILTER_AUDIO] = {
 		.id = DF_CMD_FILTER_AUDIO, .label = DF_T_COMMAND_FILTER_AUDIO, .name = DD_STR("filter_audio"),
-		.icon = DF_ICON_AUDIO, .flags = UI_COMMAND_CHECKABLE | UI_COMMAND_TEXT,
+		.tip = DF_T_TIP_ONLY_AUDIO, .icon = DF_ICON_AUDIO, .flags = UI_COMMAND_CHECKABLE | UI_COMMAND_TEXT,
 		.group = DF_CMD_GROUP_SELECTION, .tier = UI_AGENT_TIER_READ
 	},
 	[DF_CMD_FILTER_PHOTOS] = {
 		.id = DF_CMD_FILTER_PHOTOS, .label = DF_T_COMMAND_FILTER_PHOTOS, .name = DD_STR("filter_photos"),
-		.icon = DF_ICON_PHOTO, .flags = UI_COMMAND_CHECKABLE | UI_COMMAND_TEXT,
+		.tip = DF_T_TIP_ONLY_PHOTOS, .icon = DF_ICON_PHOTO, .flags = UI_COMMAND_CHECKABLE | UI_COMMAND_TEXT,
 		.group = DF_CMD_GROUP_SELECTION, .tier = UI_AGENT_TIER_READ
 	},
 	[DF_CMD_FILTER_VIDEOS] = {
 		.id = DF_CMD_FILTER_VIDEOS, .label = DF_T_COMMAND_FILTER_VIDEOS, .name = DD_STR("filter_videos"),
-		.icon = DF_ICON_VIDEO, .flags = UI_COMMAND_CHECKABLE | UI_COMMAND_TEXT,
+		.tip = DF_T_TIP_ONLY_VIDEOS, .icon = DF_ICON_VIDEO, .flags = UI_COMMAND_CHECKABLE | UI_COMMAND_TEXT,
 		.group = DF_CMD_GROUP_SELECTION, .tier = UI_AGENT_TIER_READ
 	},
 	[DF_CMD_GROUP_ALBUM] = {
@@ -577,7 +577,7 @@ static const ui_command cmd_table[DF_COMMAND_COUNT] = {
 	},
 	[DF_CMD_MENU_GROUP_TOOLBAR] = {
 		.id = DF_CMD_MENU_GROUP_TOOLBAR, .label = DF_T_COMMAND_VIEW_SORT, .name = DD_STR("menu_group_toolbar"),
-		.icon = DF_ICON_GROUP, .flags = UI_COMMAND_TEXT,
+		.tip = DF_T_TIP_GROUPED_BY, .icon = DF_ICON_GROUP, .flags = UI_COMMAND_TEXT,
 		.group = DF_CMD_GROUP_NONE, .tier = UI_AGENT_TIER_READ
 	},
 	[DF_CMD_MENU_LANGUAGE] = {
@@ -718,7 +718,7 @@ static const ui_command cmd_table[DF_COMMAND_COUNT] = {
 	},
 	[DF_CMD_PLAYBACK_MENU] = {
 		.id = DF_CMD_PLAYBACK_MENU, .label = DF_T_COMMAND_PLAYBACK_MENU, .name = DD_STR("playback_menu"),
-		.icon = DF_ICON_MEDIA_OPTIONS, .group = DF_CMD_GROUP_MEDIA_PLAYBACK, .tier = UI_AGENT_TIER_READ
+		.tip = DF_T_TIP_PLAYBACK_OPTIONS, .icon = DF_ICON_MEDIA_OPTIONS, .group = DF_CMD_GROUP_MEDIA_PLAYBACK, .tier = UI_AGENT_TIER_READ
 	},
 	[DF_CMD_PLAYBACK_OTHER_SCREEN_CAPTIONS] = {
 		.id = DF_CMD_PLAYBACK_OTHER_SCREEN_CAPTIONS, .label = DF_T_COMMAND_OTHER_SCREEN_CAPTIONS,

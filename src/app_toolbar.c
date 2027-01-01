@@ -298,10 +298,10 @@ static const ui_def status_def[] = {
 	 .state = offsetof(df_status_view, face_filter), .buffer = offsetof(df_status_view, face_filter_text),
 	 .capacity = sizeof(((df_status_view*)0)->face_filter_text), .extra = offsetof(df_status_view, face_filter_undo),
 	 .extra_capacity = sizeof(((df_status_view*)0)->face_filter_undo), .label = DF_T_FACES_FILTER,
-	 .style = UI_EDIT_SEARCH, .flags = UI_HIDDEN},
+	 .style = UI_EDIT_SEARCH, .flags = UI_HIDDEN | UI_TOOLTIP},
 	{.kind = UI_SLIDER, .id = DF_STATUS_FACE_SIZE, .width = 100, .min_width = 56,
 	 .state = offsetof(df_status_view, face_size), .style = UI_SLIDER_HORIZONTAL,
-	 .flags = UI_NO_FOCUS | UI_HIDDEN, .min = DF_FACES_MIN_TILE_SIZE, .max = DF_FACES_MAX_TILE_SIZE, .step = 4.0},
+	 .flags = UI_NO_FOCUS | UI_HIDDEN | UI_TOOLTIP, .min = DF_FACES_MIN_TILE_SIZE, .max = DF_FACES_MAX_TILE_SIZE, .step = 4.0},
 	{.kind = UI_LABEL, .id = DF_STATUS_TEXT, .grow = 1, .state = offsetof(df_status_view, status),
 	 .buffer = offsetof(df_status_view, status_text), .capacity = sizeof(((df_status_view*)0)->status_text),
 	 .flags = UI_TOOLTIP},
@@ -309,12 +309,12 @@ static const ui_def status_def[] = {
 	 .flags = UI_HIDDEN, .max = 1.0},
 	{.kind = UI_ROW, .children = 8, .id = DF_STATUS_ITEMS, .gap = 2, .state = offsetof(df_status_view, items)},
 	{.kind = UI_SLIDER, .id = DF_STATUS_ITEM_SIZE, .width = 84, .state = offsetof(df_status_view, item_size),
-	 .style = UI_SLIDER_HORIZONTAL, .flags = UI_NO_FOCUS, .min = 0.0, .max = DF_ITEM_SCALE_POSITION_MAX, .step = 1.0},
+	 .style = UI_SLIDER_HORIZONTAL, .flags = UI_NO_FOCUS | UI_TOOLTIP, .min = 0.0, .max = DF_ITEM_SCALE_POSITION_MAX, .step = 1.0},
 	{.kind = UI_EDIT, .id = DF_STATUS_ITEM_FILTER, .width = 128, .min_width = 80,
 	 .state = offsetof(df_status_view, item_filter), .buffer = offsetof(df_status_view, item_filter_text),
 	 .capacity = sizeof(((df_status_view*)0)->item_filter_text), .extra = offsetof(df_status_view, item_filter_undo),
 	 .extra_capacity = sizeof(((df_status_view*)0)->item_filter_undo), .label = DF_T_FILTER,
-	 .style = UI_EDIT_SEARCH, .flags = UI_EDIT_LIGHT},
+	 .style = UI_EDIT_SEARCH, .flags = UI_EDIT_LIGHT | UI_TOOLTIP},
 	{.kind = UI_BUTTON, .id = DF_STATUS_ITEM_PHOTOS, .state = offsetof(df_status_view, item_photos),
 	 .buffer = offsetof(df_status_view, item_photos_text), .capacity = sizeof(((df_status_view*)0)->item_photos_text),
 	 .command = DF_CMD_FILTER_PHOTOS, .style = UI_BUTTON_FLAT, .flags = UI_NO_FOCUS},
@@ -379,6 +379,18 @@ ui_view* df_toolbar_status_view(void)
 {
 	return &status_state.view;
 }
+
+/* What the controls of the status bar that run no command say when pointed at. */
+static const struct
+{
+	uint32_t id;
+	df_text_id tip;
+} status_tips[] = {
+	{DF_STATUS_ITEM_FILTER, DF_T_TIP_FILTER_ITEMS},
+	{DF_STATUS_ITEM_SIZE, DF_T_TIP_PREVIEW_SIZE},
+	{DF_STATUS_FACE_FILTER, DF_T_TIP_FILTER_PEOPLE},
+	{DF_STATUS_FACE_SIZE, DF_T_TIP_FACE_SIZE},
+};
 
 static void status_labels(float width)
 {
@@ -585,6 +597,30 @@ static uint32_t layout_task_buttons(const df_view_bars* bars, int32_t width, boo
 	return overflow_count;
 }
 
+uint32_t df_toolbar_kind_buttons(const df_view_state* s)
+{
+	const struct
+	{
+		uint32_t kind;
+		df_file_group_ref group;
+	} kinds[] = {
+		{DF_TOOLBAR_KIND_PHOTOS, &df_file_group_photo},
+		{DF_TOOLBAR_KIND_VIDEOS, &df_file_group_video},
+		{DF_TOOLBAR_KIND_AUDIO, &df_file_group_audio},
+	};
+	uint32_t held = 0;
+	uint32_t chosen = 0;
+	uint32_t held_count = 0;
+	for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; ++i)
+	{
+		const bool holds = df_view_state_count_total(s, kinds[i].group) > 0;
+		held |= holds ? kinds[i].kind : 0;
+		held_count += holds ? 1u : 0u;
+		chosen |= df_filter_has_group(&s->filter, kinds[i].group) ? kinds[i].kind : 0;
+	}
+	return held_count > 1 || chosen != 0 ? held | chosen : 0;
+}
+
 static void status_layout(float width)
 {
 	const df_view_bars* bars = &status_state.bars;
@@ -648,6 +684,10 @@ static void status_layout(float width)
 	        !processing && !narrow && has_entry_control(bars->bottom, bars->bottom_count, DF_BAR_CONTROL_ITEM_SIZE));
 	ui_show(view, DF_STATUS_ITEM_FILTER,
 	        !processing && has_entry_control(bars->bottom, bars->bottom_count, DF_BAR_CONTROL_ITEM_FILTER));
+	const uint32_t kinds = df_toolbar_kind_buttons(df_view_state_instance());
+	ui_show(view, DF_STATUS_ITEM_PHOTOS, (kinds & DF_TOOLBAR_KIND_PHOTOS) != 0);
+	ui_show(view, DF_STATUS_ITEM_VIDEOS, (kinds & DF_TOOLBAR_KIND_VIDEOS) != 0);
+	ui_show(view, DF_STATUS_ITEM_AUDIO, (kinds & DF_TOOLBAR_KIND_AUDIO) != 0);
 	ui_show(view, DF_STATUS_TASK, preview || status_state.bottom_repeat.count > 0);
 	ui_show(view, DF_STATUS_EDIT_PREVIEW, preview);
 	ui_show(view, DF_STATUS_MORE, more);
@@ -1087,10 +1127,8 @@ uint32_t df_toolbar_status_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == DF_STATUS_ITEM_FILTER)
 		{
 			status_state.focused_filter = 0;
-			const dd_string orig = dd_string_cstr(status_state.filter_original);
-			df_text_copy(dd_slice_of((uint8_t*)status_state.item_filter_text, sizeof status_state.item_filter_text),
-			             orig);
-			df_filter_wildcard(&s->filter, orig);
+			status_state.item_filter_text[0] = '\0';
+			df_filter_wildcard(&s->filter, df_string_empty());
 			ui_update(&status_state.view, DF_STATUS_ITEM_FILTER);
 			df_frame_invalidate_view(DF_VIEW_INVALID_GROUP_LAYOUT | DF_VIEW_INVALID_VIEW_REDRAW);
 			df_frame_focus_view();
@@ -1118,6 +1156,14 @@ uint32_t df_toolbar_status_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			(void)ui_reply_text(reply, dd_string_cstr(status_state.status_text));
 			return UI_ANSWERED;
+		}
+		for (size_t i = 0; i < sizeof status_tips / sizeof status_tips[0]; ++i)
+		{
+			if (e->id == status_tips[i].id)
+			{
+				(void)ui_reply_text(reply, df_tt(status_tips[i].tip));
+				return UI_ANSWERED;
+			}
 		}
 		break;
 

@@ -4734,6 +4734,61 @@ static void should_report_movie_projects_as_json(dd_test* t)
 	df_movie_batch_report_free(&report);
 }
 
+// docs/product.md: the status bar's buttons for photos, videos and audio files are there to choose between kinds, so not
+// where the list holds one kind alone, unless one is pressed, and Esc clears the filter box whatever it held before.
+static void should_offer_kinds_only_where_there_is_a_choice(dd_test* t)
+{
+	df_test_fixture* fx = df_test_fixture_create(t, DF_ASYNC_DEFERRED);
+	if (!DD_EXPECT(t, fx != NULL))
+	{
+		return;
+	}
+	df_view_state* s = &fx->state;
+	const uint32_t photos = DF_TOOLBAR_KIND_PHOTOS;
+	const uint32_t videos = DF_TOOLBAR_KIND_VIDEOS;
+	const uint32_t audio = DF_TOOLBAR_KIND_AUDIO;
+	const struct
+	{
+		uint32_t photos;
+		uint32_t videos;
+		uint32_t audio;
+		df_file_group_ref pressed;
+		uint32_t shown;
+		const char* why;
+	} cases[] = {
+		{0, 0, 0, NULL, 0, "nothing"},
+		{0, 9, 0, NULL, 0, "videos alone"},
+		{3, 9, 0, NULL, photos | videos, "photos and videos"},
+		{3, 9, 1, NULL, photos | videos | audio, "all three"},
+		{0, 9, 0, &df_file_group_video, videos, "one pressed stays"},
+		{0, 9, 0, &df_file_group_photo, photos | videos, "in a folder without its kind too"},
+	};
+	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i)
+	{
+		s->summary_total.counts[df_file_group_photo.id].count = cases[i].photos;
+		s->summary_total.counts[df_file_group_video.id].count = cases[i].videos;
+		s->summary_total.counts[df_file_group_audio.id].count = cases[i].audio;
+		df_filter_clear(&s->filter);
+		if (cases[i].pressed != NULL)
+		{
+			df_filter_add_group(&s->filter, cases[i].pressed);
+		}
+		df_expect_u32_eq(t, cases[i].shown, df_toolbar_kind_buttons(s), cases[i].why, __FILE__, __LINE__);
+	}
+	df_filter_clear(&s->filter);
+
+	ui_event e = {.type = UI_EV_CHANGE, .id = DF_STATUS_ITEM_FILTER};
+	e.in.text = df_cs("beach");
+	(void)df_toolbar_status_fn(s, df_toolbar_status_view(), &e, NULL);
+	DD_EXPECT(t, !df_filter_match_text(&s->filter, df_cs("park.mp4")));
+	e = (ui_event){.type = UI_EV_FOCUS, .id = DF_STATUS_ITEM_FILTER, .in.value = 1}; /* come back to */
+	(void)df_toolbar_status_fn(s, df_toolbar_status_view(), &e, NULL);
+	e = (ui_event){.type = UI_EV_CANCEL, .id = DF_STATUS_ITEM_FILTER};
+	(void)df_toolbar_status_fn(s, df_toolbar_status_view(), &e, NULL);
+	DD_EXPECT(t, s->filter.text[0] == 0 && df_filter_match_text(&s->filter, df_cs("park.mp4")));
+	df_test_fixture_destroy(fx);
+}
+
 // An agent's Save in the Edit view was answered as soon as the window caught up: the dialog saying the save was under
 // way read as a question to answer, and wait_until_idle as idle, while the file was still being written. A dialog
 // showing work is waited out, and says what it waits on; one that asks is answered.
@@ -5962,6 +6017,7 @@ static const dd_test_case cases[] = {
 	{"Should skip existing Movie batch outputs", should_skip_existing_movie_batch_outputs},
 	{"Should render a Movie project only as written", should_render_a_movie_project_only_as_written},
 	{"Should report Movie projects as JSON", should_report_movie_projects_as_json},
+	{"Should offer kinds only where there is a choice", should_offer_kinds_only_where_there_is_a_choice},
 	{"Should wait out a dialog that shows work under way", should_wait_out_a_dialog_that_shows_work_under_way},
 	{"Should name every command", should_name_every_command},
 	{"Should refuse a Movie output claimed during render", should_refuse_a_movie_output_claimed_during_render},

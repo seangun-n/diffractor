@@ -113,6 +113,18 @@ const ui_line* df_toolbar_address_line_for_test(void);
 void df_toolbar_set_address_text(dd_string text);
 struct df_view_bars;
 df_command df_toolbar_running_task_cancel_command_for_test(void);
+
+enum
+{
+	DF_TOOLBAR_KIND_PHOTOS = 1,
+	DF_TOOLBAR_KIND_VIDEOS = 2,
+	DF_TOOLBAR_KIND_AUDIO = 4
+};
+
+/* Which of the status bar's buttons that list one kind of media show: DF_TOOLBAR_KIND_* bits. Those of the kinds the
+   list holds where it holds more than one - one alone leaves nothing to choose between - and those pressed, so that they
+   can be let go. */
+uint32_t df_toolbar_kind_buttons(const struct df_view_state* s);
 uint32_t df_toolbar_layout_bottom_for_width(const struct df_view_bars* bars, int32_t width, uint32_t* out_cmds,
                                             size_t out_cap);
 
