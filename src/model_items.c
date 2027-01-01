@@ -4048,8 +4048,7 @@ dd_string df_format_items_totals(const df_file_group_histogram* summary, bool is
 	const df_count_and_size total_folders = df_file_group_histogram_total_folders(summary);
 	if (total_folders.count > 0)
 	{
-		const df_fmt_arg args[2] = {df_arg_count((int64_t)total_folders.count), df_arg_text(df_tt(DF_T_FOLDERS))};
-		return df_format(df_cs("{} {}"), (df_fmt_args){args, 2}, out);
+		return df_format_plural(DF_P_TITLE_FOLDER_COUNT_FMT, (int64_t)total_folders.count, 0, out);
 	}
 
 	return df_text_copy(out, df_tt(is_init_complete ? DF_T_EMPTY : DF_T_LOADING));
@@ -4104,8 +4103,11 @@ dd_string df_format_items_summary(df_group_by grouping, df_sort_by order, const 
 		return df_text_copy(out, df_tt(is_init_complete ? DF_T_EMPTY : DF_T_LOADING));
 	}
 
-	if (dd_string_eq(group_text, sort_text) || grouping == DF_GROUP_BY_SHUFFLE || sort_text.len == 0 ||
-	    order == DF_SORT_BY_DEF)
+	if (grouping == DF_GROUP_BY_SHUFFLE)
+	{
+		return df_text_copy(out, df_tt(DF_T_SORTED_RANDOM));
+	}
+	if (dd_string_eq(group_text, sort_text) || sort_text.len == 0 || order == DF_SORT_BY_DEF)
 	{
 		return df_format1(df_tt(DF_T_GROUPED_BY_FMT), group_text, out);
 	}

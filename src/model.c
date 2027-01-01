@@ -3463,7 +3463,8 @@ void df_view_state_set_group_order(df_view_state* self, bool has_group, df_group
 		changed = true;
 	}
 
-	if (has_group && self->group_order != group)
+	/* Chosen again, a shuffle is dealt again. */
+	if (has_group && (self->group_order != group || group == DF_GROUP_BY_SHUFFLE))
 	{
 		self->group_order = group;
 		changed = true;

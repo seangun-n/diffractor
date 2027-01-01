@@ -5138,6 +5138,25 @@ static void should_keep_shuffle_exclusive_with_sorting(dd_test* t)
 
 	df_view_state_set_group_order(s, true, DF_GROUP_BY_SHUFFLE, false, DF_SORT_BY_DEF);
 	df_expect_bool_eq(t, true, s->group_order == DF_GROUP_BY_SHUFFLE, "shuffle can be chosen", __FILE__, __LINE__);
+	df_movie_view_state* const movie = df_app_movie_view_state();
+	const bool make_movie = movie->project == NULL;
+	if (make_movie)
+	{
+		df_movie_view_state_init(movie); /* the commands ask it */
+	}
+	df_commands_update_state();
+	if (make_movie)
+	{
+		df_movie_view_state_free(movie);
+	}
+	df_expect_bool_eq(t, true,
+	                  df_command_checked(DF_CMD_GROUP_SHUFFLE) && !df_command_checked(DF_CMD_SORT_NAME) &&
+	                      !df_command_checked(DF_CMD_SORT_DEF) && !df_command_checked(DF_CMD_GROUP_FILE_TYPE),
+	                  "and is alone in being marked", __FILE__, __LINE__);
+	const uint32_t dealt = s->group_title_generation;
+	df_view_state_set_group_order(s, true, DF_GROUP_BY_SHUFFLE, false, DF_SORT_BY_DEF);
+	df_expect_bool_eq(t, true, s->group_title_generation != dealt, "chosen again, it is dealt again", __FILE__,
+	                  __LINE__);
 
 	df_view_state_set_group_order(s, false, DF_GROUP_BY_FILE_TYPE, true, DF_SORT_BY_NAME);
 	df_expect_bool_eq(t, true, s->sort_order == DF_SORT_BY_NAME, "the sort order is taken", __FILE__, __LINE__);

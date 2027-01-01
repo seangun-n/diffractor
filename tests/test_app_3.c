@@ -1186,10 +1186,8 @@ static void should_label_grouping_and_sorting(dd_test* t)
 	// Shuffle names only itself; adding a sort order would claim an order it does not have.
 	const dd_string shuffled = df_format_items_summary(DF_GROUP_BY_SHUFFLE, DF_SORT_BY_NAME, &summary, true,
 	                                                   dd_slice_of(buf, sizeof buf));
-	df_expect_bool_eq(t, true, txt_contains(shuffled, df_tt(DF_T_SORT_BY_SHUFFLE)),
-	                  "shuffle is named", __FILE__, __LINE__);
-	df_expect_bool_eq(t, false, txt_contains(shuffled, df_tt(DF_T_SORT_BY_NAME)),
-	                  "shuffle does not also claim a sort order", __FILE__, __LINE__);
+	df_expect_text_eq(t, df_tt(DF_T_SORTED_RANDOM), shuffled, "shuffle is named, and claims no sort order", __FILE__,
+	                  __LINE__);
 
 	// The default sort is not a choice worth naming either.
 	const dd_string defaulted = df_format_items_summary(DF_GROUP_BY_FILE_TYPE, DF_SORT_BY_DEF, &summary, true,
