@@ -3694,6 +3694,7 @@ static void present_video(df_view_state* vs, double now)
 
 static void settle_keyboard(void)
 {
+	df_dialog_status_tick(df_now_ms());
 	pf_window_info info;
 	const df_view_ops* ops = df_frame_view_ops(state.active_view);
 	if (pf_window_get(DF_WINDOW_MAIN, &info) == DD_OK)

@@ -11244,6 +11244,66 @@ static void should_stop_at_the_end_of_a_clip_while_it_is_tagged(dd_test* t)
 	df_setting()->repeat = repeat;
 }
 
+/* The open dialog's height, and whether the button that tags is in sight in it. */
+static int32_t tag_window_height(dd_test* t, ui_window* w)
+{
+	const ld_rectf all = df_dialog_current()->bounds;
+	const ld_rect button = dialog_node_named_last(t, w, df_cs("Tag"));
+	DD_EXPECT(t, button.bottom > button.top && (float)button.bottom <= all.y + all.height);
+	return (int32_t)all.height;
+}
+
+// The tag window covers as little of the video as it can: it says nothing twice over full screen, and the tags offered
+// while one is typed take the place of what is under the box, which comes back once the tag is taken out again. It stays
+// as tall as it opened, so the box growing never pushes the button that tags out of it.
+static void should_keep_the_tag_window_small(dd_test* t)
+{
+	tag_window_test tt;
+	if (!tag_window_test_begin(t, &tt, "tag-small"))
+	{
+		return;
+	}
+	df_view_state* s = &tt.fx->state;
+	ui_window* w = tt.dw.w;
+	sum_the_collection(t, &tt);
+	df_recent_state_add(&s->recent_tags, df_cs("holiday"));
+	const dd_string about = df_cs("first.mp4 will have tags added or removed.");
+	const dd_string label = df_tt(DF_T_TAG_ADD_OR_REMOVE_LABEL);
+	const dd_string help = df_tt(DF_T_HELP_TAG_ADD_REMOVE);
+	const df_view_type was = s->view_mode;
+	int32_t heights[2] = {0, 0};
+	for (int over_screen = 0; over_screen < 2; ++over_screen)
+	{
+		s->view_mode = over_screen != 0 ? DF_VIEW_TYPE_MEDIA : was;
+		(void)df_commands_run(DF_CMD_TOOL_TAG, 0);
+		heights[over_screen] = tag_window_height(t, w);
+		DD_EXPECT(t, (dialog_node(t, w, UI_ROLE_TEXT, about).bottom == 0) == (over_screen != 0));
+		DD_EXPECT(t, (dialog_node(t, w, UI_ROLE_TEXT, label).bottom == 0) == (over_screen != 0));
+		const ld_rect helped = dialog_node(t, w, UI_ROLE_TEXT, help);
+		DD_EXPECT(t, helped.bottom > 0);
+		dlg_type(w, "zz");
+		DD_EXPECT(t, dialog_node(t, w, UI_ROLE_TEXT, help).bottom == 0);
+		for (int i = 0; i < 2; ++i)
+		{
+			dlg_key(w, UI_KEY_BACKSPACE);
+		}
+		DD_EXPECT(t, dialog_node(t, w, UI_ROLE_TEXT, help).top == helped.top);
+		dlg_type(w, "one ");
+		DD_EXPECT(t, dialog_node(t, w, UI_ROLE_TEXT, help).bottom > 0); /* a whole tag: the next may be pressed */
+		char typed[24];
+		for (int i = 0; i < 60; ++i)
+		{
+			(void)snprintf(typed, sizeof typed, "another%d ", i);
+			dlg_type(w, typed);
+			df_expect_i32_eq(t, heights[over_screen], tag_window_height(t, w), "no taller for it", __FILE__, __LINE__);
+		}
+		dlg_key(w, UI_KEY_ESCAPE);
+	}
+	DD_EXPECT(t, heights[1] > 0 && heights[1] < heights[0]);
+	s->view_mode = was;
+	tag_window_test_end(t, &tt);
+}
+
 // What can be taken off comes first in the tag window, and a list with nothing in it takes no room. The box grows as the
 // tags typed no longer fit one line: the tags are completed from a row beneath it, and Enter still accepts them.
 static void should_grow_the_tag_box_and_list_removable_tags_first(dd_test* t)
@@ -11425,6 +11485,31 @@ static void should_dismiss_drawn_dialogs_from_an_inset_close(dd_test* t)
 	DD_EXPECT_OK(t, df_dialog_status_show(0, title, true, record_dialog_answer, &answer));
 	dlg_key(dw.w, UI_KEY_ESCAPE);
 	DD_EXPECT(t, !df_dialog_is_open() && answer.calls == 1 && answer.button == DF_DIALOG_CANCEL);
+
+	/* Work that ends at once never shows one, though no command starts on top of it meanwhile. */
+	answer = (dialog_answers){0};
+	for (int slow = 0; slow < 2; ++slow)
+	{
+		DD_EXPECT_OK(t, df_dialog_status_show_if_slow(0, title, true, record_dialog_answer, &answer));
+		DD_EXPECT(t, df_dialog_is_open() && df_dialog_shows_work() && df_dialog_current() == NULL);
+		df_dialog_status_tick(df_now_ms());
+		df_dialog_status_update(df_cs("Second of two"), 1, 2);
+		DD_EXPECT(t, df_dialog_current() == NULL);
+		if (slow != 0)
+		{
+			df_dialog_status_tick(df_now_ms() + DF_DIALOG_STATUS_WAIT_MS);
+			DD_EXPECT(t, df_dialog_current() != NULL && df_dialog_shows_work());
+			DD_EXPECT(t, dialog_node(t, dw.w, UI_ROLE_TEXT, df_cs("Second of two")).bottom > 0);
+			dlg_key(dw.w, UI_KEY_ESCAPE);
+		}
+		else
+		{
+			df_dialog_status_close();
+			df_dialog_status_tick(df_now_ms() + DF_DIALOG_STATUS_WAIT_MS);
+		}
+		DD_EXPECT(t, !df_dialog_is_open() && df_dialog_current() == NULL && answer.calls == (uint32_t)slow);
+	}
+	DD_EXPECT(t, answer.button == DF_DIALOG_CANCEL);
 
 	df_show_keyboard_reference();
 	click_drawn_dialog_close(t, &dw, df_tt(DF_T_KEYBOARD_REF_TITLE), true, false);
@@ -12483,6 +12568,7 @@ static const dd_test_case view_2_cases[] = {
 	{"Should stop at the end of a clip while it is tagged", should_stop_at_the_end_of_a_clip_while_it_is_tagged},
 	{"Should write the name chosen in the box", should_write_the_name_chosen_in_the_box},
 	{"Should place a dialog in the lower right corner", should_place_a_dialog_in_the_lower_right_corner},
+	{"Should keep the tag window small", should_keep_the_tag_window_small},
 	{"Should complete and remember tags in the tag window", should_complete_and_remember_tags_in_the_tag_window},
 	{"Should answer Escape as a dialog's Cancel", should_answer_escape_as_a_dialog_s_cancel},
 	{"Should close Photo Edit only after a confirmed copy", should_close_photo_edit_only_after_a_confirmed_copy},

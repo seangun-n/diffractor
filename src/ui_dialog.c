@@ -240,6 +240,19 @@ typedef struct df_dialog_state
 
 	df_status_dialog_block status;
 	bool status_open;
+	/* Asked for, and shown only if the work is still going once it is due: df_dialog_status_show_if_slow. */
+	struct
+	{
+		bool waiting;
+		uint64_t due_ms;
+		uint32_t icon;
+		bool can_cancel;
+		char text[DF_LINE_CAP];
+		int64_t done;
+		int64_t total;
+		df_dialog_fn* fn;
+		void* ctx;
+	} later;
 	bool status_can_cancel;
 	bool status_cancelled;
 	df_dialog_fn* status_fn;
@@ -860,6 +873,57 @@ dd_status df_dialog_confirm(uint32_t icon, dd_string title, dd_string text, dd_s
 	return df_dialog_show(&spec, fn, ctx);
 }
 
+/* The work's dialog is no longer waited for. */
+static void drop_later_status(void)
+{
+	if (state.later.waiting)
+	{
+		memset(&state.later, 0, sizeof state.later);
+		df_frame_invalidate_view(DF_VIEW_INVALID_COMMAND_STATE);
+	}
+}
+
+dd_status df_dialog_status_show_if_slow(uint32_t icon, dd_string text, bool can_cancel, df_dialog_fn* on_cancel,
+                                        void* ctx)
+{
+	if (dialog_window() == NULL)
+	{
+		return DD_NOT_FOUND;
+	}
+	df_dialog_status_close();
+	state.later.waiting = true;
+	state.later.due_ms = df_now_ms() + DF_DIALOG_STATUS_WAIT_MS;
+	state.later.icon = icon;
+	state.later.can_cancel = can_cancel;
+	(void)df_text_copy(dd_slice_of(state.later.text, sizeof state.later.text), text);
+	state.later.fn = on_cancel;
+	state.later.ctx = ctx;
+	state.generation += 1;
+	df_frame_invalidate_view(DF_VIEW_INVALID_COMMAND_STATE); /* the commands are off while the work goes on */
+	return DD_OK;
+}
+
+void df_dialog_status_tick(uint64_t now_ms)
+{
+	if (!state.later.waiting || now_ms < state.later.due_ms)
+	{
+		return;
+	}
+	char text[DF_LINE_CAP];
+	(void)df_text_copy(dd_slice_of(text, sizeof text), dd_string_cstr(state.later.text));
+	const uint32_t icon = state.later.icon;
+	const bool can_cancel = state.later.can_cancel;
+	const int64_t done = state.later.done;
+	const int64_t total = state.later.total;
+	df_dialog_fn* const fn = state.later.fn;
+	void* const ctx = state.later.ctx;
+	drop_later_status();
+	if (df_dialog_status_show(icon, dd_string_cstr(text), can_cancel, fn, ctx) == DD_OK && total > 0)
+	{
+		df_dialog_status_update(df_string_empty(), done, total);
+	}
+}
+
 dd_status df_dialog_status_show(uint32_t icon, dd_string text, bool can_cancel, df_dialog_fn* on_cancel, void* ctx)
 {
 	ui_window* const w = dialog_window();
@@ -868,6 +932,7 @@ dd_status df_dialog_status_show(uint32_t icon, dd_string text, bool can_cancel, 
 		return DD_NOT_FOUND;
 	}
 
+	drop_later_status();
 	if (state.status_open)
 	{
 		state.status_fn = NULL;
@@ -918,6 +983,16 @@ dd_status df_dialog_status_show(uint32_t icon, dd_string text, bool can_cancel, 
 
 void df_dialog_status_update(dd_string text, int64_t done, int64_t total)
 {
+	if (state.later.waiting)
+	{
+		if (text.len > 0)
+		{
+			(void)df_text_copy(dd_slice_of(state.later.text, sizeof state.later.text), text);
+		}
+		state.later.done = done;
+		state.later.total = total;
+		return;
+	}
 	if (!state.status_open)
 	{
 		return;
@@ -942,6 +1017,7 @@ void df_dialog_status_update(dd_string text, int64_t done, int64_t total)
 
 void df_dialog_status_close(void)
 {
+	drop_later_status();
 	if (!state.status_open)
 	{
 		return;
@@ -956,6 +1032,10 @@ void df_dialog_status_close(void)
 
 void df_dialog_status_forget_context(void* ctx)
 {
+	if (state.later.waiting && state.later.ctx == ctx)
+	{
+		drop_later_status();
+	}
 	if (state.status_ctx == ctx)
 	{
 		state.status_fn = NULL;
@@ -967,7 +1047,7 @@ void df_dialog_status_forget_context(void* ctx)
 
 bool df_dialog_is_open(void)
 {
-	return state.stack_count > 0;
+	return state.stack_count > 0 || state.later.waiting;
 }
 
 ui_view* df_dialog_current(void)
@@ -1052,7 +1132,7 @@ bool df_dialog_shows_work(void)
 {
 	if (state.stack_count == 0)
 	{
-		return false;
+		return state.later.waiting;
 	}
 	return state.stack[state.stack_count - 1].shows_work;
 }

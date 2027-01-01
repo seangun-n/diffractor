@@ -1558,11 +1558,13 @@ enum
 	TW_ID_ICON,
 	TW_ID_TITLE,
 	TW_ID_INFO,
+	TW_ID_EDIT_LABEL,
 	TW_ID_EDIT,
 	TW_ID_AREA,
 	TW_ID_MATCHES,
 	TW_ID_MATCH_BTN,
 	TW_ID_MATCH_HINT,
+	TW_ID_HELP,
 	TW_ID_SCROLL,
 	TW_ID_FAV_TITLE,
 	TW_ID_FAV_REPEAT,
@@ -1573,6 +1575,7 @@ enum
 	TW_ID_EXISTING_TITLE,
 	TW_ID_EXISTING_REPEAT,
 	TW_ID_EXISTING_BTN,
+	TW_ID_ROOM,
 	TW_ID_ACCEPT,
 	TW_ID_CANCEL,
 	TW_ID_CLOSE
@@ -1583,9 +1586,11 @@ enum
 	TW_WIDTH = 640, /* dips, or what the main window has room for */
 	TW_LEAST_WIDTH = 440,
 	TW_EDGE = 40,             /* kept free either side of the dialog */
-	TW_FIXED_HEIGHT = 250,    /* all but the chips: title, edit, help and buttons */
+	TW_FIXED_HEIGHT = 210,    /* all but the chips: title, edit, help and buttons */
 	TW_LEAST_CHIPS = 260,     /* what the chips may take however small the main window */
-	TW_SPARE_HEIGHT = 64,     /* kept free under the chips, for the box to grow into before they have to scroll */
+	TW_OFFERS_HEIGHT = 56,    /* what one row of offered tags takes with the line under it */
+	TW_HELP_HEIGHT = 20,
+	TW_AREA_LEAST_HEIGHT = 46, /* two lines */
 	TW_AREA_MAX_HEIGHT = 150, /* a box of about seven lines; past that it scrolls */
 	TW_EDIT_PADDING = 24,
 	TW_FONT = 14,
@@ -1621,6 +1626,7 @@ typedef struct tw_block
 	ui_label_state existing_title;
 	ui_repeat_state existing_repeat;
 	df_tag_word_chip existing_chips[DF_TAGS_MAX_WORDS];
+	ui_control room;
 	ui_button_state accept_btn;
 	ui_button_state cancel_btn;
 	ui_button_state close_btn;
@@ -1653,27 +1659,17 @@ static const ui_def tw_def[] = {
      .gap = 8,
      .flags = UI_CAPTION,
      .state = offsetof(tw_block, root)},
-	DF_DIALOG_CONTENT(9, 8),
-	{.kind = UI_ROW, .children = 2, .gap = 10, .align = UI_ALIGN_START},
-	{.kind = UI_ICON,
-     .id = TW_ID_ICON,
-     .icon = DF_ICON_TAG,
-     .width = 24,
-     .height = 24,
-     .state = offsetof(tw_block, icon)},
-	{.kind = UI_COLUMN, .children = 2, .grow = 1, .gap = 2},
-	{.kind = UI_LABEL,
-     .id = TW_ID_TITLE,
-     .label = DF_T_TAG_ADD_REMOVE,
-     .style = UI_TEXT_HEADING,
-     .state = offsetof(tw_block, title)},
+	DF_DIALOG_CONTENT(6, 8),
 	{.kind = UI_LABEL,
      .id = TW_ID_INFO,
      .flags = UI_WRAP,
      .state = offsetof(tw_block, info),
      .buffer = offsetof(tw_block, info_buf),
      .capacity = sizeof(((tw_block*)0)->info_buf)},
-	{.kind = UI_LABEL, .label = DF_T_TAG_ADD_OR_REMOVE_LABEL, .state = offsetof(tw_block, edit_label)},
+	{.kind = UI_LABEL,
+     .id = TW_ID_EDIT_LABEL,
+     .label = DF_T_TAG_ADD_OR_REMOVE_LABEL,
+     .state = offsetof(tw_block, edit_label)},
 	{.kind = UI_EDIT,
      .id = TW_ID_EDIT,
      .style = UI_EDIT_PLAIN,
@@ -1694,6 +1690,14 @@ static const ui_def tw_def[] = {
      .capacity = sizeof(((tw_block*)0)->edit_buf),
      .extra = offsetof(tw_block, area_undo),
      .extra_capacity = sizeof(((tw_block*)0)->area_undo)},
+	{.kind = UI_SCROLL,
+     .id = TW_ID_SCROLL,
+     .children = 1,
+     .max_height = TW_LEAST_CHIPS, /* or what the main window has room for: df_tag_window_invoke */
+     .grow = 1,
+     .style = UI_SCROLL_VERTICAL,
+     .state = offsetof(tw_block, scroll)},
+	{.kind = UI_COLUMN, .children = 10, .gap = 6},
 	{.kind = UI_REPEAT,
      .children = 1,
      .id = TW_ID_MATCHES,
@@ -1718,22 +1722,18 @@ static const ui_def tw_def[] = {
      .style = UI_TEXT_SMALL,
      .flags = UI_WRAP | UI_HIDDEN,
      .state = offsetof(tw_block, match_hint)},
-	{.kind = UI_LABEL, .label = DF_T_HELP_TAG_ADD_REMOVE, .flags = UI_WRAP, .state = offsetof(tw_block, help)},
-	{.kind = UI_SCROLL,
-     .id = TW_ID_SCROLL,
-     .children = 1,
-     .max_height = TW_LEAST_CHIPS, /* or what the main window has room for: df_tag_window_invoke */
-     .grow = 1,
-     .style = UI_SCROLL_VERTICAL,
-     .state = offsetof(tw_block, scroll)},
-	{.kind = UI_COLUMN, .children = 7, .gap = 6},
+	{.kind = UI_LABEL,
+     .id = TW_ID_HELP,
+     .label = DF_T_HELP_TAG_ADD_REMOVE,
+     .flags = UI_WRAP,
+     .state = offsetof(tw_block, help)},
 	TW_CHIPS(TW_ID_EXISTING_TITLE, TW_ID_EXISTING_REPEAT, TW_ID_EXISTING_BTN, DF_T_TAGS_REMOVE_LABEL, existing_title,
              existing_repeat, existing_chips),
 	TW_CHIPS(TW_ID_COMMON_TITLE, TW_ID_COMMON_REPEAT, TW_ID_COMMON_BTN, DF_T_TAGS_COMMON_LABEL, common_title,
              common_repeat, common_chips),
 	TW_CHIPS(TW_ID_FAV_TITLE, TW_ID_FAV_REPEAT, TW_ID_FAV_BTN, DF_T_TAGS_FAVORITE_LABEL, fav_title, fav_repeat,
              fav_chips),
-	{.kind = UI_SPACER, .height = TW_SPARE_HEIGHT},
+	{.kind = UI_SPACER, .id = TW_ID_ROOM, .height = TW_OFFERS_HEIGHT - TW_HELP_HEIGHT, .state = offsetof(tw_block, room)},
 	{.kind = UI_ROW, .children = 3, .gap = 8, .align = UI_JUSTIFY_END},
 	{.kind = UI_SPACER, .grow = 1},
 	{.kind = UI_BUTTON,
@@ -1746,7 +1746,27 @@ static const ui_def tw_def[] = {
      .label = DF_T_BUTTON_CANCEL,
      .flags = UI_FOCUSABLE | UI_CANCEL,
      .state = offsetof(tw_block, cancel_btn)},
-	DF_DIALOG_CLOSE(tw_block, close_btn, TW_ID_CLOSE, 0),
+	/* The title and the labelled Close share a line, which the dock places above the content: after it in the keyboard's
+       order, as Close is in every dialog. */
+	{.kind = UI_ROW, .children = 3, .dock = UI_TOP, .gap = 10, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_ICON,
+     .id = TW_ID_ICON,
+     .icon = DF_ICON_TAG,
+     .width = 24,
+     .height = 24,
+     .state = offsetof(tw_block, icon)},
+	{.kind = UI_LABEL,
+     .id = TW_ID_TITLE,
+     .label = DF_T_TAG_ADD_REMOVE,
+     .grow = 1,
+     .style = UI_TEXT_HEADING,
+     .state = offsetof(tw_block, title)},
+	{.kind = UI_BUTTON,
+     .id = TW_ID_CLOSE,
+     .icon = DF_ICON_CLOSE,
+     .label = DF_T_BUTTON_CLOSE,
+     .min_width = 88,
+     .state = offsetof(tw_block, close_btn)},
 };
 
 /* UI thread. items is what was selected as the window opened: what plays next may select something else before the
@@ -1765,6 +1785,7 @@ static struct
 	size_t finished; /* what the box holds before this is whole tags: no more words of the next one */
 	size_t match_start[TW_MATCHES_MAX]; /* where in the typed text each offered tag goes */
 	int32_t match_at;                   /* the offered tag that stands in the box, or -1 */
+	bool typing;                        /* a tag is being typed: only those offered show under the box */
 	bool tabbed;                        /* Tab put it there: Enter then accepts, and after an arrow only keeps it */
 	bool offered_last;                  /* the box holds the last tags, all selected and untouched */
 	uint32_t keyboard;                /* the control that has the keyboard */
@@ -1872,9 +1893,36 @@ static void tw_show_matches(void)
 		df_array_free(&offers);
 	}
 	tw.block.matches.count = count;
-	ui_show(&tw.block.view, TW_ID_MATCHES, count > 0);
-	ui_show(&tw.block.view, TW_ID_MATCH_HINT, count > 0);
+	ui_view* view = &tw.block.view;
+	ui_show(view, TW_ID_MATCHES, count > 0);
+	ui_show(view, TW_ID_MATCH_HINT, count > 0);
 	tw_mark_match(-1);
+	/* They take the place of all under the box while a tag is being typed, as the window is no taller for them. */
+	const bool typing = count > 0 || (caret > tw.finished && caret <= text.len && !is_tag_sep(text.p[caret - 1]));
+	if (typing != tw.typing)
+	{
+		tw.typing = typing;
+		ui_show(view, TW_ID_HELP, !typing);
+		ui_show(view, TW_ID_ROOM, !typing && tw.block.existing_repeat.count + tw.block.common_repeat.count +
+		                                             tw.block.fav_repeat.count == 0);
+		const struct
+		{
+			uint32_t title;
+			uint32_t repeat;
+			uint32_t count;
+		} lists[] = {
+			{TW_ID_EXISTING_TITLE, TW_ID_EXISTING_REPEAT, tw.block.existing_repeat.count},
+			{TW_ID_COMMON_TITLE, TW_ID_COMMON_REPEAT, tw.block.common_repeat.count},
+			{TW_ID_FAV_TITLE, TW_ID_FAV_REPEAT, tw.block.fav_repeat.count},
+		};
+		for (size_t i = 0; i < sizeof lists / sizeof lists[0]; ++i)
+		{
+			ui_show(view, lists[i].title, !typing && lists[i].count > 0);
+			ui_show(view, lists[i].repeat, !typing && lists[i].count > 0);
+		}
+		tw.block.scroll.scroll.offset.y = 0.0f;
+		ui_update(view, TW_ID_SCROLL);
+	}
 }
 
 /* Shows the text in a box of one line, or in one that wraps and grows once it is too long for that, with the caret and
@@ -1886,6 +1934,17 @@ static void tw_fit_box(void)
 	const bool tall = width > (tw.tall ? room * 0.85f : room);
 	if (tall != tw.tall)
 	{
+		/* The box grows into what is under it, which scrolls, and leaves a row of it: the buttons stay in sight. */
+		const float spare = tw.block.scroll.control.bounds.height - (float)TW_OFFERS_HEIGHT;
+		const float most = tw.block.edit.control.bounds.height + (spare > 0.0f ? spare : 0.0f);
+		for (size_t row = 0; tall && row < sizeof tw.def / sizeof tw.def[0]; ++row)
+		{
+			if (tw.def[row].id == TW_ID_AREA)
+			{
+				tw.def[row].max_height = (int16_t)df_clamp_f32(most, (float)TW_AREA_LEAST_HEIGHT,
+				                                               (float)TW_AREA_MAX_HEIGHT);
+			}
+		}
 		const ui_line was = *tw_line();
 		char text[DF_TAGS_TEXT_CAP];
 		(void)df_text_copy(dd_slice_of(text, sizeof text), df_cs(tw.block.edit_buf));
@@ -2244,8 +2303,8 @@ static uint32_t tw_fn(void* app, ui_view* view, const ui_event* e, ui_reply* rep
 }
 
 /* The dialog is measured as it is shown and keeps that height, so what it has no tags for is hidden first, and its chips
-   may take what the main window has room for. */
-static void tw_size(void)
+   may take what the main window has room for. Over a video filling the screen it says nothing twice. */
+static void tw_size(bool over_screen)
 {
 	pf_window_info info;
 	float width = (float)TW_WIDTH;
@@ -2269,12 +2328,19 @@ static void tw_size(void)
 		{TW_ID_COMMON_TITLE, TW_ID_COMMON_REPEAT, tw.block.common_repeat.count},
 		{TW_ID_FAV_TITLE, TW_ID_FAV_REPEAT, tw.block.fav_repeat.count},
 	};
+	const bool listed = sections[0].count + sections[1].count + sections[2].count > 0;
 	for (size_t row = 0; row < sizeof tw_def / sizeof tw_def[0]; ++row)
 	{
 		ui_def* d = &tw.def[row];
 		if (d->id == TW_ID_SCROLL)
 		{
 			d->max_height = (int16_t)(chips < 2000.0f ? chips : 2000.0f);
+		}
+		if ((d->id == TW_ID_EDIT_LABEL && over_screen) ||
+		    (d->id == TW_ID_INFO && over_screen && df_item_set_count(&tw.items) < 2) ||
+		    (d->id == TW_ID_ROOM && listed))
+		{
+			d->flags |= UI_HIDDEN;
 		}
 		for (size_t i = 0; i < sizeof sections / sizeof sections[0]; ++i)
 		{
@@ -2336,6 +2402,7 @@ void df_tag_window_invoke(df_view_state* s)
 	tw.open = true;
 	tw.match_at = -1;
 	tw.tabbed = false;
+	tw.typing = false;
 	tw.finished = df_cs(tw.last_tags).len;
 	tw.offered_last = tw.last_tags[0] != 0;
 	tw.keyboard = 0;
@@ -2349,7 +2416,7 @@ void df_tag_window_invoke(df_view_state* s)
 	                                                 tw.block.common_chips);
 	tw.block.existing_repeat.count = fill_existing_chips(s, tw.block.existing_chips);
 
-	tw_size();
+	tw_size(s->view_mode == DF_VIEW_TYPE_MEDIA || df_frame_is_full_screen());
 
 	const ui_dialog_desc desc = {
 		.title = title,

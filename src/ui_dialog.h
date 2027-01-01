@@ -92,6 +92,21 @@ dd_status df_dialog_confirm(uint32_t icon, dd_string title, dd_string text, dd_s
    on_cancel(ctx, DF_DIALOG_CANCEL) is called if the user cancels. UI thread only. */
 dd_status df_dialog_status_show(uint32_t icon, dd_string text, bool can_cancel, df_dialog_fn* on_cancel, void* ctx);
 
+enum
+{
+	DF_DIALOG_STATUS_WAIT_MS = 500
+};
+
+/* Purpose: as df_dialog_status_show, for work that mostly ends at once: the dialog shows only if it is still going
+   after DF_DIALOG_STATUS_WAIT_MS. Until then a dialog counts as open, so no command starts on top of it. While one shows,
+   the main window is off, and Windows, closing the dialog the work was asked for in, would bring another program's
+   window to the front. */
+dd_status df_dialog_status_show_if_slow(uint32_t icon, dd_string text, bool can_cancel, df_dialog_fn* on_cancel,
+                                        void* ctx);
+
+/* Shows the status dialog that waits, once it is due. From the frame tick. */
+void df_dialog_status_tick(uint64_t now_ms);
+
 /* Updates the status dialog's text and progress (total == 0 for indeterminate). No-op if not open. UI thread only. */
 void df_dialog_status_update(dd_string text, int64_t done, int64_t total);
 
@@ -106,7 +121,7 @@ void df_dialog_status_forget_context(void* ctx);
 /* Whether any dialog (generic, status, or tracked custom view) is currently open. UI thread only. */
 bool df_dialog_is_open(void);
 
-/* The frontmost open dialog view, or NULL when none is open. UI thread only. */
+/* The frontmost open dialog view, or NULL when none is open or the one for work under way has yet to show. UI thread only. */
 ui_view* df_dialog_current(void);
 
 /* Monotonically increasing counter incremented each time a dialog opens or tracks. UI thread only. */

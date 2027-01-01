@@ -410,7 +410,8 @@ df_command_status* df_command_status_create(df_icon icon, dd_string title, size_
 	const dd_string initial_text = preparing.len > 0 ? preparing : title;
 	st->status_dialog_held = true;
 	df_command_status_retain(st);
-	const dd_status dlg_status = df_dialog_status_show((uint32_t)icon, initial_text, true, on_status_cancel, st);
+	const dd_status dlg_status = df_dialog_status_show_if_slow((uint32_t)icon, initial_text, true, on_status_cancel,
+	                                                           st);
 	if (dlg_status != DD_OK)
 	{
 		st->status_dialog_held = false;
