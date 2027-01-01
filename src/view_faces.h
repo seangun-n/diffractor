@@ -418,6 +418,7 @@ ld_rectf df_view_faces_cell_bounds(int32_t cell);
    closed stack selects every face in it. cell is any face of the stack. UI thread. */
 void df_view_faces_set_stacked(df_view_state* s, bool stacked);
 void df_view_faces_open_stack(df_view_state* s, int32_t cell, bool open);
+void df_view_faces_second_click_ms_for_test(uint64_t ms);
 void df_view_faces_open_all_stacks(df_view_state* s, bool open);
 bool df_view_faces_stack_is_open(int32_t cell);
 /* Under Suggested, the button at the heading confirms what is selected of it, or asks to confirm them all. */
@@ -538,6 +539,8 @@ bool df_view_faces_can_hide(const df_view_state* s);
 bool df_view_faces_can_show_again(const df_view_state* s);
 bool df_view_faces_can_mark_not_a_face(const df_view_state* s);
 bool df_view_faces_can_reject(const df_view_state* s);
+/* Whether a confirmed face is selected, whose name can be taken off it. */
+bool df_view_faces_can_clear_name(const df_view_state* s);
 bool df_view_faces_can_name_faces(const df_view_state* s);
 bool df_view_faces_can_confirm(const df_view_state* s);
 bool df_view_faces_can_search_face(void);
@@ -550,6 +553,7 @@ void df_view_faces_rename(df_view_state* s);
 void df_view_faces_hide(df_view_state* s, bool hidden);
 void df_view_faces_mark_not_a_face(df_view_state* s);
 void df_view_faces_reject(df_view_state* s);
+void df_view_faces_clear_name(df_view_state* s);
 void df_view_faces_name_faces(df_view_state* s);
 void df_view_faces_confirm(df_view_state* s);
 void df_view_faces_search_face(df_view_state* s);

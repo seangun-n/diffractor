@@ -245,6 +245,12 @@ enum
 	DF_TAG_COPY_ONE = 0x10101,
 	DF_TAG_COPY_SELECTED = 0x10102,
 	DF_TAG_COPY_ALL = 0x10103,
+	DF_FACE_DO_NAME = 0x10110, /* the menu of a face below the item: DF_MENU_FACE */
+	DF_FACE_DO_CONFIRM,
+	DF_FACE_DO_CLEAR_NAME,
+	DF_FACE_DO_REJECT,
+	DF_FACE_DO_HIDE,
+	DF_FACE_DO_NOT_A_FACE,
 	DF_COLLAGE_PADDING = 8,   /* dips around the collage: the C++ panel's content padding */
 	DF_COLLAGE_MIN_CELLS = 6, /* the cells a collage offers however small its area */
 	DF_THUMB_CACHE_SLOTS = 512,
@@ -267,6 +273,7 @@ enum
 	DF_ITEM_FACE_EDGE = 224, /* pixels of a face's tile */
 	DF_ITEM_FACE_SIZE = 144, /* dips it is drawn at */
 	DF_ITEM_FACE_PAD = 3,
+	DF_ITEM_FACE_SPANS = 64, /* the last goes on over any more */
 	DF_ITEM_FACE_BUTTON = 24,
 	DF_ITEM_FACE_INSET = 2 /* of a button in the picture's corner */
 };
@@ -303,6 +310,8 @@ typedef struct df_item_face_cell
 	bool named;
 	bool offered;
 	bool over; /* its buttons show: the pointer or the keyboard is on it */
+	df_faces_time_span seen[DF_ITEM_FACE_SPANS]; /* when a video shows it, in the file's milliseconds */
+	uint32_t seen_count;
 } df_item_face_cell;
 
 /* Someone said to be in the item with no face to show for it. */
@@ -668,6 +677,12 @@ typedef struct df_items_view_state
 	uint32_t face_pressed;
 	uint32_t face_pressed_button;
 	bool faces_spent;     /* the selection was used by one of the section's buttons: the change that makes ends it */
+	df_face_spot face_clicked; /* the face last selected or let go by a click, and when: a second click goes to it */
+	uint64_t face_clicked_at;
+	df_face_spot face_outlined; /* what the video was taken to: outlined until the video plays or moves */
+	uint64_t face_outlined_item; /* 0: none */
+	uint64_t face_outlined_at;
+	double face_outlined_pos; /* where the video then stands; below 0 until it is there */
 	bool faces_by_key;    /* the keyboard was brought to a face by a key, not by a press */
 	df_face_spot faces_anchor; /* the face last selected on its own, where Shift's range starts */
 	uint32_t faces_turn;
@@ -676,6 +691,7 @@ typedef struct df_items_view_state
 	uint64_t tag_item;      /* whose tags show; 0: none */
 	df_array menu_tags; /* dd_string: those the menu of a tag was opened over, and which of them it is for */
 	size_t menu_tag;
+	df_face_spot menu_face;   /* the face whose menu is open */
 	size_t menu_picked_first; /* those selected, where that one was among them */
 	size_t menu_picked;
 	df_place_line place_line;
@@ -854,10 +870,6 @@ static ui_def items_def[] =
       .buffer = offsetof(df_items_view_block, video_elapsed_buf),
       .capacity = sizeof(((df_items_view_block*)0)->video_elapsed_buf)},
      {.kind = UI_DOCK, .children = 3, .grow = 1},
-     {.kind = UI_CANVAS,
-      .id = ID_VIDEO_LOOK_MARK,
-      .dock = UI_OVER,
-      .state = offsetof(df_items_view_block, video_look_mark)},
      {.kind = UI_SLIDER,
       .id = ID_VIDEO_SCRUBBER,
       .style = UI_SLIDER_TIMELINE,
@@ -872,6 +884,11 @@ static ui_def items_def[] =
       .dock = UI_OVER,
       .flags = UI_TOOLTIP | UI_DECORATIVE,
       .state = offsetof(df_items_view_block, video_timeline)},
+     {.kind = UI_CANVAS,
+      .id = ID_VIDEO_LOOK_MARK,
+      .dock = UI_OVER,
+      .flags = UI_DECORATIVE,
+      .state = offsetof(df_items_view_block, video_look_mark)},
      {.kind = UI_LABEL,
       .id = ID_VIDEO_DURATION,
       .style = UI_TEXT_SMALL,
@@ -1181,9 +1198,9 @@ static ui_def items_def[] =
      /* The buttons over the picture, as in Faces: two rows of them, and what is between is the face's to be clicked. */
      {.kind = UI_COLUMN, .children = 3, .dock = UI_OVER, .pad = DF_ITEM_FACE_PAD + DF_ITEM_FACE_INSET},
      {.kind = UI_ROW, .children = 3, .height = DF_ITEM_FACE_BUTTON},
-     FACE_BUTTON_DEF(DF_FACE_BUTTON_REJECT, reject, ID_FACE_REJECT, DF_ICON_REMOVE2, DF_T_FACES_REJECT),
-     {.kind = UI_SPACER, .grow = 1},
      FACE_BUTTON_DEF(DF_FACE_BUTTON_CONFIRM, confirm, ID_FACE_CONFIRM, DF_ICON_CHECK, DF_T_BUTTON_CONFIRM),
+     {.kind = UI_SPACER, .grow = 1},
+     FACE_BUTTON_DEF(DF_FACE_BUTTON_REJECT, reject, ID_FACE_REJECT, DF_ICON_REMOVE2, DF_T_FACES_REJECT),
      {.kind = UI_SPACER, .height = DF_ITEM_FACE_SIZE - 2 * (DF_ITEM_FACE_BUTTON + DF_ITEM_FACE_INSET)},
      {.kind = UI_ROW, .children = 5, .height = DF_ITEM_FACE_BUTTON},
      FACE_BUTTON_DEF(DF_FACE_BUTTON_NAME, rename, ID_FACE_NAME, DF_ICON_RENAME, DF_T_FACES_NAME_FACE),
@@ -6776,6 +6793,7 @@ void df_view_items_sync_face_hover(void)
 		{
 			show_face_buttons(cell, over);
 			changed = true;
+			ui_update(&state.block.view, ID_VIDEO_LOOK_MARK);
 		}
 	}
 	if (changed)
@@ -6801,6 +6819,7 @@ static void note_face_focus(uint32_t id)
 
 static void fill_face_cell(df_item_face_cell* cell, const df_face_on_picture* face)
 {
+	cell->seen_count = 0;
 	cell->face = face->face;
 	cell->named = face->name.len != 0;
 	cell->offered = face->offered && cell->named;
@@ -6922,7 +6941,7 @@ static void paint_face_marks(const ui_paint_event* p, ld_rectf origin)
 		{
 			const int32_t mark = (int32_t)lroundf(22.0f * p->scale);
 			const int32_t in = picked ? line : 0;
-			const ld_rect ground = {edge.left + in, edge.top + in, edge.left + in + mark, edge.top + in + mark};
+			const ld_rect ground = {edge.right - in - mark, edge.top + in, edge.right - in, edge.top + in + mark};
 			draw_list_fill_rect(p->rec, ground, ui_color_draw(window.text));
 			const draw_font font = df_window_font(p->text, 17.0f * p->scale, 700);
 			df_monitor_draw_text(p, font, DRAW_TEXT_SINGLE_LINE_CENTRE, df_cs("?"),
@@ -6932,9 +6951,9 @@ static void paint_face_marks(const ui_paint_event* p, ld_rectf origin)
 		if (picked && !cell->over) /* a button is in that corner then */
 		{
 			const float mark = 22.0f * p->scale;
-			const float x = (float)edge.right - mark;
+			const float x = (float)edge.left;
 			const float y = (float)edge.top;
-			const ld_rect ground = {(int32_t)lroundf(x), edge.top, edge.right, (int32_t)lroundf(y + mark)};
+			const ld_rect ground = {edge.left, edge.top, (int32_t)lroundf(x + mark), (int32_t)lroundf(y + mark)};
 			draw_list_fill_rect(p->rec, ground, ui_color_draw(theme.accent));
 			const ld_pointf tick[3] = {{x + mark * 0.25f, y + mark * 0.52f},
 			                           {x + mark * 0.44f, y + mark * 0.71f},
@@ -7084,6 +7103,199 @@ static void sync_named_people(df_face_book* book, dd_string path)
 	ui_update(&b->view, ID_FACES_ADD_PERSON);
 }
 
+/* Purpose: gives each listed face the stretches of the video it was seen in. */
+static void fill_face_times(const df_face_store* store, uint32_t run)
+{
+	df_array lists;
+	df_array_init(&lists, sizeof(df_array));
+	const dd_status got = df_face_store_seen(store, run, &lists);
+	if (got != DD_OK)
+	{
+		df_log(df_cs("face times"), dd_status_name(got));
+	}
+	const uint32_t first = df_face_store_run(store, run)->first;
+	for (uint32_t i = 0; i < state.block.faces.count; ++i)
+	{
+		df_item_face_cell* cell = &state.block.face_cells[i];
+		const size_t at = (size_t)cell->face - first;
+		const df_array* spans = at < lists.count ? (const df_array*)df_array_at(&lists, at) : NULL;
+		const size_t count = spans != NULL ? spans->count : 0;
+		cell->seen_count = (uint32_t)df_min_size(count, DF_ITEM_FACE_SPANS);
+		for (uint32_t n = 0; n < cell->seen_count; ++n)
+		{
+			cell->seen[n] = *(const df_faces_time_span*)df_array_at(spans, n);
+		}
+		if (count > DF_ITEM_FACE_SPANS)
+		{
+			cell->seen[DF_ITEM_FACE_SPANS - 1].end = ((const df_faces_time_span*)df_array_at(spans, count - 1))->end;
+		}
+	}
+	for (size_t i = 0; i < lists.count; ++i)
+	{
+		df_array_free((df_array*)df_array_at(&lists, i));
+	}
+	df_array_free(&lists);
+}
+
+/* Yellow that stands out from the accent of the bar, on a light ground and on a dark one. */
+static const ui_color face_moment_color = 0xFF30C2F2u;
+
+/* Purpose: where on the video's bar something at ms is, from 0 to 1, or below 0 where the video has no length yet. */
+static double face_moment_fraction(const df_display_state* d, uint32_t ms)
+{
+	const double length = df_display_playback_duration(d);
+	return length > 0.0 ? df_clamp_f64(((double)ms / 1000.0 - df_display_state_media_start(d)) / length, 0.0, 1.0) : -1.0;
+}
+
+/* Purpose: lights the stretches of the bar in which the face pointed at is seen, and marks the moment its picture is
+   from. */
+static void paint_face_moments(const ui_paint_event* p, const df_view_state* s)
+{
+	const df_item_face_cell* cell = NULL;
+	for (uint32_t i = 0; i < state.block.faces.count && cell == NULL; ++i)
+	{
+		cell = state.block.face_cells[i].over ? &state.block.face_cells[i] : NULL;
+	}
+	if (cell == NULL || !cell->spot.has_frame_ms || s == NULL || s->display == NULL || s->display->is_compare_video ||
+	    s->display->item1_key != state.faces_item || df_display_playback_duration(s->display) <= 0.0)
+	{
+		return;
+	}
+	const double width = (double)(p->pixels.right - p->pixels.left);
+	const float middle = ((float)p->pixels.top + (float)p->pixels.bottom) * 0.5f;
+	const int32_t radius = (int32_t)lroundf(2.0f * p->scale);
+	for (uint32_t i = 0; i < cell->seen_count; ++i)
+	{
+		const int32_t from = p->pixels.left +
+		                     (int32_t)lround(width * face_moment_fraction(s->display, cell->seen[i].start));
+		const int32_t to = p->pixels.left +
+		                   (int32_t)lround(width * face_moment_fraction(s->display, cell->seen[i].end));
+		const ld_rect lit = {from, (int32_t)lroundf(middle - 5.0f * p->scale),
+		                     df_max_i32(to, from + (int32_t)lroundf(3.0f * p->scale)),
+		                     (int32_t)lroundf(middle + 5.0f * p->scale)};
+		draw_list_fill_rounded_rect(p->rec, lit, radius, ui_color_draw(face_moment_color));
+	}
+	/* White with a dark edge, for a light ground. */
+	const float x = (float)p->pixels.left + (float)(width * face_moment_fraction(s->display, cell->spot.frame_ms));
+	const ld_rect mark = {(int32_t)lroundf(x - 1.0f * p->scale), (int32_t)lroundf(middle - 8.0f * p->scale),
+	                      (int32_t)lroundf(x + 1.0f * p->scale), (int32_t)lroundf(middle + 8.0f * p->scale)};
+	const int32_t edge = df_max_i32(1, (int32_t)lroundf(p->scale));
+	draw_list_fill_rect(p->rec, (ld_rect){mark.left - edge, mark.top - edge, mark.right + edge, mark.bottom + edge},
+	                    draw_color_rgba8(40, 40, 40, 255));
+	draw_list_fill_rect(p->rec, mark, draw_color_rgba8(255, 255, 255, 255));
+}
+
+static void paint_face_outline(const ui_paint_event* p, const df_view_state* s)
+{
+	if (state.face_outlined_item == 0 || state.face_outlined_pos < 0.0 || s->display == NULL ||
+	    s->display->item1_key != state.face_outlined_item)
+	{
+		return;
+	}
+	const double width = (double)(p->pixels.right - p->pixels.left);
+	const double height = (double)(p->pixels.bottom - p->pixels.top);
+	const df_rectd* a = &state.face_outlined.area;
+	const ld_rect face = {p->pixels.left + (int32_t)lround(a->x * width),
+	                      p->pixels.top + (int32_t)lround(a->y * height),
+	                      p->pixels.left + (int32_t)lround((a->x + a->width) * width),
+	                      p->pixels.top + (int32_t)lround((a->y + a->height) * height)};
+	draw_list_stroke_rounded_rect(p->rec, face, (int32_t)lroundf(5.0f * p->scale), 3.0f * p->scale,
+	                              ui_color_draw(face_moment_color));
+}
+
+static void forget_face_outline(void)
+{
+	state.face_outlined_item = 0;
+	ui_update(&state.block.view, ID_MEDIA_VIDEO);
+}
+
+/* Purpose: shows the outline once the video stands where the face is, and ends it as the video plays or moves. */
+static void settle_face_outline(const df_view_state* s)
+{
+	if (state.face_outlined_item == 0)
+	{
+		return;
+	}
+	const df_display_state* d = s != NULL ? s->display : NULL;
+	if (d == NULL || d->item1_key != state.face_outlined_item)
+	{
+		forget_face_outline();
+		return;
+	}
+	const uint64_t since = df_now_ms() - state.face_outlined_at;
+	const double pos = df_display_state_playback_position(d, df_av_now());
+	const double wanted = (double)state.face_outlined.frame_ms / 1000.0;
+	const bool playing = df_display_state_is_playing_media(d);
+	if (!playing && fabs(pos - wanted) < 0.25 && (state.face_outlined_pos < 0.0 || since < 1000))
+	{
+		if (state.face_outlined_pos != pos)
+		{
+			state.face_outlined_pos = pos;
+			ui_update(&state.block.view, ID_MEDIA_VIDEO);
+		}
+	}
+	else
+	{
+		const bool there = state.face_outlined_pos >= 0.0;
+		const bool moved = there && fabs(pos - state.face_outlined_pos) > 0.001;
+		if (since > (there || playing ? 1000u : 5000u) && (playing || moved || !there))
+		{
+			forget_face_outline();
+		}
+	}
+}
+
+bool df_view_items_face_is_outlined_for_tests(void)
+{
+	return state.face_outlined_item != 0;
+}
+
+uint32_t df_view_items_face_times_for_tests(uint32_t i, uint32_t* out_first_ms, uint32_t* out_last_ms)
+{
+	const df_item_face_cell* cell = &state.block.face_cells[i];
+	*out_first_ms = cell->seen_count > 0 ? cell->seen[0].start : 0;
+	*out_last_ms = cell->seen_count > 0 ? cell->seen[cell->seen_count - 1].end : 0;
+	return cell->seen_count;
+}
+
+/* Purpose: a second click on a face soon after the first takes the video to where its picture is from, and pauses it
+   there. The two clicks between them leave the face selected or not, as it was. */
+static void go_to_face_clicked_twice(df_view_state* s, uint64_t index)
+{
+	enum
+	{
+		SECOND_CLICK_MS = 500
+	};
+	if (index >= state.block.faces.count)
+	{
+		return;
+	}
+	const df_face_spot spot = state.block.face_cells[index].spot;
+	const uint64_t now = df_now_ms();
+	const bool twice = same_face_spot(&spot, &state.face_clicked) && now - state.face_clicked_at < SECOND_CLICK_MS;
+	state.face_clicked = spot;
+	state.face_clicked_at = twice ? 0 : now;
+	if (!twice || !spot.has_frame_ms || s == NULL || s->display == NULL || s->display->session == NULL ||
+	    s->display->item1_key != state.faces_item)
+	{
+		return;
+	}
+	df_view_state_stop(s); /* without its changing whether clips play by themselves */
+	/* A little on, so that it is this frame that shows and not the one before. */
+	df_av_player_seek(s->player, s->display->session, (double)spot.frame_ms / 1000.0 + 0.0005, false);
+	state.face_outlined = spot;
+	state.face_outlined_item = s->display->item1_key;
+	state.face_outlined_at = now;
+	state.face_outlined_pos = -1.0;
+	df_frame_invalidate_view(DF_VIEW_INVALID_MEDIA_ELEMENTS);
+}
+
+void df_view_items_press_face_for_tests(df_view_state* s, uint64_t index)
+{
+	pick_face(index, false);
+	go_to_face_clicked_twice(s, index);
+}
+
 /* Purpose: lists the faces face search found in the one item shown, whom each is or that it needs a name, or says that
    there are none or that the item has not been read. Called as a video plays, so what has not changed is left alone. */
 static void sync_item_faces(df_view_state* s)
@@ -7173,6 +7385,10 @@ static void sync_item_faces(df_view_state* s)
 		}
 		df_array_free(&faces);
 		state.block.faces.count = count;
+		if (video && read)
+		{
+			fill_face_times(store, run);
+		}
 		const uint32_t turn = sys_atomic_load_u32(&state.faces_turn) & 0xFFFFFFu;
 		for (uint32_t first = 0; first < count;)
 		{
@@ -7252,6 +7468,102 @@ static void press_face_button(df_view_state* s, uint32_t id, uint64_t index)
 		break;
 	}
 	sync_item_faces(s);
+}
+
+/* Purpose: the face below the item whose menu is open, or NULL once it is no longer listed. */
+static df_item_face_cell* menu_face_cell(void)
+{
+	for (uint32_t i = 0; i < state.block.faces.count; ++i)
+	{
+		if (same_face_spot(&state.block.face_cells[i].spot, &state.menu_face))
+		{
+			return &state.block.face_cells[i];
+		}
+	}
+	return NULL;
+}
+
+/* Purpose: opens the menu of the face at point, in the view's dips. Returns whether there is one there. */
+static bool open_face_menu(ld_pointf point)
+{
+	if (!state.shown || !ld_rectf_contains(state.block.media_scroll.control.bounds, point))
+	{
+		return false;
+	}
+	for (uint32_t i = 0; i < state.block.faces.count; ++i)
+	{
+		if (ld_rectf_contains(state.block.face_cells[i].box.control.bounds, point))
+		{
+			state.menu_face = state.block.face_cells[i].spot;
+			const dd_status result = ui_menu_show(&state.block.view, DF_MENU_FACE, ID_FACES_CELLS, 0, point);
+			if (result != DD_OK)
+			{
+				df_log(df_cs("face menu"), dd_status_name(result));
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Purpose: what the menu of a face offers: what its buttons do, and taking a confirmed name off it. */
+static void reply_face_choices(ui_reply* reply)
+{
+	const df_item_face_cell* cell = menu_face_cell();
+	if (cell == NULL)
+	{
+		return;
+	}
+	char not_buf[DF_LINE_CAP];
+	const dd_string not_them = df_format1(df_tt(DF_T_FACES_NOT_PERSON_FMT), df_cs(cell->name_text),
+	                                      dd_slice_of(not_buf, sizeof not_buf));
+	const struct
+	{
+		ui_choice choice;
+		bool offered;
+	} choices[] = {
+		{{.text = df_tt(DF_T_FACES_NAME_FACE), .icon = DF_ICON_RENAME, .command = DF_FACE_DO_NAME}, true},
+		{{.text = df_tt(DF_T_BUTTON_CONFIRM), .icon = DF_ICON_CHECK, .command = DF_FACE_DO_CONFIRM}, cell->offered},
+		{{.text = df_tt(DF_T_COMMAND_FACE_CLEAR_NAME), .icon = DF_ICON_PERSON, .command = DF_FACE_DO_CLEAR_NAME},
+	     cell->named && !cell->offered},
+		{{.text = not_them, .icon = DF_ICON_REMOVE2, .command = DF_FACE_DO_REJECT}, cell->named},
+		{{.text = df_tt(DF_T_COMMAND_FACE_HIDE), .icon = DF_ICON_CANCEL, .command = DF_FACE_DO_HIDE}, true},
+		{{.text = df_tt(DF_T_COMMAND_FACE_NOT_A_FACE), .icon = DF_ICON_BLOCK, .command = DF_FACE_DO_NOT_A_FACE}, true}};
+	for (size_t i = 0; i < sizeof choices / sizeof choices[0]; ++i)
+	{
+		if (choices[i].offered)
+		{
+			ui_choice choice = choices[i].choice;
+			choice.flags = state.faces_editable ? 0u : (uint32_t)UI_CHOICE_DISABLED;
+			(void)ui_reply_choice(reply, &choice);
+		}
+	}
+}
+
+static void choose_from_face_menu(df_view_state* s, uint32_t command)
+{
+	const df_item_face_cell* cell = menu_face_cell();
+	if (s == NULL || cell == NULL)
+	{
+		return;
+	}
+	const uint64_t index = (uint64_t)(cell - state.block.face_cells);
+	state.face_pressed_at = 0; /* not the second click of a button's press */
+	switch (command)
+	{
+	case DF_FACE_DO_NAME: press_face_button(s, ID_FACE_NAME, index); break;
+	case DF_FACE_DO_CONFIRM: press_face_button(s, ID_FACE_CONFIRM, index); break;
+	case DF_FACE_DO_REJECT: press_face_button(s, ID_FACE_REJECT, index); break;
+	case DF_FACE_DO_HIDE: press_face_button(s, ID_FACE_HIDE, index); break;
+	case DF_FACE_DO_NOT_A_FACE: press_face_button(s, ID_FACE_NOT_A_FACE, index); break;
+	default:
+		if (state.faces_editable)
+		{
+			(void)df_place_picture_face(s, cell->face, DF_FACE_ACTION_UNASSIGN);
+			sync_item_faces(s);
+		}
+		break;
+	}
 }
 
 /* Purpose: names or confirms the faces ticked, or all of them, as one change. */
@@ -8488,12 +8800,22 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			reply_tag_choices(reply);
 			return UI_ANSWERED;
 		}
+		if (e->id == DF_MENU_FACE && e->in.value == DF_DYN_MENU_FACE)
+		{
+			reply_face_choices(reply);
+			return UI_ANSWERED;
+		}
 		return df_frame_common_event(view, e, reply);
 
 	case UI_EV_COMMAND:
 		if (e->id >= DF_TAG_SHOW_CLIPS && e->id <= DF_TAG_COPY_ALL)
 		{
 			choose_from_tag_menu(s, e->id);
+			return UI_DONE;
+		}
+		if (e->id >= DF_FACE_DO_NAME && e->id <= DF_FACE_DO_NOT_A_FACE)
+		{
+			choose_from_face_menu(s, e->id);
 			return UI_DONE;
 		}
 		if (e->id == DF_DESC_OPEN_LINK)
@@ -8521,6 +8843,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			settle_comparison_columns();
 			place_playing_marks(s);
 			df_view_items_sync_face_hover();
+			settle_face_outline(s);
 			df_view_items_settle_faces_room();
 			if (s != NULL && state.block.root_switch.shown == 1u)
 			{
@@ -8819,7 +9142,10 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			return df_media_timeline_tooltip(s, &state.block.video_scrubber, reply);
 		}
-		const df_text_id face_tip = face_button_tip(e->id);
+		const df_text_id face_tip = e->id == ID_FACE_TICK && e->item < state.block.faces.count &&
+		                                    state.block.face_cells[e->item].spot.has_frame_ms
+		                                ? DF_T_FACES_TIP_TICK_VIDEO
+		                                : face_button_tip(e->id);
 		if (face_tip != (df_text_id)0)
 		{
 			(void)ui_reply_text(reply, face_button_name(e->id, e->item));
@@ -8954,7 +9280,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 
 	case UI_EV_CONTEXT:
 	{
-		if (open_tag_menu(e->in.point))
+		if (open_tag_menu(e->in.point) || open_face_menu(e->in.point))
 		{
 			return UI_DONE;
 		}
@@ -9202,6 +9528,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == ID_FACE_TICK)
 		{
 			pick_face(e->item, shift_for_test || df_platform_shift_down());
+			go_to_face_clicked_twice(s, e->item);
 			return UI_DONE;
 		}
 		if (e->id >= ID_FACE_CONFIRM && e->id <= ID_FACE_NOT_A_FACE)
@@ -9353,6 +9680,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		if (e->id == ID_VIDEO_LOOK_MARK)
 		{
+			paint_face_moments(&e->in.paint, s);
 			df_media_timeline_paint_look(s, &e->in.paint);
 			return UI_DONE;
 		}
@@ -9369,6 +9697,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == ID_MEDIA_VIDEO)
 		{
 			const ui_paint_event* p = &e->in.paint;
+			paint_face_outline(p, s);
 			df_display_state_draw_subtitles(s->display, p->rec, pf_textures(), p->pixels, p->now, p->scale);
 			return UI_DONE;
 		}

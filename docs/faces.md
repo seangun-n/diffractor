@@ -653,15 +653,19 @@ list orders each of the three within itself: **Best match first**; **Sorted by f
 10, so clips cut from one video and named alike sit together; or **Similar faces together**, from the best match on,
 each next face the one most like any already listed. Likeness is worked out off the UI thread, the page staying best
 match first until it is. The choice holds for every person until Diffractor closes. Pointing at a suggestion shows five
-buttons on its picture, for that face alone: **Not this person** at the top left and **Confirm** at the top right, far
+buttons on its picture, for that face alone: **Confirm** at the top left and **Not this person** at the top right, far
 enough apart that neither is pressed for the other, **Name as someone
 else** at the bottom left ([§9.5](#95-naming-a-face)), **Hide** in the middle and **Not a face** at the bottom right,
 each saying what it does when pointed at; a confirmed face shows the three along the bottom, and a closed stack none. After one is pressed, the face that comes to lie under the pointer shows its own.
 
+A name given by mistake can be taken off again: **Clear name**, on the menu of a confirmed face here and below an item,
+leaves the face with no name and nothing said against the person, where **Not this person** also rules them out for it.
+
 **Stack by clip**, beside the order, shows the faces of one file as one stack in each section, wherever the order puts
 its first: that face on top, the edges of the others showing at its top right, and how many there are in its corner. A
-click opens a stack where it is, its faces side by side in an outline; **Close stack**, on whichever of them is pointed
-at, closes it, and **Open all** or **Close all** does so for the page. Ctrl or Shift and a click select a closed stack
+click opens a stack where it is, its faces side by side in an outline, shaded, and the first saying how many are open;
+another click on that first one closes it, unless a second follows at once, which opens the clip there. **Close stack**,
+in the middle of whichever of them is pointed at, closes it too, and **Open all** or **Close all** does so for the page. Ctrl or Shift and a click select a closed stack
 instead, all its faces at once, for every command that acts on faces. The setting is kept; which stacks are open is not.
 
 A face's tile is its square picture with one line under it, close to the next. The slider in the status bar, or Ctrl and
@@ -709,13 +713,15 @@ names it as them - unless it is named already, a rename - and offers **Go to the
 the command says why it cannot: no one picture open or selected, face search off, the face book changed by another
 window ([§6.4](#64-the-face-database)), no face found, or more than one. It changes the face book, not the file.
 
-Below the one photo or video shown in Items, **Faces** lists every face found in it that is not hidden: its picture, then
+Below the one photo or video shown in Items, **Faces** lists every face found in it that is not hidden: its picture, ticked at the top left once selected, then
 who it is - **Confirmed**, or **Suggested** for an offer, outlined in dashes with a question mark - or **Needs a name**, outlined in amber.
 Those that need a name come first, then those suggested, then those confirmed.
 A tall picture gives up height, down to half the pane, for the first row of them to be in sight. A video's are the faces of its whole
-length ([§3.3](#33-videos)), whatever frame is shown. Pointing at a face, or coming to it with Tab, shows its buttons over the
+length ([§3.3](#33-videos)), whatever frame is shown, and pointing at one marks on the video's slider when it is seen, with the moment its picture is
+from. A double-click takes the video there and pauses it, the face outlined until the video moves on. The right button
+lists what can be done to the face. Pointing at a face, or coming to it with Tab, shows its buttons over the
 picture: **Name face**, which opens the naming popup, **Hide** and **Not a face** along the bottom, and on a suggestion
-**Not this person** and **Confirm** in the top corners. Each acts on that face alone and leaves the others selected. They
+**Confirm** and **Not this person** in the top corners. Each acts on that face alone and leaves the others selected. They
 do what they do in Faces, and each says what it does when pointed at. A click selects a face or lets it go, and Shift and
 a click select every face from the last one clicked. Where there is more than one face, the section's heading ends in
 **Confirm all**, for every suggestion, and **Name all**, which gives one name to every face with none confirmed; once any

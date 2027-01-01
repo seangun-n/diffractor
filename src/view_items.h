@@ -225,6 +225,11 @@ enum
 	DF_ITEM_FACE_MARK_QUESTION = 8
 };
 uint32_t df_view_items_face_marks_for_tests(uint32_t i);
+/* How many stretches of the video the nth face is seen in, and from when until when. */
+uint32_t df_view_items_face_times_for_tests(uint32_t i, uint32_t* out_first_ms, uint32_t* out_last_ms);
+bool df_view_items_face_is_outlined_for_tests(void);
+/* As a click on it. */
+void df_view_items_press_face_for_tests(df_view_state* s, uint64_t index);
 /* Paints where the clip shown matches the starting clip over the timeline it plays on (docs/looks.md#playing). */
 void df_media_timeline_paint_look(const df_view_state* s, const ui_paint_event* p);
 

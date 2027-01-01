@@ -1681,6 +1681,10 @@ const dd_string df_text_english[DF_TEXT_COUNT] = {
 	DD_STR("Only the name differs"),
 	DD_STR("Only the folder and tags differ"),
 	DD_STR("Only the folder differs"),
+	DD_STR("Clear name"),
+	DD_STR("Takes the name off the face, which goes back to Unknown. It may be suggested for the same person again."),
+	DD_STR("{0} open"),
+	DD_STR("Click to select this face, and double-click to go to its moment in the clip. The bar shows in yellow when it was seen. With several selected, you can name or confirm them together."),
 };
 
 const dd_string df_text_names[DF_TEXT_COUNT] = {
@@ -3353,6 +3357,10 @@ const dd_string df_text_names[DF_TEXT_COUNT] = {
 	DD_STR("duplicate_only_the_name"),
 	DD_STR("duplicate_only_folders"),
 	DD_STR("duplicate_only_the_folder"),
+	DD_STR("command_face_clear_name"),
+	DD_STR("faces_clear_name_hint"),
+	DD_STR("faces_stack_open_fmt"),
+	DD_STR("faces_tip_tick_video"),
 };
 
 const df_plural_text df_plural_english[DF_PLURAL_COUNT] = {

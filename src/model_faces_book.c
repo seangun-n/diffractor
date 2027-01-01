@@ -2744,6 +2744,10 @@ bool df_face_book_undo_last(df_face_book* book, df_book_undo_count* out)
 		{
 			ok = !df_face_signature_eq((const df_face_signature*)df_array_at(&held, h), &was->key);
 		}
+		if (reverse->pictures.count == 0)
+		{
+			++*(ok ? &out->undone : &out->skipped); /* of a face named in a copy of its picture: no picture counts it */
+		}
 		if (!ok)
 		{
 			continue;

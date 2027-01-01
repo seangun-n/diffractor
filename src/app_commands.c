@@ -289,6 +289,11 @@ static const ui_command cmd_table[DF_COMMAND_COUNT] = {
 		.tip = DF_T_FACES_CONFIRM_HINT, .icon = DF_ICON_CHECK, .flags = UI_COMMAND_TEXT,
 		.group = DF_CMD_GROUP_NONE, .tier = UI_AGENT_TIER_WRITE
 	},
+	[DF_CMD_FACE_CLEAR_NAME] = {
+		.id = DF_CMD_FACE_CLEAR_NAME, .label = DF_T_COMMAND_FACE_CLEAR_NAME, .name = DD_STR("face_clear_name"),
+		.tip = DF_T_FACES_CLEAR_NAME_HINT, .icon = DF_ICON_PERSON, .flags = UI_COMMAND_TEXT,
+		.group = DF_CMD_GROUP_NONE, .tier = UI_AGENT_TIER_WRITE
+	},
 	[DF_CMD_FACE_DELETE] = {
 		.id = DF_CMD_FACE_DELETE, .label = DF_T_COMMAND_DELETE, .name = DD_STR("face_delete"),
 		.tip = DF_T_FACES_DELETE_HINT, .icon = DF_ICON_DEL,
@@ -1628,6 +1633,8 @@ static const ui_menu_entry menu_tag_entries[] = {
 	{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_TAG},
 };
 
+static const ui_menu_entry menu_face_entries[] = {{.kind = UI_MENU_DYNAMIC, .command = DF_DYN_MENU_FACE}};
+
 static const ui_menu menus_table[] = {
 	{.id = DF_MENU_MAIN,
 	 .label = DF_T_COMMAND_VIEW_MENU,
@@ -1728,6 +1735,9 @@ static const ui_menu menus_table[] = {
 	 .entry_count = 1},
 	{.id = DF_MENU_TAG,
 	 .entries = menu_tag_entries,
+	 .entry_count = 1},
+	{.id = DF_MENU_FACE,
+	 .entries = menu_face_entries,
 	 .entry_count = 1},
 	{.id = DF_MENU_PHOTO_MORE,
 	 .label = DF_T_MORE,
@@ -2222,6 +2232,7 @@ void df_commands_update_state(void)
 		set_cmd_enable(DF_CMD_FACE_NOT_A_FACE, is_faces_view && df_view_faces_can_mark_not_a_face(s));
 		set_cmd_enable(DF_CMD_FACE_SHOW_AGAIN, is_faces_view && df_view_faces_can_show_again(s));
 		set_cmd_enable(DF_CMD_FACE_REJECT, is_faces_view && df_view_faces_can_reject(s));
+		set_cmd_enable(DF_CMD_FACE_CLEAR_NAME, is_faces_view && df_view_faces_can_clear_name(s));
 		set_cmd_enable(DF_CMD_FACE_NAME, is_faces_view && df_view_faces_can_name_faces(s));
 		set_cmd_enable(DF_CMD_FACE_CONFIRM, is_faces_view && df_view_faces_can_confirm(s));
 		set_cmd_enable(DF_CMD_FACE_DELETE, is_faces_view && df_view_faces_can_delete_pictures());
@@ -2242,7 +2253,7 @@ void df_commands_update_state(void)
 			DF_CMD_FACE_FOLLOW_PLACEMENT, DF_CMD_FACE_UNDO_PLACEMENT, DF_CMD_FACE_CONFIRM, DF_CMD_FACE_REJECT,
 			DF_CMD_FACE_RENAME_PERSON,    DF_CMD_FACE_NAME,           DF_CMD_FACE_SEARCH,  DF_CMD_FACE_PERSON_SEARCH,
 			DF_CMD_FACE_PERSON_YEARS,     DF_CMD_FACE_SHOW_AGAIN,     DF_CMD_FACE_HIDE,    DF_CMD_FACE_NOT_A_FACE,
-			DF_CMD_FACE_DELETE,
+			DF_CMD_FACE_DELETE,           DF_CMD_FACE_CLEAR_NAME,
 		};
 		for (size_t i = 0; i < sizeof face_vis_cmds / sizeof face_vis_cmds[0]; ++i)
 		{
@@ -3994,6 +4005,7 @@ bool df_commands_run(df_command id, uint64_t item)
 	}
 	case DF_CMD_FACE_NOT_A_FACE: df_view_faces_mark_not_a_face(s); return true;
 	case DF_CMD_FACE_REJECT: df_view_faces_reject(s); return true;
+	case DF_CMD_FACE_CLEAR_NAME: df_view_faces_clear_name(s); return true;
 	case DF_CMD_FACE_RENAME_PERSON: df_view_faces_rename(s); return true;
 	case DF_CMD_FACE_PERSON_SEARCH: df_view_faces_search_person(s); return true;
 	case DF_CMD_FACE_PERSON_YEARS:

@@ -3950,6 +3950,43 @@ static void should_review_name_and_undo_selected_faces(dd_test* t)
 
 	const int32_t c0 = 0;
 	df_view_faces_select_cells(&fx->state, (dd_view_i32){&c0, 1});
+	/* A confirmed name can be taken off, which leaves no word against the person, and comes back with Undo. */
+	DD_EXPECT(t, df_view_faces_can_clear_name(&fx->state));
+	cells = df_view_faces_cells(&ccount);
+	const dd_string named_path = df_intern(cells[0].shown.path);
+	for (int undone = 0; undone < 2; ++undone)
+	{
+		if (undone == 0)
+		{
+			df_view_faces_clear_name(&fx->state);
+			DD_EXPECT(t, txt_contains(df_view_faces_undo_detail(), df_tt(DF_T_COMMAND_FACE_CLEAR_NAME)));
+		}
+		else
+		{
+			df_view_faces_undo_placement(&fx->state);
+		}
+		df_array marks;
+		df_array_init(&marks, sizeof(df_face_mark));
+		(void)df_face_book_marks(book, named_path, &marks);
+		uint32_t named = 0;
+		uint32_t against = 0;
+		for (size_t i = 0; i < marks.count; ++i)
+		{
+			df_face_mark* m = (df_face_mark*)df_array_at(&marks, i);
+			named += m->person != 0 ? 1u : 0u;
+			against += (uint32_t)m->rejected.count;
+			df_face_mark_free(m);
+		}
+		df_array_free(&marks);
+		df_expect_u32_eq(t, 0, named, "nobody's", __FILE__, __LINE__);
+		df_expect_u32_eq(t, 0, against, "and never said not to be them", __FILE__, __LINE__);
+	}
+	df_view_faces_select_cells(&fx->state, (dd_view_i32){&c0, 1});
+	const int32_t suggested_cell = 3;
+	df_view_faces_select_cells(&fx->state, (dd_view_i32){&suggested_cell, 1});
+	DD_EXPECT(t, !df_view_faces_can_clear_name(&fx->state));
+	df_view_faces_select_cells(&fx->state, (dd_view_i32){&c0, 1});
+
 	const df_face_suggestion_action corners[2] = {DF_SUGGESTION_ACTION_REJECT, DF_SUGGESTION_ACTION_CONFIRM};
 	for (size_t ci = 0; ci < 2; ++ci)
 	{
@@ -4010,8 +4047,8 @@ static void should_review_name_and_undo_selected_faces(dd_test* t)
 		                    nb.y + nb.height <= cb.y + cb.height;
 		df_expect_bool_eq(t, true, no_overlap_c && no_overlap_r && inside,
 		                  "naming as someone else has a corner of the face's own", __FILE__, __LINE__);
-		df_expect_bool_eq(t, true, rej_b.x + rej_b.width * 2.0f <= conf_b.x,
-		                  "Not and Confirm are on opposite sides, so neither is pressed for the other", __FILE__,
+		df_expect_bool_eq(t, true, conf_b.x + conf_b.width * 2.0f <= rej_b.x,
+		                  "Confirm is at the left and Not at the right, so neither is pressed for the other", __FILE__,
 		                  __LINE__);
 
 		cells = df_view_faces_cells(&ccount);

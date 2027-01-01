@@ -1474,7 +1474,8 @@ void df_view_faces_apply_placement(df_view_state* s, dd_view_i32 cells, df_face_
 		}
 		const df_face_cell* c = &all_cells[i];
 		if (!can_place_shown(&c->shown) || (action == DF_FACE_ACTION_HIDE && c->hidden) ||
-		    (action == DF_FACE_ACTION_UNHIDE && !c->hidden) || (action == DF_FACE_ACTION_NOT_A_FACE && c->not_a_face))
+		    (action == DF_FACE_ACTION_UNHIDE && !c->hidden) || (action == DF_FACE_ACTION_NOT_A_FACE && c->not_a_face) ||
+		    (action == DF_FACE_ACTION_UNASSIGN && c->member != DF_MEMBER_CONFIRMED))
 		{
 			continue;
 		}
@@ -1640,6 +1641,7 @@ void df_view_faces_apply_placement(df_view_state* s, dd_view_i32 cells, df_face_
 	{
 		const dd_string act_str = action == DF_FACE_ACTION_HIDE         ? df_tt(DF_T_COMMAND_FACE_HIDE)
 		                          : action == DF_FACE_ACTION_NOT_A_FACE ? df_tt(DF_T_COMMAND_FACE_NOT_A_FACE)
+		                          : action == DF_FACE_ACTION_UNASSIGN   ? df_tt(DF_T_COMMAND_FACE_CLEAR_NAME)
 		                                                                : df_tt(DF_T_COMMAND_FACE_SHOW_AGAIN);
 		snprintf(state.undo_detail, sizeof state.undo_detail, "%.*s: %.*s", (int)act_str.len, (const char*)act_str.p,
 		         (int)affected.len, (const char*)affected.p);
@@ -2422,6 +2424,7 @@ bool df_review_picture_face(df_view_state* s, uint32_t face, bool confirm)
 
 bool df_place_picture_face(df_view_state* s, uint32_t face, df_face_action action)
 {
+	/* Anyone named can be said not to be there; only a suggestion is there to confirm, and a confirmed name to clear. */
 	const bool review = action == DF_FACE_ACTION_ASSIGN || action == DF_FACE_ACTION_REJECT;
 	df_face_search* fs = s->item_index->faces;
 	df_face_book* book = &fs->book;
@@ -2430,7 +2433,9 @@ bool df_place_picture_face(df_view_state* s, uint32_t face, df_face_action actio
 		return false;
 	}
 	df_picture_face shown;
-	if (!find_picture_face(book, face, &shown) || (review && (!shown.offered || shown.name.len == 0)))
+	if (!find_picture_face(book, face, &shown) || (review && shown.name.len == 0) ||
+	    (action == DF_FACE_ACTION_ASSIGN && !shown.offered) ||
+	    (action == DF_FACE_ACTION_UNASSIGN && (shown.offered || shown.name.len == 0)))
 	{
 		return false;
 	}
@@ -2701,6 +2706,27 @@ bool df_view_faces_can_name_faces(const df_view_state* s)
 bool df_view_faces_can_reject(const df_view_state* s)
 {
 	return df_view_faces_review_person().len > 0 && df_view_faces_can_name_faces(s);
+}
+
+bool df_view_faces_can_clear_name(const df_view_state* s)
+{
+	if (!df_view_faces_can_name_faces(s))
+	{
+		return false;
+	}
+	size_t cell_count = 0;
+	const df_face_cell* cells = df_view_faces_cells(&cell_count);
+	df_array sel;
+	df_array_init(&sel, sizeof(int32_t));
+	(void)df_view_faces_selected_cells(&sel);
+	bool ok = false;
+	for (size_t i = 0; i < sel.count && !ok; ++i)
+	{
+		const int32_t c = ((const int32_t*)sel.p)[i];
+		ok = c >= 0 && (size_t)c < cell_count && cells[c].member == DF_MEMBER_CONFIRMED;
+	}
+	df_array_free(&sel);
+	return ok;
 }
 
 bool df_view_faces_can_confirm(const df_view_state* s)
@@ -3822,6 +3848,20 @@ void df_view_faces_reject(df_view_state* s)
 	(void)df_view_faces_selected_cells(&sel);
 	df_view_faces_apply_placement(s, (dd_view_i32){(const int32_t*)sel.p, sel.count}, DF_FACE_ACTION_REJECT,
 	                              df_view_faces_review_person());
+	df_array_free(&sel);
+}
+
+void df_view_faces_clear_name(df_view_state* s)
+{
+	if (!df_view_faces_can_clear_name(s))
+	{
+		return;
+	}
+	df_array sel;
+	df_array_init(&sel, sizeof(int32_t));
+	(void)df_view_faces_selected_cells(&sel);
+	df_view_faces_apply_placement(s, (dd_view_i32){(const int32_t*)sel.p, sel.count}, DF_FACE_ACTION_UNASSIGN,
+	                              df_string_empty());
 	df_array_free(&sel);
 }
 

@@ -296,7 +296,9 @@ typedef struct df_view_faces_state
 	df_array order_shown;   /* uint32_t: the cells in sight, in the order the tiles show them */
 	df_array open_stacks;   /* dd_string (interned): the clips whose stacks are open */
 	uint64_t stack_pressed; /* a closed stack pressed, to open once the button is let go without a drag; 0: none */
-	bool press_seen;        /* the tiles' press now held was looked at */
+	uint64_t stack_closing; /* an open stack's first face pressed, to close it unless a second click comes; 0: none */
+	uint64_t stack_closing_at; /* when that was, in milliseconds */
+	uint64_t stack_opened_at;  /* when a click last opened one */
 	uint64_t stack_shown;   /* the open stack's face that Close lies over; 0: none */
 
 	df_array selected_row_keys;  /* dd_string (interned) */
@@ -4109,8 +4111,8 @@ enum
 enum
 {
 	REVIEW_ROW_TOP = 1,
-	REVIEW_ROW_REJECT_LEFT = 3,
-	REVIEW_ROW_CONFIRM_LEFT = 6,
+	REVIEW_ROW_CONFIRM_LEFT = 3,
+	REVIEW_ROW_REJECT_LEFT = 6,
 	REVIEW_ROW_BETWEEN = 9,
 	REVIEW_ROW_NAME_LEFT = 11,
 	REVIEW_ROW_HIDE_LEFT = 14,
@@ -4384,9 +4386,9 @@ static ui_def faces_view_def[] = {
 	{.kind = UI_SPACER},
 	{.kind = UI_ROW, .children = 4, .height = REVIEW_BUTTON},
 	{.kind = UI_SPACER},
-	REVIEW_BUTTON_DEF(DF_SUGGESTION_ACTION_REJECT, DF_ICON_REMOVE2, DF_T_FACES_REJECT),
-	{.kind = UI_SPACER, .width = REVIEW_BUTTON},
 	REVIEW_BUTTON_DEF(DF_SUGGESTION_ACTION_CONFIRM, DF_ICON_CHECK, DF_T_BUTTON_CONFIRM),
+	{.kind = UI_SPACER, .width = REVIEW_BUTTON},
+	REVIEW_BUTTON_DEF(DF_SUGGESTION_ACTION_REJECT, DF_ICON_REMOVE2, DF_T_FACES_REJECT),
 	{.kind = UI_SPACER},
 	{.kind = UI_ROW, .children = 6, .height = REVIEW_BUTTON},
 	{.kind = UI_SPACER},
@@ -4671,13 +4673,17 @@ static void place_review_buttons(uint64_t key, ld_rectf bounds)
 		const size_t last = sizeof faces_view_def / sizeof faces_view_def[0] - 1 - EDGE_ROWS; /* the review list */
 		ui_def* rows = &faces_view_def[last - REVIEW_ROWS];
 		rows[REVIEW_ROW_TOP].height = spacer_dips(top);
-		rows[REVIEW_ROW_REJECT_LEFT].width = spacer_dips(reject.x - room.x);
-		rows[REVIEW_ROW_CONFIRM_LEFT].width = spacer_dips(confirm.x - reject.x - (float)REVIEW_BUTTON);
+		rows[REVIEW_ROW_CONFIRM_LEFT].width = spacer_dips(confirm.x - room.x);
+		rows[REVIEW_ROW_REJECT_LEFT].width = spacer_dips(reject.x - confirm.x - (float)REVIEW_BUTTON);
 		rows[REVIEW_ROW_BETWEEN].height = spacer_dips(under - top - (float)REVIEW_BUTTON);
 		rows[REVIEW_ROW_NAME_LEFT].width = spacer_dips(name.x - room.x);
 		rows[REVIEW_ROW_HIDE_LEFT].width = spacer_dips(hide.x - name.x - (float)REVIEW_BUTTON);
 		rows[REVIEW_ROW_BLOCK_LEFT].width = spacer_dips(block.x - hide.x - (float)REVIEW_BUTTON);
 		ui_update(&g_faces.block.view, DF_FACES_ID_FACES_DOCK);
+	}
+	if (g_faces.review_key != (cell >= 0 ? key : 0))
+	{
+		ui_update(&g_faces.block.view, DF_FACES_ID_BANDS); /* an open stack's label gives way to the buttons */
 	}
 	g_faces.review_key = cell >= 0 ? key : 0;
 	g_faces.review_bounds = bounds;
@@ -5181,6 +5187,29 @@ enum
 	STACK_STEP = 5   /* how far each peeks out, up and to the right */
 };
 
+/* Purpose: a label in the lower right corner of a picture. */
+static void paint_stack_label(const ui_paint_event* p, ld_rect picture, dd_string says, draw_color ground,
+                              draw_color text)
+{
+	const draw_font font = p->text != NULL ? df_window_body_font(p->text, p->scale) : 0;
+	const int32_t height = (int32_t)lroundf(22.0f * p->scale);
+	const int32_t width = (int32_t)lroundf((float)(14 + 9 * (int32_t)says.len) * p->scale);
+	const int32_t inset = (int32_t)lroundf(4.0f * p->scale);
+	const ld_rect badge = {picture.right - inset - width, picture.bottom - inset - height, picture.right - inset,
+	                       picture.bottom - inset};
+	draw_list_fill_rounded_rect(p->rec, badge, height / 2, ground);
+	const draw_text_layout* layout = NULL;
+	if (font != 0 &&
+	    draw_text_layout_build(p->text, p->scratch, font, DRAW_TEXT_SINGLE_LINE_CENTRE, says, width, height, &layout) ==
+	        DD_OK &&
+	    layout != NULL)
+	{
+		draw_list_text(p->rec, layout,
+		               (ld_point){badge.left, badge.top + df_max_i32(0, (height - layout->extent.height) / 2)}, text,
+		               (draw_highlight_view){NULL, 0});
+	}
+}
+
 /* Purpose: a closed stack in its tile: the face on top, the edges of the others' cards out at the top right, and how
    many there are. */
 static void paint_closed_stack(df_view_state* s, const ui_paint_event* p, const df_face_cell* cell, ld_rectf tile,
@@ -5219,32 +5248,21 @@ static void paint_closed_stack(df_view_state* s, const ui_paint_event* p, const 
 	}
 	char number[32];
 	(void)snprintf(number, sizeof number, "%u", cell->stack);
-	const draw_font font = p->text != NULL ? df_window_body_font(p->text, p->scale) : 0;
-	const int32_t height = (int32_t)lroundf(22.0f * p->scale);
-	const int32_t width = (int32_t)lroundf((float)(14 + 9 * (int32_t)strlen(number)) * p->scale);
-	const int32_t inset = (int32_t)lroundf(4.0f * p->scale);
-	const ld_rect badge = {face.right - inset - width, face.bottom - inset - height, face.right - inset,
-	                       face.bottom - inset};
-	draw_list_fill_rounded_rect(p->rec, badge, height / 2, draw_color_rgba8(0, 0, 0, 190));
-	const draw_text_layout* layout = NULL;
-	if (font != 0 &&
-	    draw_text_layout_build(p->text, p->scratch, font, DRAW_TEXT_SINGLE_LINE_CENTRE, dd_string_cstr(number), width,
-	                           height, &layout) == DD_OK &&
-	    layout != NULL)
-	{
-		draw_list_text(p->rec, layout,
-		               (ld_point){badge.left, badge.top + df_max_i32(0, (height - layout->extent.height) / 2)},
-		               draw_color_rgba8(255, 255, 255, 255), (draw_highlight_view){NULL, 0});
-	}
+	paint_stack_label(p, face, dd_string_cstr(number), draw_color_rgba8(0, 0, 0, 190),
+	                  draw_color_rgba8(255, 255, 255, 255));
 }
 
-/* Purpose: an outline round the faces of an open stack, open where they go on in the next row. */
-static void paint_open_stack(const ui_paint_event* p, ld_rectf heading, uint32_t place, uint32_t count,
+/* Purpose: an open stack as one shaded panel, which goes on in the next row, with how many are open on its first face.
+   It is painted over the tiles, so the shade goes round the pictures, and lightly over the names. */
+static void paint_open_stack(const ui_paint_event* p, ld_rectf heading, uint32_t place, const df_face_cell* first,
                              const ui_theme* theme)
 {
 	const uint32_t columns = g_faces.block.faces_tiles.columns;
+	const uint32_t count = first->stack;
 	const int32_t line = df_max_i32(2, (int32_t)lroundf(2.0f * p->scale));
-	const draw_color color = ui_color_draw(theme->accent);
+	const draw_color edge = draw_color_lerp(ui_color_draw(theme->accent), ui_color_draw(theme->text), 0.3f);
+	const draw_color shade = ui_color_draw((theme->accent & 0x00FFFFFFu) | 0x5A000000u);
+	const float gap = (float)faces_tiles_def()->gap;
 	for (uint32_t at = place; at < place + count;)
 	{
 		const uint32_t row_end = (at / columns + 1) * columns;
@@ -5252,15 +5270,41 @@ static void paint_open_stack(const ui_paint_event* p, ld_rectf heading, uint32_t
 		const ld_rectf a = tile_place(heading, at);
 		const ld_rectf b = tile_place(heading, end - 1);
 		const ld_rect row = canvas_pixels(p, (ld_rectf){a.x, a.y, b.x + b.width - a.x, a.height});
-		draw_list_fill_rect(p->rec, (ld_rect){row.left, row.top, row.right, row.top + line}, color);
-		draw_list_fill_rect(p->rec, (ld_rect){row.left, row.bottom - line, row.right, row.bottom}, color);
+		int32_t from = row.left;
+		ld_rect picture = row;
+		for (uint32_t i = at; i < end; ++i)
+		{
+			const ld_rectf tile = tile_place(heading, i);
+			const float side = tile.width - 2.0f * (float)FACE_TILE_PAD;
+			picture = canvas_pixels(p, (ld_rectf){tile.x + (float)FACE_TILE_PAD, tile.y + (float)FACE_TILE_PAD, side,
+			                                      tile.height - 2.0f * (float)FACE_TILE_PAD - (float)FACE_TILE_CAPTION -
+			                                          gap});
+			draw_list_fill_rect(p->rec, (ld_rect){from, picture.top, picture.left, picture.bottom}, shade);
+			from = picture.right;
+			if (i == place &&
+			    cell_of_key(g_faces.review_key) != (int32_t)(first - (const df_face_cell*)g_faces.cells.p))
+			{
+				char number[32];
+				(void)snprintf(number, sizeof number, "%u", count);
+				char says[64];
+				paint_stack_label(p, picture,
+				                  df_format1(df_tt(DF_T_FACES_STACK_OPEN_FMT), df_cs(number),
+				                             dd_slice_of(says, sizeof says)),
+				                  ui_color_draw(theme->text), ui_color_draw(theme->ground));
+			}
+		}
+		draw_list_fill_rect(p->rec, (ld_rect){from, picture.top, row.right, picture.bottom}, shade);
+		draw_list_fill_rect(p->rec, (ld_rect){row.left, row.top, row.right, picture.top}, shade);
+		draw_list_fill_rect(p->rec, (ld_rect){row.left, picture.bottom, row.right, row.bottom}, shade);
+		draw_list_fill_rect(p->rec, (ld_rect){row.left, row.top, row.right, row.top + line}, edge);
+		draw_list_fill_rect(p->rec, (ld_rect){row.left, row.bottom - line, row.right, row.bottom}, edge);
 		if (at == place)
 		{
-			draw_list_fill_rect(p->rec, (ld_rect){row.left, row.top, row.left + line, row.bottom}, color);
+			draw_list_fill_rect(p->rec, (ld_rect){row.left, row.top, row.left + line, row.bottom}, edge);
 		}
 		if (end == place + count)
 		{
-			draw_list_fill_rect(p->rec, (ld_rect){row.right - line, row.top, row.right, row.bottom}, color);
+			draw_list_fill_rect(p->rec, (ld_rect){row.right - line, row.top, row.right, row.bottom}, edge);
 		}
 		at = end;
 	}
@@ -5289,7 +5333,7 @@ static void paint_stacks(df_view_state* s, const ui_paint_event* p)
 		}
 		if (!stack_is_closed(cell))
 		{
-			paint_open_stack(p, heading, i, cell->stack, &theme);
+			paint_open_stack(p, heading, i, cell, &theme);
 			continue;
 		}
 		const ld_rectf tile = tile_place(heading, i);
@@ -5311,6 +5355,7 @@ bool df_view_faces_stack_is_open(int32_t cell)
 static void rebuild_stacks(df_view_state* s)
 {
 	g_faces.stack_pressed = 0;
+	g_faces.stack_closing = 0;
 	build_cells_internal(s, false, 0);
 	request_crops(s);
 	df_view_faces_changed(s, false);
@@ -5400,21 +5445,57 @@ static void set_def_size(uint32_t id, int16_t width, int16_t height)
 	}
 }
 
-/* Purpose: a closed stack that was selected already says nothing when it is clicked again, so its press is looked for.
-   Invariant: called from the page's tick; a press shorter than a tick is missed, and the next one opens it. */
-static void find_stack_press(void)
+/* How long a click on an open stack waits for a second one, which opens the clip instead of closing the stack. */
+static uint64_t stack_second_click_ms = 500;
+
+void df_view_faces_second_click_ms_for_test(uint64_t ms)
 {
-	const ui_items* items = &g_faces.block.faces_tiles.items;
-	const bool pressed = items->drag == UI_DRAG_PENDING && items->pressed != 0;
-	if (pressed && !g_faces.press_seen && g_faces.stack_pressed == 0 && items->pressed_mods == 0)
+	stack_second_click_ms = ms;
+}
+
+/* The first face of the stack at a point in the view's dips, or -1. */
+static int32_t stack_at(ld_pointf at)
+{
+	const df_face_cell* cells = (const df_face_cell*)g_faces.cells.p;
+	const uint32_t* shown = (const uint32_t*)g_faces.order_shown.p;
+	const ui_section* secs = (const ui_section*)g_faces.sections.p;
+	if (g_faces.sections.count == 0 || g_faces.block.faces_tiles.columns == 0)
 	{
-		const int32_t cell = cell_of_key(items->pressed);
-		if (cell >= 0 && stack_is_closed(&((const df_face_cell*)g_faces.cells.p)[cell]))
+		return -1;
+	}
+	const ld_rectf heading = heading_place(0);
+	for (uint32_t i = 0; i < secs[0].count && secs[0].first + i < g_faces.order_shown.count; ++i)
+	{
+		const uint32_t cell = shown[secs[0].first + i];
+		if (cells[cell].stack > 1 && ld_rectf_contains(tile_place(heading, i), at))
 		{
-			g_faces.stack_pressed = items->pressed;
+			return (int32_t)cell;
 		}
 	}
-	g_faces.press_seen = pressed;
+	return -1;
+}
+
+/* Purpose: a stack whose first face was selected already says nothing when that is clicked again, so the press is looked
+   for: it opens a closed stack, and closes an open one where that face alone is selected.
+   Invariant: heard before the press selects anything. */
+static void press_stack_again(const ui_input* in)
+{
+	g_faces.stack_closing = 0;
+	const int32_t cell = stack_at(in->at);
+	if (cell < 0 || in->button != UI_POINTER_LEFT || in->clicks > 1 || in->mods != 0)
+	{
+		return;
+	}
+	const df_face_cell* c = &((const df_face_cell*)g_faces.cells.p)[cell];
+	if (stack_is_closed(c))
+	{
+		g_faces.stack_pressed = c->key;
+	}
+	else if (g_faces.selected_cell_keys.count == 1 && key_in_array(&g_faces.selected_cell_keys, c->str_key))
+	{
+		g_faces.stack_closing = c->key;
+		g_faces.stack_closing_at = df_now_ms();
+	}
 }
 
 /* The heading of suggested faces the nth of the two buttons is for, or -1. */
@@ -5481,7 +5562,6 @@ static void settle_stacks(df_view_state* s)
 {
 	ui_view* view = &g_faces.block.view;
 	const ui_tiles_state* t = &g_faces.block.faces_tiles;
-	find_stack_press();
 	if (g_faces.stack_pressed != 0)
 	{
 		const bool held = df_platform_button_down();
@@ -5492,21 +5572,40 @@ static void settle_stacks(df_view_state* s)
 		else if (t->items.drag == UI_DRAG_NONE && !held)
 		{
 			df_view_faces_open_stack(s, cell_of_key(g_faces.stack_pressed), true);
+			g_faces.stack_opened_at = df_now_ms();
+		}
+	}
+	if (g_faces.stack_closing != 0)
+	{
+		if (t->items.drag > UI_DRAG_PENDING)
+		{
+			g_faces.stack_closing = 0; /* it is carried off */
+		}
+		else if (!df_platform_button_down() && df_now_ms() - g_faces.stack_closing_at >= stack_second_click_ms)
+		{
+			df_view_faces_open_stack(s, cell_of_key(g_faces.stack_closing), false);
 		}
 	}
 
 	settle_headings();
-	const float gap = 2.0f;
 	const ld_rectf room = t->control.bounds;
 	const int32_t under = g_faces.pointer_over && g_faces.review_key != 0 ? cell_of_key(g_faces.review_key) : -1;
-	const bool on_close = (g_faces.block.stack_close.control.live & (UI_HOT | UI_PRESSED)) != 0;
-	const uint64_t open = on_close ? g_faces.stack_shown : df_view_faces_stack_is_open(under) ? g_faces.review_key : 0;
+	const bool on_close = (g_faces.block.stack_close.control.live & (UI_HOT | UI_PRESSED)) != 0 &&
+	                      df_view_faces_stack_is_open(cell_of_key(g_faces.stack_shown));
+	/* It is where the stack was clicked, so the second click of a double click must be over before it comes. */
+	const bool settled = df_now_ms() - g_faces.stack_opened_at >= stack_second_click_ms;
+	const uint64_t open = on_close                                        ? g_faces.stack_shown
+	                      : settled && df_view_faces_stack_is_open(under) ? g_faces.review_key
+	                                                                      : 0;
 	if (open != 0 && !on_close)
 	{
 		const ld_rectf tile = g_faces.review_bounds;
-		const float top = df_clamp_f32(tile.y - room.y + (float)FACE_TILE_PAD + gap, 0.0f,
+		/* In the middle of the picture, clear of the buttons at its corners. */
+		const float picture = fminf(tile.width, tile.height);
+		const float top = df_clamp_f32(tile.y - room.y + (picture - (float)HEADING_BUTTON) * 0.5f, 0.0f,
 		                               fmaxf(0.0f, room.height - (float)HEADING_BUTTON));
-		const float right = room.x + room.width - tile.x - tile.width + (float)FACE_TILE_PAD + gap;
+		const float wide = g_faces.block.stack_close.control.bounds.width;
+		const float right = room.x + room.width - tile.x - (tile.width + wide) * 0.5f;
 		set_def_size(DF_FACES_ID_STACK_TOP, 0, spacer_dips(top));
 		set_def_size(DF_FACES_ID_STACK_RIGHT, spacer_dips(right), 0);
 	}
@@ -5954,6 +6053,11 @@ static uint32_t faces_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 						g_faces.stack_pressed = cells[i].key; /* its faces first, not the one on top of them */
 						break;
 					}
+					g_faces.stack_closing = 0;
+					if (cells[i].stack > 1 && df_now_ms() - g_faces.stack_opened_at < stack_second_click_ms)
+					{
+						break; /* the second click of the press that opened it */
+					}
 					const df_faces_shown* sh = &cells[i].shown;
 					if (sh->has_frame_ms && sh->has_face)
 					{
@@ -6166,6 +6270,7 @@ static uint32_t faces_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 
 	case UI_Q_DRAG:
 		g_faces.stack_pressed = 0; /* it is carried off, not opened */
+		g_faces.stack_closing = 0;
 		return df_frame_common_event(view, e, reply);
 
 	case UI_Q_DROP:
@@ -6222,12 +6327,17 @@ static uint32_t faces_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			return drag_edge(s, &e->in.input);
 		}
+		if (e->id == DF_FACES_ID_FACES_TILES && e->in.input.kind == UI_IN_POINTER_DOWN)
+		{
+			press_stack_again(&e->in.input);
+		}
 		point_at_faces(e);
 		return UI_DEFAULT;
 
 	case UI_EV_CONTEXT:
 	{
 		g_faces.stack_pressed = 0;
+		g_faces.stack_closing = 0;
 		const df_view_menu* m = df_view_faces_ops.context_menu(s, e->in.point);
 		if (m != NULL && m->list_count > 0)
 		{
@@ -6427,10 +6537,10 @@ static const df_view_menu* faces_ops_context_menu(df_view_state* s, ld_pointf at
 	(void)s;
 	(void)at;
 	static const df_view_menu face_menu = {
-		.list = {DF_CMD_FACE_OPEN_IN_FOLDER, 0, DF_CMD_FACE_NAME, DF_CMD_FACE_CONFIRM, DF_CMD_FACE_REJECT,
-	             DF_CMD_FACE_HIDE, DF_CMD_FACE_NOT_A_FACE, DF_CMD_FACE_SHOW_AGAIN, 0, DF_CMD_FACE_SEARCH, 0,
-	             DF_CMD_FACE_DELETE, 0, DF_CMD_VIEW_CLOSE},
-		.list_count = 14,
+		.list = {DF_CMD_FACE_OPEN_IN_FOLDER, 0, DF_CMD_FACE_NAME, DF_CMD_FACE_CONFIRM, DF_CMD_FACE_CLEAR_NAME,
+	             DF_CMD_FACE_REJECT, DF_CMD_FACE_HIDE, DF_CMD_FACE_NOT_A_FACE, DF_CMD_FACE_SHOW_AGAIN, 0,
+	             DF_CMD_FACE_SEARCH, 0, DF_CMD_FACE_DELETE, 0, DF_CMD_VIEW_CLOSE},
+		.list_count = 15,
 	};
 	static const df_view_menu group_menu = {
 		.list = {DF_CMD_FACE_RENAME_PERSON, DF_CMD_FACE_PERSON_SEARCH, DF_CMD_FACE_PERSON_YEARS, 0, DF_CMD_VIEW_CLOSE},
@@ -7136,9 +7246,9 @@ ld_rectf df_view_faces_suggestion_button_bounds(int32_t index, df_face_suggestio
 	}
 	switch (action)
 	{
-	case DF_SUGGESTION_ACTION_CONFIRM: return (ld_rectf){right, cb.y + inset, bw, bw};
+	case DF_SUGGESTION_ACTION_CONFIRM: return (ld_rectf){cb.x + inset, cb.y + inset, bw, bw};
 	/* On the other side, so that neither is pressed for the other. */
-	case DF_SUGGESTION_ACTION_REJECT: return (ld_rectf){cb.x + inset, cb.y + inset, bw, bw};
+	case DF_SUGGESTION_ACTION_REJECT: return (ld_rectf){right, cb.y + inset, bw, bw};
 	case DF_SUGGESTION_ACTION_NAME: return (ld_rectf){cb.x + inset, bottom, bw, bw};
 	case DF_SUGGESTION_ACTION_HIDE: return (ld_rectf){cb.x + (cb.width - bw) * 0.5f, bottom, bw, bw};
 	case DF_SUGGESTION_ACTION_NOT_A_FACE: return (ld_rectf){right, bottom, bw, bw};

@@ -10327,6 +10327,259 @@ static void should_show_buttons_on_the_suggested_face_pointed_at(dd_test* t)
 	item_faces_end(t, &f);
 }
 
+static bool choose_shown(dd_test* t, tile_paint_fixture* p, dd_string name)
+{
+	return press_item_faces(t, p, UI_ROLE_MENU_ITEM, name);
+}
+
+/* Opens the menu of the face below the item that is called name. */
+static void open_item_face_menu(dd_test* t, tile_paint_fixture* p, dd_string name)
+{
+	const ui_snapshot_node face = node_now(t, p, UI_ROLE_LINK, name);
+	context_click(p->w,
+	              (ld_pointf){(float)face.x + (float)face.width * 0.5f, (float)face.y + (float)face.height * 0.5f});
+}
+
+// The right button on a face below an item offers what can be done to the face, and nothing that is done to the clip. A
+// confirmed name can be cleared there, and Ctrl+Z gives it back.
+static void should_clear_a_confirmed_name_from_the_menu_of_a_face_below_an_item(dd_test* t)
+{
+	item_faces_test f;
+	if (!item_faces_begin(t, &f))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	df_view_state* s = &p->fx->state;
+	df_face_search_configure(p->fx->index.faces, true, true, true);
+	show_tile_item(p, 0);
+	df_view_items_faces_changed(s);
+	open_item_face_menu(t, p, df_cs("Robin"));
+	DD_EXPECT(t, shows_named(t, p, UI_ROLE_MENU_ITEM, df_tt(DF_T_BUTTON_CONFIRM)));
+	DD_EXPECT(t, !shows_named(t, p, UI_ROLE_MENU_ITEM, df_tt(DF_T_COMMAND_FACE_CLEAR_NAME))); /* only suggested */
+	const ui_input esc = {.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .key = UI_KEY_ESCAPE};
+	(void)ui_window_input(p->w, &esc);
+
+	show_tile_item(p, 1);
+	open_item_face_menu(t, p, df_cs("Robin"));
+	DD_EXPECT(t, !shows_named(t, p, UI_ROLE_MENU_ITEM, df_tt(DF_T_BUTTON_CONFIRM)));
+	DD_EXPECT(t, !shows_named(t, p, UI_ROLE_MENU_ITEM, df_tt(DF_T_COMMAND_DELETE)));
+	DD_EXPECT(t, shows_named(t, p, UI_ROLE_MENU_ITEM, df_tt(DF_T_FACES_NAME_FACE)));
+	DD_EXPECT(t, shows_named(t, p, UI_ROLE_MENU_ITEM, df_cs("Not Robin")));
+	DD_EXPECT(t, shows_named(t, p, UI_ROLE_MENU_ITEM, df_tt(DF_T_COMMAND_FACE_HIDE)));
+	DD_EXPECT(t, shows_named(t, p, UI_ROLE_MENU_ITEM, df_tt(DF_T_COMMAND_FACE_NOT_A_FACE)));
+	DD_EXPECT(t, choose_shown(t, p, df_tt(DF_T_COMMAND_FACE_CLEAR_NAME)));
+	check_item_faces(t, p, df_tt(DF_T_FACES_NEEDS_NAME), 1, df_string_empty(), "the face has no name");
+
+	char said[DF_LINE_CAP];
+	df_expect_text_eq(t, df_cs("Undone: 1 face"), df_undo_face_change(s, dd_slice_of(said, sizeof said)), "undone",
+	                  __FILE__, __LINE__);
+	df_view_items_faces_changed(s);
+	check_item_faces(t, p, df_tt(DF_T_FACES_CONFIRMED), 1, df_string_empty(), "and has it back");
+
+	open_item_face_menu(t, p, df_cs("Robin"));
+	DD_EXPECT(t, choose_shown(t, p, df_cs("Not Robin")));
+	check_item_faces(t, p, df_tt(DF_T_FACES_NEEDS_NAME), 1, df_string_empty(), "Not them takes it off as well");
+	item_faces_end(t, &f);
+}
+
+static uint32_t faces_shown_count(void)
+{
+	size_t count = 0;
+	const df_face_cell* cells = df_view_faces_cells(&count);
+	uint32_t shown = 0;
+	for (size_t i = 0; i < count; ++i)
+	{
+		shown += cells[i].out_of_sight ? 0u : 1u;
+	}
+	return shown;
+}
+
+static void click_face_cell(dd_test* t, tile_paint_fixture* p, int32_t cell, uint16_t clicks)
+{
+	const ld_rectf at = df_view_faces_cell_bounds(cell);
+	const ld_rectf view = df_view_faces_ops.view()->bounds;
+	ui_input in = {.kind = UI_IN_POINTER_MOVE,
+	               .at = {view.x + at.x + at.width * 0.5f, view.y + at.y + at.width * 0.35f}};
+	(void)ui_window_input(p->w, &in);
+	in.kind = UI_IN_POINTER_DOWN;
+	in.button = UI_POINTER_LEFT;
+	in.clicks = clicks;
+	(void)ui_window_input(p->w, &in);
+	in.kind = UI_IN_POINTER_UP;
+	(void)ui_window_input(p->w, &in);
+	settle_faces_page(t, p);
+}
+
+// docs/faces.md#92-faces: a click opens a stack, and another on its first face closes it, unless a second click comes
+// soon, which is a double click. A click on another of its faces only selects that.
+static void should_close_a_stack_with_a_second_click_on_its_first_face(dd_test* t)
+{
+	item_faces_test f;
+	if (!item_faces_begin(t, &f))
+	{
+		return;
+	}
+	tile_paint_fixture* p = f.p;
+	df_view_state* s = &p->fx->state;
+	const df_view_ops* ops = &df_view_faces_ops;
+	df_face_search_configure(p->fx->index.faces, true, true, true);
+	/* Both faces of the first photo are Robin's. */
+	df_face_book* book = &p->fx->index.faces->book;
+	df_placement_batch batch = {0};
+	batch.name = df_cs("Robin");
+	df_array_init(&batch.faces, sizeof(df_face_ref));
+	const dd_string path = df_intern(df_cs("c:\\itemfaces0.jpg"));
+	uint32_t run = 0;
+	DD_EXPECT(t, df_face_store_find(f.store, path, &run));
+	const uint32_t first = df_face_store_run(f.store, run)->first;
+	for (uint32_t i = 0; i < 2; ++i)
+	{
+		df_face_ref ref = {0};
+		ref.path = path;
+		ref.box = df_face_entry_bounds(df_face_store_entry(f.store, first + i));
+		ref.position = (int32_t)i;
+		ref.has_signature = true;
+		ref.signature = df_face_store_signature(f.store, first + i);
+		(void)df_array_append(&batch.faces, dd_view_of(&ref, sizeof ref));
+	}
+	df_placed_faces placed;
+	df_placed_faces_init(&placed);
+	DD_EXPECT(t, df_face_book_place(book, (df_placement_batch_view){&batch, 1}, DF_FACE_ACTION_ASSIGN,
+	                                df_face_book_generation(book), &placed));
+	df_placed_faces_free(&placed);
+	df_array_free(&batch.faces);
+
+	const bool was_stacked = df_setting()->faces.stack_by_clip;
+	if (DD_EXPECT_OK(t, ui_window_set_view(p->w, 1, ops->view(), ops->fn, s)))
+	{
+		ops->activate(s, (ld_size){800, 600});
+		const df_overview* overview = df_faces_make_overview(f.store, no_face_regions, NULL, book, never_cancelled,
+		                                                     NULL, df_faces_defaults(), NULL, NULL);
+		const df_faces_view_model* model = df_make_faces_view_model(&p->fx->index, f.store, overview, never_cancelled,
+		                                                            NULL, (df_faces_scope){0}, false);
+		df_view_faces_model_arrived_for_tests(s, model);
+		size_t rows_count = 0;
+		const df_face_row* rows = df_view_faces_rows(&rows_count);
+		for (int32_t i = 0; i < (int32_t)rows_count; ++i)
+		{
+			if (dd_string_eq(dd_string_cstr(rows[i].title), df_cs("Robin")))
+			{
+				df_view_faces_select_rows(s, (dd_view_i32){&i, 1});
+				break;
+			}
+		}
+		df_view_faces_set_stacked(s, true);
+		settle_faces_page(t, p);
+		size_t count = 0;
+		const df_face_cell* cells = df_view_faces_cells(&count);
+		int32_t top = -1;
+		for (size_t i = 0; i < count; ++i)
+		{
+			top = cells[i].stack == 2 ? (int32_t)i : top;
+		}
+		df_expect_u32_eq(t, 2, faces_shown_count(), "a stack of two and one face", __FILE__, __LINE__);
+		if (DD_EXPECT(t, top >= 0))
+		{
+			click_face_cell(t, p, top, 1);
+			df_expect_u32_eq(t, 3, faces_shown_count(), "a click opens the stack", __FILE__, __LINE__);
+			click_face_cell(t, p, top, 2);
+			df_expect_u32_eq(t, 3, faces_shown_count(), "a double click leaves it open", __FILE__, __LINE__);
+			df_expect_i32_eq(t, DF_VIEW_TYPE_FACES, (int32_t)ops->type, "on its page", __FILE__, __LINE__);
+			df_view_faces_second_click_ms_for_test(0);
+			const int32_t other = (int32_t)df_view_faces_cells(&count)[top].stack_next - 1;
+			click_face_cell(t, p, other, 1);
+			click_face_cell(t, p, other, 1);
+			df_expect_u32_eq(t, 3, faces_shown_count(), "another of its faces is only selected", __FILE__, __LINE__);
+			click_face_cell(t, p, top, 1);
+			df_expect_u32_eq(t, 3, faces_shown_count(), "as is the first, the first time", __FILE__, __LINE__);
+			click_face_cell(t, p, top, 1);
+			df_expect_u32_eq(t, 2, faces_shown_count(), "which another click closes", __FILE__, __LINE__);
+			click_face_cell(t, p, top, 1);
+			df_expect_u32_eq(t, 3, faces_shown_count(), "and the next opens again", __FILE__, __LINE__);
+			df_view_faces_second_click_ms_for_test(500);
+		}
+		df_view_faces_set_stacked(s, was_stacked);
+		df_faces_view_model_release(model);
+		df_overview_release(overview);
+		ops->deactivate(s);
+		ui_view_close(ops->view());
+		df_view_faces_reset();
+	}
+	item_faces_end(t, &f);
+}
+
+// A face below a video knows when it is seen in it. Clicked twice, the video goes to where its picture is from and stands
+// there with the face outlined, until it plays, and the face is selected no more than it was.
+static void should_go_to_the_moment_of_a_face_clicked_twice(dd_test* t)
+{
+	tag_window_test tt;
+	if (!tag_window_test_begin(t, &tt, "face-moment"))
+	{
+		return;
+	}
+	df_view_state* s = &tt.fx->state;
+	uint8_t path_buf[DF_PATH_CAP];
+	const dd_string path = df_intern(
+		df_path_combine(tt.root, df_cs("first.mp4"), dd_slice_of(path_buf, sizeof path_buf)));
+	df_face_store* store = df_face_store_create();
+	df_faces_record record;
+	df_faces_record_init(&record);
+	record.model = df_faces_model_id();
+	record.extent = (ld_size){64, 64};
+	record.status = DF_FACES_RECORD_READ;
+	record.video = true;
+	DD_EXPECT(t, add_test_face(&record.faces, 0.1, 0, 0.0f));
+	df_faces_found_face* face = (df_faces_found_face*)df_array_at(&record.faces, 0);
+	face->time_ms = 1000;
+	df_array_init(&face->seen, sizeof(df_faces_time_span));
+	*(df_faces_time_span*)df_array_push(&face->seen) = (df_faces_time_span){500, 1500};
+	*(df_faces_time_span*)df_array_push(&face->seen) = (df_faces_time_span){2000, 2500};
+	(void)df_face_store_add(store, path, &record);
+	df_faces_record_free(&record);
+	df_face_store_publish(store);
+	const df_face_store* old_store = df_faces_active_store();
+	const df_overview* old_overview = df_faces_active_overview();
+	const df_overview* overview = df_faces_make_overview(store, no_face_regions, NULL, &tt.fx->index.faces->book,
+	                                                     never_cancelled, NULL, df_faces_defaults(), NULL, NULL);
+	df_faces_set_active_store(store);
+	df_faces_set_active_overview(overview);
+	df_face_search_configure(tt.fx->index.faces, true, true, true);
+
+	const df_view_ops* ops = &df_view_items_ops;
+	if (DD_EXPECT_OK(t, ui_window_set_view(tt.dw.w, 1, ops->view(), ops->fn, s)))
+	{
+		ops->activate(s, (ld_size){900, 700});
+		ops->display_changed(s);
+		df_view_items_faces_changed(s);
+		uint32_t from = 0;
+		uint32_t to = 0;
+		df_expect_u32_eq(t, 2, df_view_items_face_times_for_tests(0, &from, &to), "seen twice", __FILE__, __LINE__);
+		df_expect_bool_eq(t, true, from == 500 && to == 2500, "from first to last", __FILE__, __LINE__);
+
+		df_view_items_press_face_for_tests(s, 0);
+		DD_EXPECT(t, !df_view_items_face_is_outlined_for_tests());
+		df_expect_bool_eq(t, true, (df_view_items_face_marks_for_tests(0) & DF_ITEM_FACE_MARK_PICKED) != 0,
+		                  "one click selects it", __FILE__, __LINE__);
+		df_view_items_press_face_for_tests(s, 0);
+		DD_EXPECT(t, df_view_items_face_is_outlined_for_tests());
+		df_expect_bool_eq(t, false, (df_view_items_face_marks_for_tests(0) & DF_ITEM_FACE_MARK_PICKED) != 0,
+		                  "two leave it as it was", __FILE__, __LINE__);
+		df_view_items_press_face_for_tests(s, 0);
+		df_expect_bool_eq(t, true, (df_view_items_face_marks_for_tests(0) & DF_ITEM_FACE_MARK_PICKED) != 0,
+		                  "the next is a click of its own", __FILE__, __LINE__);
+		ops->deactivate(s);
+		ui_view_close(ops->view());
+	}
+	df_faces_set_active_store(old_store);
+	df_faces_set_active_overview(old_overview);
+	df_face_store_release(old_store);
+	df_overview_release(old_overview);
+	df_overview_release(overview);
+	df_face_store_release(store);
+	tag_window_test_end(t, &tt);
+}
+
 // docs/faces.md#95-naming-a-face: Up and Down in the search box choose among the names under it, and Enter gives the
 // one chosen.
 static void should_choose_a_name_with_the_arrow_keys(dd_test* t)
@@ -12215,6 +12468,11 @@ static const dd_test_case view_2_cases[] = {
      should_leave_the_first_row_of_faces_in_sight_below_a_tall_video},
 	{"Should keep the clip a face opened selected", should_keep_the_clip_a_face_opened_selected},
 	{"Should name several faces of the shown item at once", should_name_several_faces_of_the_shown_item_at_once},
+	{"Should clear a confirmed name from the menu of a face below an item",
+     should_clear_a_confirmed_name_from_the_menu_of_a_face_below_an_item},
+	{"Should close a stack with a second click on its first face",
+     should_close_a_stack_with_a_second_click_on_its_first_face},
+	{"Should go to the moment of a face clicked twice", should_go_to_the_moment_of_a_face_clicked_twice},
 	{"Should show buttons on the suggested face pointed at", should_show_buttons_on_the_suggested_face_pointed_at},
 	{"Should confirm every suggestion below an item", should_confirm_every_suggestion_below_an_item},
 	{"Should choose a name with the arrow keys", should_choose_a_name_with_the_arrow_keys},
