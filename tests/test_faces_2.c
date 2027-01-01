@@ -2184,9 +2184,9 @@ static dd_string headings_listed(dd_slice_u8 out)
 	return text;
 }
 
-// docs/faces.md#92-faces: the suggested faces of the clips someone is confirmed in come first, under a heading of their
+// docs/faces.md#92-faces: the suggested faces of the clips someone is confirmed in come last, under a heading of their
 // own, and none changes places while the page stays open.
-static void should_list_suggestions_in_someones_own_clips_first(dd_test* t)
+static void should_list_suggestions_in_someones_own_clips_last(dd_test* t)
 {
 	recognition_fixture f;
 	recognition_fixture_init(&f);
@@ -2219,17 +2219,17 @@ static void should_list_suggestions_in_someones_own_clips_first(dd_test* t)
 	uint8_t buf[512];
 	const dd_slice_u8 out = dd_slice_of(buf, sizeof buf);
 	df_expect_text_eq(
-		t, df_cs("Confirmed: b.mp4 z.mp4 Suggested, in clips with Zac: b.mp4 Suggested, in other clips: a.mp4 "),
-		headings_listed(out), "those of a clip Zac is confirmed in are first, whatever the order", __FILE__, __LINE__);
+		t, df_cs("Confirmed: b.mp4 z.mp4 Suggested, in other clips: a.mp4 Suggested, in clips with Zac: b.mp4 "),
+		headings_listed(out), "those of a clip Zac is confirmed in are last, whatever the order", __FILE__, __LINE__);
 
 	/* Each heading's button is about its own faces. */
-	const int32_t in_other = 3;
+	const int32_t in_other = 2;
 	df_view_faces_select_cells(s, (dd_view_i32){&in_other, 1});
-	df_expect_u32_eq(t, 0, (uint32_t)df_view_faces_suggested_selected(1, NULL), "none is selected in the first",
+	df_expect_u32_eq(t, 0, (uint32_t)df_view_faces_suggested_selected(2, NULL), "none is selected in the second",
 	                 __FILE__, __LINE__);
-	df_expect_u32_eq(t, 1, (uint32_t)df_view_faces_suggested_selected(2, NULL), "one is in the second", __FILE__,
+	df_expect_u32_eq(t, 1, (uint32_t)df_view_faces_suggested_selected(1, NULL), "one is in the first", __FILE__,
 	                 __LINE__);
-	df_view_faces_press_confirm(s, 2);
+	df_view_faces_press_confirm(s, 1);
 	df_expect_text_eq(t, df_cs("Confirmed: a.mp4 b.mp4 z.mp4 Suggested, in clips with Zac: b.mp4 "),
 	                  headings_listed(out), "which its button confirms, and no more", __FILE__, __LINE__);
 
@@ -5748,7 +5748,7 @@ static const dd_test_case faces_2_cases[] = {
 	{"Should list whom to name a face most likely first", should_list_whom_to_name_a_face_most_likely_first},
 	{"Should list people in the order chosen", should_list_people_in_the_order_chosen},
 	{"Should stack a person's faces by clip", should_stack_a_persons_faces_by_clip},
-	{"Should list suggestions in someones own clips first", should_list_suggestions_in_someones_own_clips_first},
+	{"Should list suggestions in someones own clips last", should_list_suggestions_in_someones_own_clips_last},
 	{"Should order a person's page by filename or likeness", should_order_a_persons_page_by_filename_or_likeness},
 	{"Should name the only face of a picture", should_name_the_only_face_of_a_picture},
 	{"Should keep faces below half similarity in Unknown", should_keep_faces_below_half_similarity_in_unknown},

@@ -643,8 +643,8 @@ ellipsis, shown whole on pointing.
 
 A person's page is headed by their name, which a press renames, how many clips they are confirmed in, how many faces are
 confirmed and suggested, and **Their years**; the line under it says how the faces are shown: their order, and **Stack by
-clip**. It lists **Confirmed**, then **Suggested, in clips with** them - the suggested faces of the clips they are confirmed
-in - then **Suggested, in other clips**, each under a large title, strongest first, and starts at its top
+clip**. It lists **Confirmed**, then **Suggested, in other clips**, then **Suggested, in clips with** them - the suggested
+faces of the clips they are confirmed in - each under a large title, strongest first, and starts at its top
 whenever another person is chosen. A name on a clip without a face does not count as confirmed in it. A suggestion
 stays under its heading until the page is opened again, though confirming another may have moved it. **Confirm all (12)**,
 at the right of each Suggested heading, confirms every suggestion under it once the user agrees; with some of those selected it reads **Confirm selected (3)** and

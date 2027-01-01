@@ -3360,8 +3360,8 @@ static void add_cell(const df_faces_shown* sh, df_member_kind kind, float score,
 	c->aspect_h = 1;
 }
 
-/* Purpose: puts the suggested faces, the cells from first on, of the clips the person is confirmed in before the others,
-   and answers where the others begin. A face keeps its place while the page stays open: a clip whose first face was just
+/* Purpose: puts the suggested faces, the cells from first on, of the clips the person is confirmed in after the others,
+   and answers where they begin. A face keeps its place while the page stays open: a clip whose first face was just
    confirmed would otherwise take the rest of its faces from under the pointer. A name on a clip without a face is not
    someone seen in it. current: the faces shown are those of the last decision, and so worth keeping to. */
 static size_t split_suggested(size_t first, bool current)
@@ -3377,14 +3377,14 @@ static size_t split_suggested(size_t first, bool current)
 			(void)df_hash_put(&confirmed, df_item_key(cells[i].shown.path), 1);
 		}
 	}
-	df_array others;
-	df_array_init(&others, sizeof(df_face_cell));
-	if (df_array_reserve(&others, count) != DD_OK)
+	df_array with;
+	df_array_init(&with, sizeof(df_face_cell));
+	if (df_array_reserve(&with, count) != DD_OK)
 	{
 		df_hash_free(&confirmed);
-		return first;
+		return first + count;
 	}
-	size_t with = first;
+	size_t others = first;
 	for (size_t i = first; i < first + count; ++i)
 	{
 		uint64_t in_clip = 0;
@@ -3397,22 +3397,22 @@ static size_t split_suggested(size_t first, bool current)
 				(void)df_hash_put(&g_faces.with_person, cells[i].key, in_clip);
 			}
 		}
-		if (in_clip != 0)
+		if (in_clip == 0)
 		{
-			cells[with++] = cells[i];
+			cells[others++] = cells[i];
 		}
 		else
 		{
-			(void)df_array_append(&others, dd_view_of(&cells[i], sizeof cells[i]));
+			(void)df_array_append(&with, dd_view_of(&cells[i], sizeof cells[i]));
 		}
 	}
-	if (others.count > 0)
+	if (with.count > 0)
 	{
-		memcpy(&cells[with], others.p, others.count * sizeof(df_face_cell));
+		memcpy(&cells[others], with.p, with.count * sizeof(df_face_cell));
 	}
-	df_array_free(&others);
+	df_array_free(&with);
 	df_hash_free(&confirmed);
-	return with;
+	return others;
 }
 
 static void add_face_cell(const df_face_store* store, uint32_t face, df_member_kind kind, float score, bool hidden)
@@ -3661,24 +3661,24 @@ static void build_cells_internal(df_view_state* s, bool has_focus_face, uint32_t
 			{
 				const df_face_heading_action acts[1] = {DF_HEADING_ACTION_CONFIRM_ALL};
 				const bool in_match_order = g_faces.moved.count == 0 && r->overview_people.count <= 1;
-				const size_t others = split_suggested(held, o->book_generation == df_view_faces_book_generation());
+				const size_t with = split_suggested(held, o->book_generation == df_view_faces_book_generation());
 				const size_t end = g_faces.cells.count;
 				char number[32];
-				if (others > held)
+				if (with > held)
+				{
+					(void)snprintf(number, sizeof number, "%zu", with - held);
+					add_heading(df_tt(held > 0 ? DF_T_FACES_SUGGESTED_OTHER : DF_T_FACES_SUGGESTED),
+					            dd_string_cstr(number), held, acts, editable ? 1u : 0u, df_cs("suggested-other"));
+					sort_person_cells(held, with - held, in_match_order);
+				}
+				if (end > with)
 				{
 					char text[DF_LINE_CAP];
-					(void)snprintf(number, sizeof number, "%zu", others - held);
+					(void)snprintf(number, sizeof number, "%zu", end - with);
 					add_heading(df_format1(df_tt(DF_T_FACES_SUGGESTED_WITH_FMT), rtitle,
 					                       dd_slice_of(text, sizeof text)),
-					            dd_string_cstr(number), held, acts, editable ? 1u : 0u, df_cs("suggested"));
-					sort_person_cells(held, others - held, in_match_order);
-				}
-				if (end > others)
-				{
-					(void)snprintf(number, sizeof number, "%zu", end - others);
-					add_heading(df_tt(held > 0 ? DF_T_FACES_SUGGESTED_OTHER : DF_T_FACES_SUGGESTED),
-					            dd_string_cstr(number), others, acts, editable ? 1u : 0u, df_cs("suggested-other"));
-					sort_person_cells(others, end - others, in_match_order);
+					            dd_string_cstr(number), with, acts, editable ? 1u : 0u, df_cs("suggested"));
+					sort_person_cells(with, end - with, in_match_order);
 				}
 			}
 		}
